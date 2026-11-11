@@ -19,6 +19,7 @@
 
 #include "krkr_bytehook.h"
 #include "kirei_upscale.h"
+#include <GLES3/gl3.h>
 
 namespace {
 
@@ -1005,47 +1006,67 @@ int clickMenuItem(JNIEnv* env, jintArray path) {
 }
 
 // ---------------------------------------------------------------------------
-// Super resolution: the game's native size comes from the visible
-// TVPWindowLayer (its content size is the window's inner size; the engine fits
-// it centered on screen). Found by vtable in the cocos scene graph, re-checked
-// every half second. GL thread only.
+// Super resolution input: the game picture is the texture of the Sprite under
+// the visible TVPWindowLayer (a ScrollView) -> its scroll container ->
+// PrimaryLayerArea, a plain Node whose size is the window size divided by the
+// window zoom, i.e. the game's own pixels. Found by vtable in the cocos scene
+// graph every frame (the nodes may be replaced at any time). GL thread only.
 // ---------------------------------------------------------------------------
 constexpr const char* kWindowLayerVtableSymbol = "_ZTV14TVPWindowLayer";
 constexpr int kSceneSearchDepth = 5;
-constexpr int kGameSizeRefreshFrames = 30;
 
 using NodeContentSize = const float* (*)(const void*);
 using NodeIsVisible = bool (*)(const void*);
+using SpriteGetTexture = void* (*)(const void*);
+using SpriteIsFlipped = bool (*)(const void*);
+using TextureGetName = GLuint (*)(const void*);
+using TextureGetPixels = int (*)(const void*);
 
 struct UpscaleApi {
     bool resolved = false;
     uintptr_t windowVptr = 0;
     uintptr_t nodeVptr = 0;
+    uintptr_t spriteVptr = 0;
     NodeGetChildren getChildren = nullptr;
     NodeContentSize contentSize = nullptr;
     NodeIsVisible isVisible = nullptr;
-    int framesUntilRefresh = 0;
-    int width = 0;
-    int height = 0;
+    SpriteGetTexture getTexture = nullptr;
+    SpriteIsFlipped isFlippedY = nullptr;
+    TextureGetName textureName = nullptr;
+    TextureGetPixels pixelsWide = nullptr;
+    TextureGetPixels pixelsHigh = nullptr;
+    int loggedWidth = 0;
+    int loggedHeight = 0;
 };
 
 UpscaleApi gUpscale;
 
+uintptr_t vtableAddressPoint(void* handle, const char* symbol) {
+    auto* vtable = static_cast<unsigned char*>(dlsym(handle, symbol));
+    return vtable == nullptr ? 0 : reinterpret_cast<uintptr_t>(vtable) + 2 * sizeof(void*);
+}
+
 bool resolveUpscaleApi(void* handle) {
     if (gUpscale.resolved) return true;
     if (handle == nullptr) return false;
-    auto* vtable = static_cast<unsigned char*>(dlsym(handle, kWindowLayerVtableSymbol));
+    gUpscale.windowVptr = vtableAddressPoint(handle, kWindowLayerVtableSymbol);
+    gUpscale.nodeVptr = vtableAddressPoint(handle, "_ZTVN7cocos2d4NodeE");
+    gUpscale.spriteVptr = vtableAddressPoint(handle, "_ZTVN7cocos2d6SpriteE");
     gUpscale.getChildren = reinterpret_cast<NodeGetChildren>(dlsym(handle, "_ZN7cocos2d4Node11getChildrenEv"));
     gUpscale.contentSize = reinterpret_cast<NodeContentSize>(dlsym(handle, "_ZNK7cocos2d4Node14getContentSizeEv"));
-    auto* nodeVtable = static_cast<unsigned char*>(dlsym(handle, "_ZTVN7cocos2d4NodeE"));
-    gUpscale.nodeVptr = nodeVtable == nullptr ? 0 : reinterpret_cast<uintptr_t>(nodeVtable) + 2 * sizeof(void*);
     gUpscale.isVisible = reinterpret_cast<NodeIsVisible>(dlsym(handle, "_ZNK7cocos2d4Node9isVisibleEv"));
-    if (vtable == nullptr || gUpscale.getChildren == nullptr || gUpscale.contentSize == nullptr
-            || gUpscale.isVisible == nullptr || gUpscale.nodeVptr == 0) {
-        __android_log_print(ANDROID_LOG_ERROR, kTag, "upscale symbols missing vtable=%p", vtable);
+    gUpscale.getTexture = reinterpret_cast<SpriteGetTexture>(dlsym(handle, "_ZNK7cocos2d6Sprite10getTextureEv"));
+    gUpscale.isFlippedY = reinterpret_cast<SpriteIsFlipped>(dlsym(handle, "_ZNK7cocos2d6Sprite10isFlippedYEv"));
+    gUpscale.textureName = reinterpret_cast<TextureGetName>(dlsym(handle, "_ZNK7cocos2d9Texture2D7getNameEv"));
+    gUpscale.pixelsWide = reinterpret_cast<TextureGetPixels>(dlsym(handle, "_ZNK7cocos2d9Texture2D13getPixelsWideEv"));
+    gUpscale.pixelsHigh = reinterpret_cast<TextureGetPixels>(dlsym(handle, "_ZNK7cocos2d9Texture2D13getPixelsHighEv"));
+    if (gUpscale.windowVptr == 0 || gUpscale.nodeVptr == 0 || gUpscale.spriteVptr == 0
+            || gUpscale.getChildren == nullptr || gUpscale.contentSize == nullptr || gUpscale.isVisible == nullptr
+            || gUpscale.getTexture == nullptr || gUpscale.textureName == nullptr
+            || gUpscale.pixelsWide == nullptr || gUpscale.pixelsHigh == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag, "upscale symbols missing");
         return false;
     }
-    gUpscale.windowVptr = reinterpret_cast<uintptr_t>(vtable) + 2 * sizeof(void*);
     gUpscale.resolved = true;
     return true;
 }
@@ -1056,6 +1077,21 @@ bool childRange(void* node, uintptr_t* begin, uintptr_t* end) {
             && readWord(reinterpret_cast<uintptr_t>(children), begin)
             && readWord(reinterpret_cast<uintptr_t>(children) + sizeof(void*), end)
             && *end >= *begin && (*end - *begin) / sizeof(void*) <= 512;
+}
+
+/** First child of `node` whose vtable is `vptr` (visible ones preferred when asked). */
+void* childWithVtable(void* node, uintptr_t vptr, bool visibleOnly) {
+    uintptr_t begin = 0;
+    uintptr_t end = 0;
+    if (!childRange(node, &begin, &end)) return nullptr;
+    for (uintptr_t at = begin; at < end; at += sizeof(void*)) {
+        uintptr_t child = 0;
+        uintptr_t childVptr = 0;
+        if (!readWord(at, &child) || child == 0 || !readWord(child, &childVptr) || childVptr != vptr) continue;
+        auto* childNode = reinterpret_cast<void*>(child);
+        if (!visibleOnly || gUpscale.isVisible(childNode)) return childNode;
+    }
+    return nullptr;
 }
 
 void* findWindowLayer(void* node, int depth) {
@@ -1081,60 +1117,53 @@ void* findWindowLayer(void* node, int depth) {
     return fallback;
 }
 
-bool refreshGameSize() {
-    if (--gUpscale.framesUntilRefresh > 0 && gUpscale.width > 0) return true;
-    gUpscale.framesUntilRefresh = kGameSizeRefreshFrames;
+bool findGameFrame(kirei_upscale::Frame* frame) {
     void* scene = nullptr;
     void* handle = nullptr;
     if (!resolveScene(&scene, &handle) || !resolveUpscaleApi(handle)) return false;
     void* layer = findWindowLayer(scene, 0);
-    if (layer == nullptr) {
-        gUpscale.width = gUpscale.height = 0;
-        return false;
-    }
-    // TVPWindowLayer (a ScrollView) -> its scroll container -> PrimaryLayerArea, a plain Node
-    // whose size is the window size divided by the window zoom: the game picture's own pixels.
+    if (layer == nullptr) return false;
     void* area = nullptr;
     uintptr_t begin = 0;
     uintptr_t end = 0;
     if (childRange(layer, &begin, &end)) {
         for (uintptr_t at = begin; at < end && area == nullptr; at += sizeof(void*)) {
             uintptr_t container = 0;
-            uintptr_t innerBegin = 0;
-            uintptr_t innerEnd = 0;
-            if (!readWord(at, &container) || container == 0
-                    || !childRange(reinterpret_cast<void*>(container), &innerBegin, &innerEnd)) {
-                continue;
-            }
-            for (uintptr_t inner = innerBegin; inner < innerEnd; inner += sizeof(void*)) {
-                uintptr_t child = 0;
-                uintptr_t vptr = 0;
-                if (readWord(inner, &child) && child != 0 && readWord(child, &vptr) && vptr == gUpscale.nodeVptr) {
-                    area = reinterpret_cast<void*>(child);
-                    break;
-                }
+            if (readWord(at, &container) && container != 0) {
+                area = childWithVtable(reinterpret_cast<void*>(container), gUpscale.nodeVptr, false);
             }
         }
     }
-    if (area == nullptr) {
-        gUpscale.width = gUpscale.height = 0;
-        return false;
-    }
+    if (area == nullptr) return false;
+    void* sprite = childWithVtable(area, gUpscale.spriteVptr, true);
+    void* texture = sprite == nullptr ? nullptr : gUpscale.getTexture(sprite);
+    if (texture == nullptr) return false;
     const float* size = gUpscale.contentSize(area);
-    const int width = size == nullptr ? 0 : static_cast<int>(std::lround(size[0]));
-    const int height = size == nullptr ? 0 : static_cast<int>(std::lround(size[1]));
-    if (width != gUpscale.width || height != gUpscale.height) {
-        __android_log_print(ANDROID_LOG_INFO, kTag, "game picture %dx%d", width, height);
+    if (size == nullptr) return false;
+    frame->width = static_cast<int>(std::lround(size[0]));
+    frame->height = static_cast<int>(std::lround(size[1]));
+    frame->texture = gUpscale.textureName(texture);
+    frame->textureWidth = gUpscale.pixelsWide(texture);
+    frame->textureHeight = gUpscale.pixelsHigh(texture);
+    frame->flipY = gUpscale.isFlippedY != nullptr && gUpscale.isFlippedY(sprite);
+    if (frame->width != gUpscale.loggedWidth || frame->height != gUpscale.loggedHeight) {
+        gUpscale.loggedWidth = frame->width;
+        gUpscale.loggedHeight = frame->height;
+        __android_log_print(ANDROID_LOG_INFO, kTag, "game picture %dx%d in texture %u (%dx%d)",
+                            frame->width, frame->height, frame->texture, frame->textureWidth, frame->textureHeight);
     }
-    gUpscale.width = width;
-    gUpscale.height = height;
-    return width > 0 && height > 0;
+    return true;
 }
 
 // 1 = drawn (or nothing to do), 0 = this device cannot run the pass.
 int upscaleFrame() {
-    if (!refreshGameSize()) return 1;
-    return kirei_upscale::renderFrame(gUpscale.width, gUpscale.height) ? 1 : 0;
+    if (!kirei_upscale::enabled()) {
+        kirei_upscale::releaseIdle();
+        return 1;
+    }
+    kirei_upscale::Frame frame;
+    if (!findGameFrame(&frame)) return 1;
+    return kirei_upscale::renderFrame(frame) ? 1 : 0;
 }
 
 }  // namespace
@@ -1276,6 +1305,11 @@ Java_bridge_NativeBridge_krUpscaleSet(JNIEnv*, jclass, jboolean enabled, jint ti
     kirei_upscale::setMode(enabled == JNI_TRUE, tier);
 }
 
+extern "C" JNIEXPORT jfloat JNICALL
+Java_bridge_NativeBridge_krUpscaleGpuMs(JNIEnv*, jclass) {
+    return kirei_upscale::averageGpuMs();
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_bridge_NativeBridge_krUpscaleFrame(JNIEnv*, jclass) {
     return upscaleFrame();
@@ -1284,7 +1318,6 @@ Java_bridge_NativeBridge_krUpscaleFrame(JNIEnv*, jclass) {
 extern "C" JNIEXPORT void JNICALL
 Java_bridge_NativeBridge_krUpscaleContextCreated(JNIEnv*, jclass) {
     kirei_upscale::onContextCreated();
-    gUpscale.framesUntilRefresh = 0;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -1361,6 +1394,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krMenuClick)},
             {const_cast<char*>("krUpscaleSet"), const_cast<char*>("(ZI)V"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krUpscaleSet)},
+            {const_cast<char*>("krUpscaleGpuMs"), const_cast<char*>("()F"),
+             reinterpret_cast<void*>(Java_bridge_NativeBridge_krUpscaleGpuMs)},
             {const_cast<char*>("krUpscaleFrame"), const_cast<char*>("()I"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krUpscaleFrame)},
             {const_cast<char*>("krUpscaleContextCreated"), const_cast<char*>("()V"),

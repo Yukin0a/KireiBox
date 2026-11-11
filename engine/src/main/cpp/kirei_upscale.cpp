@@ -7,28 +7,26 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
 
 namespace kirei_upscale {
 namespace {
 
 constexpr const char* kTag = "KireiUpscale";
+constexpr GLenum kTimeElapsed = 0x88BF;  // GL_TIME_ELAPSED_EXT (EXT_disjoint_timer_query)
+constexpr GLenum kGpuDisjoint = 0x8FBB;  // GL_GPU_DISJOINT_EXT
+constexpr int kUnits = 4;                // texture units a pass may bind
+
+// VN-SR C08 2x, GLES build, unmodified (third_party/vnsr). The text is mpv user-shader syntax;
+// this file is the host that runs it.
+constexpr const char kVnsrSource[] =
+#include "vnsr_c08_x2.inc"
+        ;
 
 std::atomic<bool> gEnabled{false};
-std::atomic<int> gTier{kTierStandard};
-
-// GL objects of the current context. Only touched on the GL thread.
-int gAvailable = -1;
-GLuint gEasu = 0;
-GLuint gBicubic = 0;
-GLuint gRcas = 0;
-GLuint gVao = 0;
-GLuint gCopyTex = 0;
-GLuint gCopyFbo = 0;
-GLuint gUpTex = 0;
-GLuint gUpFbo = 0;
-int gTargetW = 0;
-int gTargetH = 0;
-bool gLoggedFrame = false;
+std::atomic<int> gSize{kSize2x};
 
 // One triangle covering the viewport; no vertex buffers, so the engine's attribute state is never
 // touched.
@@ -39,178 +37,116 @@ void main() {
 }
 )";
 
-// Shared by both upscalers: the copied picture is the engine's bilinear upscale of the game
-// frame, and bilinear interpolation passes through its samples, so reading it at the game's own
-// pixel centers gives back the game's pixels.
-constexpr const char* kSourceTap = R"(
-uniform sampler2D uSrc;
-uniform vec2 uSourceSize;
-uniform vec2 uRatio;
-out vec4 outColor;
-vec3 tap(vec2 p) {
-    p = clamp(p, vec2(0.0), uSourceSize - 1.0);
-    return texture(uSrc, (p + 0.5) / uSourceSize).rgb;
-}
-)";
-
-// Edge-adaptive upscale after AMD FidelityFX Super Resolution 1 EASU: a 12-tap Lanczos-like
-// kernel stretched along the local edge direction, clamped to the nearest 2x2 to avoid ringing.
-constexpr const char* kEasuBody = R"(
-float luma(vec3 c) { return c.g + 0.5 * (c.r + c.b); }
-
-void edge(inout vec2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE) {
-    float dirX = lD - lB;
-    float lenX = clamp(abs(dirX) / max(max(abs(lD - lC), abs(lC - lB)), 1.0e-5), 0.0, 1.0);
-    lenX *= lenX;
-    float dirY = lE - lA;
-    float lenY = clamp(abs(dirY) / max(max(abs(lE - lC), abs(lC - lA)), 1.0e-5), 0.0, 1.0);
-    lenY *= lenY;
-    dir += vec2(dirX, dirY) * w;
-    len += (lenX + lenY) * w;
-}
-
-vec2 gDir;
-vec2 gLen2;
-float gLob;
-float gClp;
-
-void accumulate(inout vec3 acc, inout float wsum, vec2 off, vec3 c) {
-    vec2 v = vec2(off.x * gDir.x + off.y * gDir.y, off.x * -gDir.y + off.y * gDir.x);
-    v *= gLen2;
-    float d2 = min(dot(v, v), gClp);
-    float wB = 0.4 * d2 - 1.0;
-    float wA = gLob * d2 - 1.0;
-    wB *= wB;
-    wA *= wA;
-    wB = 1.5625 * wB - 0.5625;
-    float w = wB * wA;
-    acc += c * w;
-    wsum += w;
-}
-
-void main() {
-    vec2 pp = gl_FragCoord.xy * uRatio - 0.5;
-    vec2 fp = floor(pp);
-    vec2 t = pp - fp;
-    vec3 b = tap(fp + vec2(0.0, -1.0));
-    vec3 c = tap(fp + vec2(1.0, -1.0));
-    vec3 e = tap(fp + vec2(-1.0, 0.0));
-    vec3 f = tap(fp);
-    vec3 g = tap(fp + vec2(1.0, 0.0));
-    vec3 h = tap(fp + vec2(2.0, 0.0));
-    vec3 i = tap(fp + vec2(-1.0, 1.0));
-    vec3 j = tap(fp + vec2(0.0, 1.0));
-    vec3 k = tap(fp + vec2(1.0, 1.0));
-    vec3 l = tap(fp + vec2(2.0, 1.0));
-    vec3 n = tap(fp + vec2(0.0, 2.0));
-    vec3 o = tap(fp + vec2(1.0, 2.0));
-    float lb = luma(b), lc = luma(c), le = luma(e), lf = luma(f), lg = luma(g), lh = luma(h);
-    float li = luma(i), lj = luma(j), lk = luma(k), ll = luma(l), ln = luma(n), lo = luma(o);
-
-    vec2 dir = vec2(0.0);
-    float len = 0.0;
-    edge(dir, len, (1.0 - t.x) * (1.0 - t.y), lb, le, lf, lg, lj);
-    edge(dir, len, t.x * (1.0 - t.y), lc, lf, lg, lh, lk);
-    edge(dir, len, (1.0 - t.x) * t.y, lf, li, lj, lk, ln);
-    edge(dir, len, t.x * t.y, lg, lj, lk, ll, lo);
-
-    float dirR = dot(dir, dir);
-    bool zro = dirR < (1.0 / 32768.0);
-    dirR = zro ? 1.0 : inversesqrt(dirR);
-    dir.x = zro ? 1.0 : dir.x;
-    dir *= dirR;
-    len = len * 0.5;
-    len *= len;
-    float stretch = dot(dir, dir) / max(abs(dir.x), abs(dir.y));
-    gDir = dir;
-    gLen2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
-    gLob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;
-    gClp = 1.0 / gLob;
-
-    vec3 acc = vec3(0.0);
-    float wsum = 0.0;
-    accumulate(acc, wsum, vec2(0.0, -1.0) - t, b);
-    accumulate(acc, wsum, vec2(1.0, -1.0) - t, c);
-    accumulate(acc, wsum, vec2(-1.0, 1.0) - t, i);
-    accumulate(acc, wsum, vec2(0.0, 1.0) - t, j);
-    accumulate(acc, wsum, vec2(0.0, 0.0) - t, f);
-    accumulate(acc, wsum, vec2(-1.0, 0.0) - t, e);
-    accumulate(acc, wsum, vec2(1.0, 1.0) - t, k);
-    accumulate(acc, wsum, vec2(2.0, 1.0) - t, l);
-    accumulate(acc, wsum, vec2(2.0, 0.0) - t, h);
-    accumulate(acc, wsum, vec2(1.0, 0.0) - t, g);
-    accumulate(acc, wsum, vec2(1.0, 2.0) - t, o);
-    accumulate(acc, wsum, vec2(0.0, 2.0) - t, n);
-    vec3 mn = min(min(f, g), min(j, k));
-    vec3 mx = max(max(f, g), max(j, k));
-    vec3 color = abs(wsum) > 1.0e-5 ? acc / wsum : f;
-    outColor = vec4(clamp(color, mn, mx), 1.0);
-}
-)";
-
-// Catmull-Rom over the 4x4 neighbourhood, clamped to the nearest 2x2.
-constexpr const char* kBicubicBody = R"(
-vec4 weights(float x) {
-    float x2 = x * x;
-    float x3 = x2 * x;
-    return vec4(-0.5 * x3 + x2 - 0.5 * x, 1.5 * x3 - 2.5 * x2 + 1.0,
-                -1.5 * x3 + 2.0 * x2 + 0.5 * x, 0.5 * x3 - 0.5 * x2);
-}
-
-void main() {
-    vec2 pp = gl_FragCoord.xy * uRatio - 0.5;
-    vec2 fp = floor(pp);
-    vec2 t = pp - fp;
-    vec4 wx = weights(t.x);
-    vec4 wy = weights(t.y);
-    vec3 acc = vec3(0.0);
-    for (int y = 0; y < 4; y++) {
-        vec3 row = tap(fp + vec2(-1.0, float(y - 1))) * wx.x
-                 + tap(fp + vec2(0.0, float(y - 1))) * wx.y
-                 + tap(fp + vec2(1.0, float(y - 1))) * wx.z
-                 + tap(fp + vec2(2.0, float(y - 1))) * wx.w;
-        acc += row * wy[y];
-    }
-    vec3 f = tap(fp);
-    vec3 g = tap(fp + vec2(1.0, 0.0));
-    vec3 j = tap(fp + vec2(0.0, 1.0));
-    vec3 k = tap(fp + vec2(1.0, 1.0));
-    outColor = vec4(clamp(acc, min(min(f, g), min(j, k)), max(max(f, g), max(j, k))), 1.0);
-}
-)";
-
-// Robust contrast-adaptive sharpening after FSR 1 RCAS: the sharpening lobe is limited so no
-// channel leaves the range of its four neighbours.
-constexpr const char* kRcas = R"(#version 300 es
+// Engine texture -> our own copy. Rows keep the texture's order: first row = top of the picture.
+constexpr const char* kCopy = R"(#version 300 es
 precision highp float;
-uniform sampler2D uSrc;
-uniform vec2 uOrigin;
-uniform ivec2 uMax;
-uniform float uStrength;
-uniform float uLimit;
+uniform highp sampler2D uSrc;
+uniform int uHeight;
+uniform bool uFlip;
 out vec4 outColor;
-vec3 px(ivec2 p) { return texelFetch(uSrc, clamp(p, ivec2(0), uMax), 0).rgb; }
 void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy - uOrigin);
-    vec3 b = px(p + ivec2(0, -1));
-    vec3 d = px(p + ivec2(-1, 0));
-    vec3 e = px(p);
-    vec3 f = px(p + ivec2(1, 0));
-    vec3 h = px(p + ivec2(0, 1));
-    vec3 mn4 = min(min(b, d), min(f, h));
-    vec3 mx4 = max(max(b, d), max(f, h));
-    vec3 hitMin = min(mn4, e) / (4.0 * mx4 + 1.0e-5);
-    vec3 hitMax = (1.0 - max(mx4, e)) / (4.0 * min(mn4, e) - 4.0 - 1.0e-5);
-    vec3 lobeRGB = max(-hitMin, hitMax);
-    float lobe = max(-uLimit, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0) * uStrength);
-    vec3 c = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
-    outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    if (uFlip) p.y = uHeight - 1 - p.y;
+    outColor = vec4(texelFetch(uSrc, p, 0).rgb, 1.0);
 }
 )";
 
-GLuint compile(GLenum type, const char* const* parts, int count) {
+// Lets only pixels that differ from the previous input through; an occlusion query counts them.
+constexpr const char* kDiff = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uCur;
+uniform highp sampler2D uPrev;
+out vec4 outColor;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    if (texelFetch(uCur, p, 0) == texelFetch(uPrev, p, 0)) discard;
+    outColor = vec4(1.0);
+}
+)";
+
+// Result -> its place on screen. Screen rows go up, picture rows go down. Downscaling averages a
+// grid of bilinear taps over each screen pixel's footprint.
+constexpr const char* kPresent = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uSrc;
+uniform vec2 uSrcSize;
+uniform vec2 uOrigin;
+uniform vec2 uDstSize;
+out vec4 outColor;
+void main() {
+    vec2 f = (gl_FragCoord.xy - uOrigin) / uDstSize;
+    vec2 c = vec2(f.x, 1.0 - f.y) * uSrcSize;
+    vec2 r = uSrcSize / uDstSize;
+    ivec2 n = clamp(ivec2(ceil(r - 0.01)), ivec2(1), ivec2(4));
+    vec3 sum = vec3(0.0);
+    for (int j = 0; j < n.y; ++j) {
+        for (int i = 0; i < n.x; ++i) {
+            vec2 p = c + ((vec2(i, j) + 0.5) / vec2(n) - 0.5) * max(r, vec2(1.0));
+            sum += texture(uSrc, p / uSrcSize).rgb;
+        }
+    }
+    outColor = vec4(sum / float(n.x * n.y), 1.0);
+}
+)";
+
+struct Pass {
+    std::string save;                 // "MAIN" = the 2x output
+    std::vector<std::string> binds;
+    std::string body;
+    bool output = false;
+    int lastUse = -1;                 // last pass that reads `save`
+    GLuint program = 0;
+    GLint outPt = -1;
+    std::vector<GLint> sizeLoc;
+    std::vector<GLint> ptLoc;
+};
+
+struct Target {
+    GLuint texture = 0;
+    GLuint fbo = 0;
+    int width = 0;
+    int height = 0;
+    bool busy = false;
+};
+
+struct Image {
+    GLuint texture = 0;
+    GLuint fbo = 0;
+    int width = 0;
+    int height = 0;
+};
+
+int gAvailable = -1;
+std::vector<Pass> gPasses;
+GLuint gCopy = 0;
+GLuint gDiff = 0;
+GLuint gPresent = 0;
+GLuint gVao = 0;
+GLuint gSampler = 0;  // nearest + clamp: makes the engine texture complete whatever its own filter
+GLuint gDiffQuery = 0;
+bool gTimer = false;
+GLuint gTimerQueries[2] = {};
+bool gTimerPending[2] = {};
+int gTimerNext = 0;
+double gGpuMsSum = 0.0;
+int gGpuMsCount = 0;
+std::atomic<float> gGpuMsAverage{-1.0f};
+
+std::vector<Target> gPool;  // RGBA16F network features, reused by size
+Image gInput[2];            // the game frame: [gCurrent] is written this frame, the other is the last run's
+int gCurrent = 0;
+Image gDiffTarget;          // R8; only its query matters
+Image gOut2;                // 2x result, RGBA8
+Image gOut4;                // 4x result, RGBA8
+int gResultSize = -1;       // size of the cached result, -1 = none
+bool gLoggedFrame = false;
+int gRuns = 0;
+int gFrames = 0;
+
+GLuint compile(GLenum type, const std::string& source) {
     GLuint shader = glCreateShader(type);
-    glShaderSource(shader, count, parts, nullptr);
+    const char* text = source.c_str();
+    glShaderSource(shader, 1, &text, nullptr);
     glCompileShader(shader);
     GLint ok = GL_FALSE;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
@@ -224,10 +160,9 @@ GLuint compile(GLenum type, const char* const* parts, int count) {
     return shader;
 }
 
-GLuint link(const char* const* fragmentParts, int count) {
-    const char* vertexParts[] = {kVertex};
-    GLuint vs = compile(GL_VERTEX_SHADER, vertexParts, 1);
-    GLuint fs = compile(GL_FRAGMENT_SHADER, fragmentParts, count);
+GLuint link(const std::string& fragment) {
+    GLuint vs = compile(GL_VERTEX_SHADER, kVertex);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, fragment);
     if (vs == 0 || fs == 0) {
         if (vs != 0) glDeleteShader(vs);
         if (fs != 0) glDeleteShader(fs);
@@ -251,6 +186,96 @@ GLuint link(const char* const* fragmentParts, int count) {
     return program;
 }
 
+bool directive(const std::string& line, const char* name, std::string* value) {
+    const size_t n = std::strlen(name);
+    if (line.compare(0, n, name) != 0) return false;
+    if (value != nullptr) {
+        size_t begin = n;
+        while (begin < line.size() && line[begin] == ' ') ++begin;
+        size_t end = line.size();
+        while (end > begin && (line[end - 1] == ' ' || line[end - 1] == '\r')) --end;
+        *value = line.substr(begin, end - begin);
+    }
+    return true;
+}
+
+// Splits the mpv user shader into passes. Only what VN-SR uses matters: every intermediate has
+// the input's size and four channels, and the pass saving MAIN writes the 2x result.
+bool parsePasses() {
+    gPasses.clear();
+    const std::string source(kVnsrSource);
+    size_t at = 0;
+    while (at < source.size()) {
+        size_t end = source.find('\n', at);
+        if (end == std::string::npos) end = source.size();
+        const std::string line = source.substr(at, end - at);
+        at = end + 1;
+        std::string value;
+        if (directive(line, "//!DESC", nullptr)) {
+            gPasses.emplace_back();
+        } else if (gPasses.empty()) {
+            continue;
+        } else if (directive(line, "//!BIND", &value)) {
+            gPasses.back().binds.push_back(value);
+        } else if (directive(line, "//!SAVE", &value)) {
+            gPasses.back().save = value;
+            gPasses.back().output = value == "MAIN";
+        } else if (!directive(line, "//!", nullptr)) {
+            gPasses.back().body += line;
+            gPasses.back().body += '\n';
+        }
+    }
+    if (gPasses.empty() || !gPasses.back().output) return false;
+    for (size_t i = 0; i < gPasses.size(); ++i) {
+        if (gPasses[i].save.empty() || gPasses[i].binds.empty() || gPasses[i].binds.size() > kUnits) return false;
+        if (gPasses[i].output != (i + 1 == gPasses.size())) return false;
+        for (size_t j = i + 1; j < gPasses.size(); ++j) {
+            for (const std::string& bind : gPasses[j].binds) {
+                if (bind == gPasses[i].save) gPasses[i].lastUse = static_cast<int>(j);
+            }
+        }
+    }
+    return true;
+}
+
+// Feature passes run at mediump, as the network was built for half floats; the output pass needs
+// highp for its pixel arithmetic at 2560 wide.
+bool buildPass(Pass* pass) {
+    std::string fs = "#version 300 es\n";
+    fs += pass->output ? "precision highp float;\n" : "precision mediump float;\n";
+    fs += "uniform highp vec2 kirei_out_pt;\nout vec4 kirei_color;\n";
+    for (const std::string& name : pass->binds) {
+        fs += "uniform mediump sampler2D kirei_" + name + ";\n";
+        fs += "uniform highp vec2 " + name + "_size;\n";
+        fs += "uniform highp vec2 " + name + "_pt;\n";
+        fs += "#define " + name + "_tex(p) texture(kirei_" + name + ", (p))\n";
+        fs += "#define " + name + "_pos (gl_FragCoord.xy * kirei_out_pt)\n";
+    }
+    fs += pass->body;
+    fs += "void main() { kirei_color = hook(); }\n";
+    pass->program = link(fs);
+    if (pass->program == 0) return false;
+    glUseProgram(pass->program);
+    pass->outPt = glGetUniformLocation(pass->program, "kirei_out_pt");
+    for (size_t i = 0; i < pass->binds.size(); ++i) {
+        const std::string& name = pass->binds[i];
+        glUniform1i(glGetUniformLocation(pass->program, ("kirei_" + name).c_str()), static_cast<GLint>(i));
+        pass->sizeLoc.push_back(glGetUniformLocation(pass->program, (name + "_size").c_str()));
+        pass->ptLoc.push_back(glGetUniformLocation(pass->program, (name + "_pt").c_str()));
+    }
+    return true;
+}
+
+bool hasExtension(const char* name) {
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i) {
+        const char* ext = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+        if (ext != nullptr && std::strcmp(ext, name) == 0) return true;
+    }
+    return false;
+}
+
 bool initialize() {
     if (gAvailable >= 0) return gAvailable == 1;
     gAvailable = 0;
@@ -262,31 +287,185 @@ bool initialize() {
                             version == nullptr ? "unknown" : version);
         return false;
     }
-    const char* header = "#version 300 es\nprecision highp float;\n";
-    const char* easu[] = {header, kSourceTap, kEasuBody};
-    const char* bicubic[] = {header, kSourceTap, kBicubicBody};
-    const char* rcas[] = {kRcas};
-    gEasu = link(easu, 3);
-    gBicubic = link(bicubic, 3);
-    gRcas = link(rcas, 1);
-    if (gEasu == 0 || gBicubic == 0 || gRcas == 0) return false;
+    if (!hasExtension("GL_EXT_color_buffer_half_float") && !hasExtension("GL_EXT_color_buffer_float")) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "super resolution needs half-float render targets");
+        return false;
+    }
+    if (!parsePasses()) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag, "VN-SR shader not understood");
+        return false;
+    }
+    for (Pass& pass : gPasses) {
+        if (!buildPass(&pass)) return false;
+    }
+    gCopy = link(kCopy);
+    gDiff = link(kDiff);
+    gPresent = link(kPresent);
+    if (gCopy == 0 || gDiff == 0 || gPresent == 0) return false;
+    glUseProgram(gCopy);
+    glUniform1i(glGetUniformLocation(gCopy, "uSrc"), 0);
+    glUseProgram(gDiff);
+    glUniform1i(glGetUniformLocation(gDiff, "uCur"), 0);
+    glUniform1i(glGetUniformLocation(gDiff, "uPrev"), 1);
+    glUseProgram(gPresent);
+    glUniform1i(glGetUniformLocation(gPresent, "uSrc"), 0);
     glGenVertexArrays(1, &gVao);
+    glGenSamplers(1, &gSampler);
+    glSamplerParameteri(gSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glSamplerParameteri(gSampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glSamplerParameteri(gSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glSamplerParameteri(gSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenQueries(1, &gDiffQuery);
+    gTimer = hasExtension("GL_EXT_disjoint_timer_query");
+    if (gTimer) glGenQueries(2, gTimerQueries);
     gAvailable = 1;
-    __android_log_print(ANDROID_LOG_INFO, kTag, "super resolution ready on %s", version);
+    __android_log_print(ANDROID_LOG_INFO, kTag, "VN-SR ready on %s: %zu passes, timer=%d", version,
+                        gPasses.size(), gTimer ? 1 : 0);
     return true;
 }
 
-void makeTarget(GLuint* texture, GLuint* framebuffer, int width, int height, GLint filter) {
-    if (*texture == 0) glGenTextures(1, texture);
-    if (*framebuffer == 0) glGenFramebuffers(1, framebuffer);
+void deleteImage(Image* image) {
+    if (image->fbo != 0) glDeleteFramebuffers(1, &image->fbo);
+    if (image->texture != 0) glDeleteTextures(1, &image->texture);
+    *image = Image();
+}
+
+bool makeTexture(GLuint* texture, GLuint* fbo, GLenum format, int width, int height, GLint filter) {
+    glGenTextures(1, texture);
     glBindTexture(GL_TEXTURE_2D, *texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexStorage2D(GL_TEXTURE_2D, 1, format, width, height);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindFramebuffer(GL_FRAMEBUFFER, *framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *texture, 0);
+    glGenFramebuffers(1, fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, *fbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *texture, 0);
+    const GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE || glGetError() == GL_OUT_OF_MEMORY) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag, "target 0x%x %dx%d unusable: 0x%x", format, width, height, status);
+        return false;
+    }
+    return true;
+}
+
+bool ensureImage(Image* image, GLenum format, int width, int height, GLint filter) {
+    if (image->texture != 0 && image->width == width && image->height == height) return true;
+    deleteImage(image);
+    image->width = width;
+    image->height = height;
+    return makeTexture(&image->texture, &image->fbo, format, width, height, filter);
+}
+
+int acquire(int width, int height) {
+    for (size_t i = 0; i < gPool.size(); ++i) {
+        Target& target = gPool[i];
+        if (!target.busy && target.width == width && target.height == height) {
+            target.busy = true;
+            return static_cast<int>(i);
+        }
+    }
+    Target target;
+    target.width = width;
+    target.height = height;
+    const bool made = makeTexture(&target.texture, &target.fbo, GL_RGBA16F, width, height, GL_NEAREST);
+    target.busy = true;
+    gPool.push_back(target);  // kept even when unusable, so releasePool() deletes it
+    return made ? static_cast<int>(gPool.size() - 1) : -1;
+}
+
+void releasePool() {
+    for (Target& target : gPool) {
+        glDeleteFramebuffers(1, &target.fbo);
+        glDeleteTextures(1, &target.texture);
+    }
+    gPool.clear();
+}
+
+void releaseAll() {
+    releasePool();
+    deleteImage(&gInput[0]);
+    deleteImage(&gInput[1]);
+    deleteImage(&gDiffTarget);
+    deleteImage(&gOut2);
+    deleteImage(&gOut4);
+    gResultSize = -1;
+}
+
+void draw(GLuint fbo, int width, int height) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+    glViewport(0, 0, width, height);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+// One 2x network run: `input` (linear-filtered) -> `output`, twice its size.
+bool runNetwork(const Image& input, const Image& output) {
+    const int width = input.width;
+    const int height = input.height;
+    const float w = static_cast<float>(width);
+    const float h = static_cast<float>(height);
+    std::vector<int> savedAt(gPasses.size(), -1);  // pool index holding each pass's result
+    for (Target& target : gPool) target.busy = false;
+    for (size_t p = 0; p < gPasses.size(); ++p) {
+        const Pass& pass = gPasses[p];
+        glUseProgram(pass.program);
+        for (size_t b = 0; b < pass.binds.size(); ++b) {
+            const std::string& name = pass.binds[b];
+            GLuint texture = 0;
+            if (name == "MAIN") {
+                texture = input.texture;
+            } else {
+                for (size_t q = 0; q < p; ++q) {
+                    if (gPasses[q].save == name && savedAt[q] >= 0) texture = gPool[static_cast<size_t>(savedAt[q])].texture;
+                }
+            }
+            if (texture == 0) return false;
+            glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(b));
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glUniform2f(pass.sizeLoc[b], w, h);
+            glUniform2f(pass.ptLoc[b], 1.0f / w, 1.0f / h);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        if (pass.output) {
+            glUniform2f(pass.outPt, 1.0f / static_cast<float>(output.width), 1.0f / static_cast<float>(output.height));
+            draw(output.fbo, output.width, output.height);
+        } else {
+            const int index = acquire(width, height);
+            if (index < 0) return false;
+            savedAt[p] = index;
+            glUniform2f(pass.outPt, 1.0f / w, 1.0f / h);
+            draw(gPool[static_cast<size_t>(index)].fbo, width, height);
+        }
+        // Hand back what no later pass reads.
+        for (size_t q = 0; q <= p; ++q) {
+            if (savedAt[q] >= 0 && gPasses[q].lastUse <= static_cast<int>(p)) {
+                gPool[static_cast<size_t>(savedAt[q])].busy = false;
+                savedAt[q] = -1;
+            }
+        }
+    }
+    return true;
+}
+
+void collectTimer(int slot) {
+    if (!gTimerPending[slot]) return;
+    GLuint available = 0;
+    glGetQueryObjectuiv(gTimerQueries[slot], GL_QUERY_RESULT_AVAILABLE, &available);
+    if (available == 0) return;
+    gTimerPending[slot] = false;
+    GLint disjoint = 0;
+    glGetIntegerv(kGpuDisjoint, &disjoint);
+    GLuint nanos = 0;
+    glGetQueryObjectuiv(gTimerQueries[slot], GL_QUERY_RESULT, &nanos);
+    if (disjoint != 0) return;
+    gGpuMsSum += nanos / 1.0e6;
+    if (++gGpuMsCount >= 10) {
+        gGpuMsAverage.store(static_cast<float>(gGpuMsSum / gGpuMsCount));
+        __android_log_print(ANDROID_LOG_INFO, kTag, "network %.2f ms on GPU (avg of %d)",
+                            gGpuMsSum / gGpuMsCount, gGpuMsCount);
+        gGpuMsSum = 0.0;
+        gGpuMsCount = 0;
+    }
 }
 
 /** Everything the pass changes, so the engine's cached GL state stays true. */
@@ -294,8 +473,8 @@ struct SavedState {
     GLint program = 0;
     GLint vao = 0;
     GLint activeTexture = GL_TEXTURE0;
-    GLint texture0 = 0;
-    GLint sampler0 = 0;
+    GLint textures[kUnits] = {};
+    GLint samplers[kUnits] = {};
     GLint readFbo = 0;
     GLint drawFbo = 0;
     GLint viewport[4] = {};
@@ -310,9 +489,12 @@ struct SavedState {
         glGetIntegerv(GL_CURRENT_PROGRAM, &program);
         glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+        for (int i = 0; i < kUnits; ++i) {
+            glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures[i]);
+            glGetIntegerv(GL_SAMPLER_BINDING, &samplers[i]);
+        }
         glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0);
-        glGetIntegerv(GL_SAMPLER_BINDING, &sampler0);
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
         glGetIntegerv(GL_VIEWPORT, viewport);
@@ -331,9 +513,11 @@ struct SavedState {
     void restore() const {
         glUseProgram(static_cast<GLuint>(program));
         glBindVertexArray(static_cast<GLuint>(vao));
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture0));
-        glBindSampler(0, static_cast<GLuint>(sampler0));
+        for (int i = 0; i < kUnits; ++i) {
+            glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[i]));
+            glBindSampler(static_cast<GLuint>(i), static_cast<GLuint>(samplers[i]));
+        }
         glActiveTexture(static_cast<GLenum>(activeTexture));
         glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
@@ -347,40 +531,51 @@ struct SavedState {
     }
 };
 
-void drawRcas(GLuint source, int width, int height, int originX, int originY, float strength, float limit) {
-    glUseProgram(gRcas);
-    glBindTexture(GL_TEXTURE_2D, source);
-    glUniform1i(glGetUniformLocation(gRcas, "uSrc"), 0);
-    glUniform2f(glGetUniformLocation(gRcas, "uOrigin"), static_cast<float>(originX), static_cast<float>(originY));
-    glUniform2i(glGetUniformLocation(gRcas, "uMax"), width - 1, height - 1);
-    glUniform1f(glGetUniformLocation(gRcas, "uStrength"), strength);
-    glUniform1f(glGetUniformLocation(gRcas, "uLimit"), limit);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-}
-
 }  // namespace
 
-void setMode(bool enabled, int tier) {
-    gTier.store(tier < kTierSharpen || tier > kTierQuality ? kTierStandard : tier);
+void setMode(bool enabled, int size) {
+    gSize.store(size == kSize4x ? kSize4x : kSize2x);
     gEnabled.store(enabled);
+    __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", size == kSize4x ? "4K" : "2K");
+}
+
+bool enabled() {
+    return gEnabled.load();
 }
 
 int availability() {
     return gAvailable;
 }
 
+float averageGpuMs() {
+    return gGpuMsAverage.load();
+}
+
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
-    gEasu = gBicubic = gRcas = 0;
-    gVao = 0;
-    gCopyTex = gCopyFbo = gUpTex = gUpFbo = 0;
-    gTargetW = gTargetH = 0;
+    gPasses.clear();
+    gCopy = gDiff = gPresent = 0;
+    gVao = gSampler = gDiffQuery = 0;
+    gTimerQueries[0] = gTimerQueries[1] = 0;
+    gTimerPending[0] = gTimerPending[1] = false;
+    gPool.clear();
+    gInput[0] = gInput[1] = Image();
+    gDiffTarget = gOut2 = gOut4 = Image();
+    gResultSize = -1;
 }
 
-bool renderFrame(int sourceWidth, int sourceHeight) {
-    if (!gEnabled.load() || sourceWidth <= 0 || sourceHeight <= 0) return true;
-    if (!initialize()) return false;
+void releaseIdle() {
+    if (gAvailable != 1 || (gPool.empty() && gOut2.texture == 0 && gInput[0].texture == 0)) return;
+    releaseAll();
+    __android_log_print(ANDROID_LOG_INFO, kTag, "released textures");
+}
+
+bool renderFrame(const Frame& frame) {
+    if (!gEnabled.load() || frame.texture == 0 || frame.width < 16 || frame.height < 16
+            || frame.textureWidth < frame.width || frame.textureHeight < frame.height) {
+        return true;
+    }
     EGLDisplay display = eglGetCurrentDisplay();
     EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
     EGLint surfaceW = 0;
@@ -391,72 +586,130 @@ bool renderFrame(int sourceWidth, int sourceHeight) {
             || surfaceW <= 0 || surfaceH <= 0) {
         return true;
     }
-    // The engine fits the game into the surface, keeping its aspect, centered.
-    const float fit = std::fmin(static_cast<float>(surfaceW) / sourceWidth,
-                                static_cast<float>(surfaceH) / sourceHeight);
-    const int width = static_cast<int>(std::lround(sourceWidth * fit));
-    const int height = static_cast<int>(std::lround(sourceHeight * fit));
-    const int x = (surfaceW - width) / 2;
-    const int y = (surfaceH - height) / 2;
-    if (width < 16 || height < 16) return true;
-    const int tier = gTier.load();
-    const bool upscale = tier != kTierSharpen && fit >= 1.05f;
 
     SavedState state;
     state.save();
+    if (!initialize()) {
+        state.restore();
+        return false;
+    }
+    // The engine fits the game into the surface, keeping its aspect, centered.
+    const float fit = std::fmin(static_cast<float>(surfaceW) / static_cast<float>(frame.width),
+                                static_cast<float>(surfaceH) / static_cast<float>(frame.height));
+    const int shownW = static_cast<int>(std::lround(static_cast<float>(frame.width) * fit));
+    const int shownH = static_cast<int>(std::lround(static_cast<float>(frame.height) * fit));
+    const int x = (surfaceW - shownW) / 2;
+    const int y = (surfaceH - shownH) / 2;
+    const int size = gSize.load();
+    const int w = frame.width;
+    const int h = frame.height;
+
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glBindSampler(0, 0);
+    for (int i = 0; i < kUnits; ++i) glBindSampler(static_cast<GLuint>(i), 0);
     glBindVertexArray(gVao);
+    glActiveTexture(GL_TEXTURE0);
 
-    if (width != gTargetW || height != gTargetH) {
-        makeTarget(&gCopyTex, &gCopyFbo, width, height, GL_LINEAR);
-        makeTarget(&gUpTex, &gUpFbo, width, height, GL_NEAREST);
-        gTargetW = width;
-        gTargetH = height;
+    if (gInput[0].texture != 0 && (gInput[0].width != w || gInput[0].height != h)) releaseAll();
+    bool ok = ensureImage(&gInput[0], GL_RGBA8, w, h, GL_LINEAR)
+            && ensureImage(&gInput[1], GL_RGBA8, w, h, GL_LINEAR)
+            && ensureImage(&gDiffTarget, GL_R8, w, h, GL_NEAREST)
+            && ensureImage(&gOut2, GL_RGBA8, 2 * w, 2 * h, GL_LINEAR);
+    if (ok && size == kSize4x) {
+        ok = ensureImage(&gOut4, GL_RGBA8, 4 * w, 4 * h, GL_LINEAR);
+    } else if (ok && gOut4.texture != 0) {
+        // Back to 2K: drop the 4K-sized buffers.
+        deleteImage(&gOut4);
+        releasePool();
     }
 
-    // 1. The engine's picture, as it is on screen.
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gCopyFbo);
-    glBlitFramebuffer(x, y, x + width, y + height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    bool drawn = false;
+    if (ok) {
+        // 1. Copy the game frame.
+        const Image& current = gInput[gCurrent];
+        const Image& previous = gInput[1 - gCurrent];
+        glUseProgram(gCopy);
+        glBindTexture(GL_TEXTURE_2D, frame.texture);
+        glBindSampler(0, gSampler);
+        glUniform1i(glGetUniformLocation(gCopy, "uHeight"), frame.textureHeight);
+        glUniform1i(glGetUniformLocation(gCopy, "uFlip"), frame.flipY ? 1 : 0);
+        draw(current.fbo, w, h);
+        glBindSampler(0, 0);
 
-    GLuint sharpenSource = gCopyTex;
-    // RCAS lobe: strength scales it, the limit caps it (FSR uses 0.1875).
-    float strength = 1.0f;
-    float limit = 0.22f;
-    if (upscale) {
-        // 2. Rebuild the game pixels and upscale them again with a better filter.
-        GLuint program = tier == kTierStandard ? gBicubic : gEasu;
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gUpFbo);
-        glViewport(0, 0, width, height);
-        glUseProgram(program);
-        glBindTexture(GL_TEXTURE_2D, gCopyTex);
-        glUniform1i(glGetUniformLocation(program, "uSrc"), 0);
-        glUniform2f(glGetUniformLocation(program, "uSourceSize"),
-                    static_cast<float>(sourceWidth), static_cast<float>(sourceHeight));
-        glUniform2f(glGetUniformLocation(program, "uRatio"),
-                    static_cast<float>(sourceWidth) / width, static_cast<float>(sourceHeight) / height);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        sharpenSource = gUpTex;
-        strength = tier == kTierStandard ? 0.7f : 1.0f;
-        limit = tier == kTierStandard ? 0.1875f : (tier == kTierAnime ? 0.22f : 0.25f);
+        // 2. Did it change since the last network run?
+        bool changed = gResultSize != size;
+        if (!changed) {
+            glUseProgram(gDiff);
+            glBindTexture(GL_TEXTURE_2D, current.texture);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, previous.texture);
+            glActiveTexture(GL_TEXTURE0);
+            glBeginQuery(GL_ANY_SAMPLES_PASSED, gDiffQuery);
+            draw(gDiffTarget.fbo, w, h);
+            glEndQuery(GL_ANY_SAMPLES_PASSED);
+            GLuint any = 1;
+            glGetQueryObjectuiv(gDiffQuery, GL_QUERY_RESULT, &any);
+            changed = any != 0;
+        }
+
+        // 3. Run the network; the copy just made becomes the reference for the next frames.
+        if (changed) {
+            const int slot = gTimerNext;
+            const bool timing = gTimer && !gTimerPending[slot];
+            if (timing) glBeginQuery(kTimeElapsed, gTimerQueries[slot]);
+            ok = runNetwork(current, gOut2);
+            if (ok && size == kSize4x) ok = runNetwork(gOut2, gOut4);
+            if (timing) {
+                glEndQuery(kTimeElapsed);
+                gTimerPending[slot] = true;
+                gTimerNext = 1 - slot;
+            }
+            gResultSize = ok ? size : -1;
+            gCurrent = 1 - gCurrent;
+            ++gRuns;
+        }
+        if (gTimer) {
+            collectTimer(0);
+            collectTimer(1);
+        }
+
+        // 4. Draw the result over the engine's picture.
+        if (ok) {
+            const Image& result = size == kSize4x ? gOut4 : gOut2;
+            glUseProgram(gPresent);
+            glBindTexture(GL_TEXTURE_2D, result.texture);
+            glUniform2f(glGetUniformLocation(gPresent, "uSrcSize"),
+                        static_cast<float>(result.width), static_cast<float>(result.height));
+            glUniform2f(glGetUniformLocation(gPresent, "uOrigin"), static_cast<float>(x), static_cast<float>(y));
+            glUniform2f(glGetUniformLocation(gPresent, "uDstSize"),
+                        static_cast<float>(shownW), static_cast<float>(shownH));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glViewport(x, y, shownW, shownH);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            drawn = true;
+        }
     }
-
-    // 3. Sharpen back into the picture's place on screen.
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glViewport(x, y, width, height);
-    drawRcas(sharpenSource, width, height, x, y, strength, limit);
-
+    if (++gFrames % 600 == 0) {
+        __android_log_print(ANDROID_LOG_INFO, kTag, "network ran in %d of the last 600 frames", gRuns);
+        gRuns = 0;
+    }
+    if (!ok) {
+        // Most likely out of memory for the 4K buffers: free everything and fall back to 2K.
+        releaseAll();
+        if (size == kSize4x) gSize.store(kSize2x);
+        __android_log_print(ANDROID_LOG_WARN, kTag, "buffers failed at size=%d", size);
+    }
     state.restore();
-    if (!gLoggedFrame) {
+    if (!gLoggedFrame && drawn) {
         gLoggedFrame = true;
-        __android_log_print(ANDROID_LOG_INFO, kTag, "first frame: game %dx%d shown %dx%d at %d,%d tier=%d upscale=%d err=0x%x",
-                            sourceWidth, sourceHeight, width, height, x, y, tier, upscale ? 1 : 0, glGetError());
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "first frame: game %dx%d (texture %dx%d flip=%d) shown %dx%d at %d,%d size=%d err=0x%x",
+                            w, h, frame.textureWidth, frame.textureHeight, frame.flipY ? 1 : 0,
+                            shownW, shownH, x, y, size, glGetError());
     }
     return true;
 }

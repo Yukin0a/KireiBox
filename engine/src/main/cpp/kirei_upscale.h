@@ -1,32 +1,44 @@
 #pragma once
 
-// KireiBox super resolution: a GLES 3 pass over the engine's finished frame.
-//
-// The engine draws its game picture (sourceW × sourceH) bilinear-scaled and centered into the
-// default framebuffer. After the engine's frame, and before the swap, this pass copies that
-// picture region, rebuilds the native-resolution pixels by sampling it at the game's own pixel
-// centers, upscales them again with an edge-adaptive filter and sharpens the result back into
-// the same region. Everything runs on the thread that owns the GL context.
+// KireiBox super resolution: the game's own frame texture is rebuilt at 2× (or twice, 4×) by the
+// VN-SR network (third_party/vnsr, MIT) and drawn over the engine's scaled picture after each
+// engine frame, before the swap. The network only runs when the game frame changed; otherwise
+// the cached result is drawn again. Everything except setMode() runs on the GL thread.
 namespace kirei_upscale {
 
-enum Tier : int {
-    kTierSharpen = 0,   // contrast-adaptive sharpening only
-    kTierStandard = 1,  // Catmull-Rom upscale + light sharpening
-    kTierAnime = 2,     // edge-adaptive upscale + sharpening
-    kTierQuality = 3,   // edge-adaptive upscale + strong sharpening
+enum Size : int {
+    kSize2x = 0,  // 720p game -> 2560x1440 ("2K")
+    kSize4x = 1,  // 720p game -> 5120x2880, shown at screen size ("4K")
+};
+
+/** The game picture as the engine holds it. */
+struct Frame {
+    unsigned int texture = 0;  // GL name of the engine texture with the game frame
+    int textureWidth = 0;      // texture size in pixels (may be larger than the picture)
+    int textureHeight = 0;
+    int width = 0;             // the game picture's native size
+    int height = 0;
+    bool flipY = false;        // the texture's first row is the picture's bottom row
 };
 
 // Any thread. The next frame picks it up.
-void setMode(bool enabled, int tier);
+void setMode(bool enabled, int size);
+bool enabled();
 
-// GL thread, after the engine rendered a frame. Returns false when the pass is unavailable on
-// this context (no OpenGL ES 3); the caller may report that once.
-bool renderFrame(int sourceWidth, int sourceHeight);
+// GL thread, after the engine rendered a frame. Returns false when the pass cannot run on this
+// context (no OpenGL ES 3 or no half-float render targets); the caller may report that once.
+bool renderFrame(const Frame& frame);
+
+// GL thread, while disabled: frees the textures of an earlier run.
+void releaseIdle();
 
 // GL thread: a new context was created; forget objects of the old one without deleting them.
 void onContextCreated();
 
-// 1 = ES 3 available, 0 = not available, -1 = not checked yet.
+// 1 = available, 0 = not available, -1 = not checked yet.
 int availability();
+
+// Average GPU time of the network in milliseconds over recent runs, or -1 when unknown.
+float averageGpuMs();
 
 }  // namespace kirei_upscale

@@ -249,6 +249,7 @@ public final class KireiOverlay {
         panel.reset();
         panel.fit(availW, availH);
         panel.setUpscale(prefs.upscaleEnabled(), prefs.upscaleTier());
+        panel.setUpscaleGpuMs(host.upscaleGpuMs());
         panel.setButtonSettings(prefs.tuckWhenIdle(), right);
         panel.setHeader(host.title(), host.subtitle(), host.cover());
         panel.setCards(cards);
@@ -692,7 +693,10 @@ public final class KireiOverlay {
 
         @Override
         public void onCardLongPress(KireiMenuCard card) {
-            if (card.id == KireiMenuCard.Id.UPSCALE) panel.showPage(KireiPanelView.PAGE_UPSCALE, true);
+            if (card.id == KireiMenuCard.Id.UPSCALE) {
+                panel.setUpscaleGpuMs(host.upscaleGpuMs());
+                panel.showPage(KireiPanelView.PAGE_UPSCALE, true);
+            }
         }
 
         @Override

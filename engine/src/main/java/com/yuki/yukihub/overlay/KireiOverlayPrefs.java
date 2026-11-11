@@ -5,14 +5,13 @@ import android.content.SharedPreferences;
 
 /** Remembered in-game menu settings. Button position and super resolution are per game. */
 final class KireiOverlayPrefs {
-    static final String[] UPSCALE_TIERS = {"锐化", "标准", "动画", "高画质"};
+    /** Output sizes of the neural upscale; the index is the native mode (0 = 2x, 1 = 4x). */
+    static final String[] UPSCALE_TIERS = {"2K", "4K"};
     static final String[] UPSCALE_TIER_NOTES = {
-            "锐化：只做自适应锐化，几乎不增加耗电。",
-            "标准：双三次放大加轻度锐化，耗电低。",
-            "动画：边缘自适应放大，立绘和线条更干净。",
-            "高画质：边缘自适应放大加强锐化，画面最清晰，耗电稍高。",
+            "2K：神经网络把画面重建为 2 倍分辨率（720p 游戏为 2560×1440），线条和文字更锐利。",
+            "4K：再重建一次到 4 倍分辨率，耗电约为 2K 的 5 倍；手机屏幕上与 2K 差别很小。",
     };
-    static final int DEFAULT_TIER = 1;
+    static final int DEFAULT_TIER = 0;
 
     private final SharedPreferences prefs;
     private final String key;
@@ -49,12 +48,12 @@ final class KireiOverlayPrefs {
     }
 
     int upscaleTier() {
-        int tier = prefs.getInt(key + "_sr_tier", DEFAULT_TIER);
+        int tier = prefs.getInt(key + "_sr_size", DEFAULT_TIER);
         return tier < 0 || tier >= UPSCALE_TIERS.length ? DEFAULT_TIER : tier;
     }
 
     void saveUpscale(boolean enabled, int tier) {
-        prefs.edit().putBoolean(key + "_sr", enabled).putInt(key + "_sr_tier", tier).apply();
+        prefs.edit().putBoolean(key + "_sr", enabled).putInt(key + "_sr_size", tier).apply();
     }
 
     boolean upscaleHintShown() {

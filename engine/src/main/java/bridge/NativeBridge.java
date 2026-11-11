@@ -95,12 +95,16 @@ public final class NativeBridge {
      */
     public static native int krMenuClick(int[] path);
 
-    /** Switches super resolution; tiers as in KireiOverlayPrefs. Any thread. */
+    /** Switches super resolution; tier 0 = 2K (2x), 1 = 4K (4x). Any thread. */
     public static native void krUpscaleSet(boolean enabled, int tier);
+
+    /** Average GPU time of the super resolution network in ms, or -1 when not measured yet. */
+    public static native float krUpscaleGpuMs();
 
     /**
      * Runs the super resolution pass over the frame the engine just drew (GL thread, before the
-     * swap). 1 = done or nothing to do, 0 = the device has no OpenGL ES 3.
+     * swap); while switched off it frees the pass's textures. 1 = done or nothing to do, 0 = the
+     * device's graphics driver cannot run it.
      */
     public static native int krUpscaleFrame();
 

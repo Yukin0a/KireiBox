@@ -144,6 +144,7 @@ final class KireiPanelView extends View {
     private ValueAnimator fadeAnimator;
     private StaticLayout upscaleNote;
     private int upscaleNoteTier = -1;
+    private float upscaleGpuMs = -1f;
     private StaticLayout settingsNote;
 
     /** Game menu: one list per open level, the first being the menu root. */
@@ -318,6 +319,15 @@ final class KireiPanelView extends View {
     void setUpscale(boolean on, int tier) {
         upscaleOn = on;
         upscaleTier = tier;
+        invalidate();
+    }
+
+    /** Measured GPU time of one super resolution run, or a negative value when unknown. */
+    void setUpscaleGpuMs(float ms) {
+        float rounded = ms < 0 ? -1f : Math.round(ms * 10f) / 10f;
+        if (rounded == upscaleGpuMs) return;
+        upscaleGpuMs = rounded;
+        upscaleNote = null;
         invalidate();
     }
 
@@ -798,8 +808,8 @@ final class KireiPanelView extends View {
         if (upscaleNote == null || upscaleNoteTier != upscaleTier) {
             upscaleNoteTier = upscaleTier;
             upscaleNote = note(KireiOverlayPrefs.UPSCALE_TIER_NOTES[upscaleTier]
-                    + "\n按游戏原生分辨率重建画面后再放大，只对这个游戏生效，切换立即生效。"
-                    + "游戏分辨率接近屏幕时只做锐化。");
+                    + "\n画面不变时不重复计算。只对这个游戏生效，切换立即生效。"
+                    + (upscaleGpuMs >= 0 ? "\n最近每次重建的 GPU 耗时约 " + upscaleGpuMs + " ms。" : ""));
         }
         return upscaleNote;
     }

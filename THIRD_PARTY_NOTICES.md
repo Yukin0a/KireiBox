@@ -18,6 +18,20 @@ The Native files under `engine/src/main/jniLibs/arm64-v8a` match the public Rinn
 
 `libBugly.so` and the unused `sf.sf2` asset are intentionally excluded from this repository and from builds.
 
+## Graphics, super resolution and engine-interface references
+
+Projects consulted or used for the in-game menu and the super resolution (超分辨率) feature. "Used in code" means KireiBox source follows the project's published algorithm or interface; nothing listed as "reference only" was copied into this repository. Bundled upstream shaders keep their license text next to the shader files and be added to this table with their exact revision.
+
+| Project | Upstream / revision | License | How KireiBox uses it |
+| --- | --- | --- | --- |
+| VN-SR | [AAAA1111-Lab/VN-SR](https://github.com/AAAA1111-Lab/VN-SR), revision `014d9145b935b1ead465f795b91b7bdf68176fcf` | MIT, Copyright (c) 2026 VN-SR contributors | Bundled: `engine/src/main/cpp/third_party/vnsr/vnsr-c08-x2.glsl` (unmodified `shaders/gles/vnsr-c08-x2.glsl`, license in the same folder) is the network behind the 2K / 4K super resolution; `kirei_upscale.cpp` is KireiBox's own GLES 3 host for it. C12 / C16 / C24 / C32 were evaluated and not bundled |
+| AMD FidelityFX Super Resolution 1 (EASU, RCAS) | [GPUOpen-Effects/FidelityFX-FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR) | MIT, Copyright (c) 2021 Advanced Micro Devices, Inc. | Evaluated: an earlier prototype reimplemented EASU and RCAS after FSR 1's published math; replaced by VN-SR, no longer in the source |
+| AMD FidelityFX Contrast Adaptive Sharpening | [GPUOpen-Effects/FidelityFX-CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) | MIT, Copyright (c) 2020 Advanced Micro Devices, Inc. | Evaluated as an extra sharpening step after the upscale; not used |
+| Anime4K | [bloc97/Anime4K](https://github.com/bloc97/Anime4K) | MIT, Copyright (c) 2019-2021 bloc97 | Evaluated: Restore / Upscale CNN shaders as super resolution modes; not used (thickens and darkens line art) |
+| Tyranor Next | [Weiss-UltimateSavior/Tyranor-Next](https://github.com/Weiss-UltimateSavior/Tyranor-Next) | GPL-2.0 | Reference only: design of its quality filter chain (raw stage frame as input, ordered filters, mild default sharpening). No code copied |
+| Tyranor v2.3.4 | Release APK, inspected locally | Proprietary | Reference only: confirmed it has no KR super resolution (its sharpness option is ONS-only). No code or assets used |
+| Kirikiroid2 source | [zeas2/Kirikiroid2](https://github.com/zeas2/Kirikiroid2) | Combined work, see upstream | Used in code as an interface reference: `GameMainMenu.cpp`, `InGameMenuForm.cpp`, `MenuItemIntf.h`, `MenuItemImpl.h`, `MainScene.cpp` and the TJS2 headers describe the engine's menu, window layer and object layouts that `engine/src/main/cpp/krkr_bridge.cpp` reads from the bundled engine binaries. No upstream code copied |
+
 ## Native binary inventory
 
 The following SHA-256 values identify every committed prebuilt `.so` file. Sizes are decimal bytes.

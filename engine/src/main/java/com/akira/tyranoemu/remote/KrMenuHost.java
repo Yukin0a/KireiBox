@@ -53,7 +53,7 @@ final class KrMenuHost implements KireiMenuHost {
                 upscaleUnsupported = true;
                 Cocos2dxRenderer.setFrameHook(null);
                 activity.runOnUiThread(() -> {
-                    if (overlay != null) overlay.upscaleUnavailable("这台设备的图形驱动不支持超分辨率（需要 OpenGL ES 3）");
+                    if (overlay != null) overlay.upscaleUnavailable("这台设备的图形驱动不支持超分辨率（需要 OpenGL ES 3 和半精度浮点渲染）");
                 });
             }
         }
@@ -181,7 +181,17 @@ final class KrMenuHost implements KireiMenuHost {
             Log.w(TAG, "krUpscaleSet failed", error);
             return;
         }
-        Cocos2dxRenderer.setFrameHook(enabled ? upscaleHook : null);
+        // Stays installed after switching off, so the GL thread can free the textures.
+        if (enabled) Cocos2dxRenderer.setFrameHook(upscaleHook);
+    }
+
+    @Override
+    public float upscaleGpuMs() {
+        try {
+            return NativeBridge.krUpscaleGpuMs();
+        } catch (Throwable error) {
+            return -1f;
+        }
     }
 
     /** Leaving the game: no pass may outlive this activity. */

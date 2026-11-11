@@ -42,6 +42,9 @@ public interface KireiMenuHost {
     /** Super resolution was switched or its tier changed; engines apply it at the next frame. */
     default void onUpscaleChanged(boolean enabled, int tier) { }
 
+    /** Average GPU time of the super resolution pass in ms, or -1 when unknown. Any thread. */
+    default float upscaleGpuMs() { return -1f; }
+
     /**
      * True when the game menu card opens the game's own menu on the panel ({@link #loadGameMenu});
      * false sends the card to {@link #onCardTapped} instead.
