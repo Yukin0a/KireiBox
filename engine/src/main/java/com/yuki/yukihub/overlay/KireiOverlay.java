@@ -152,9 +152,15 @@ public final class KireiOverlay {
         // Geometry comes from the game window itself; the panel window only exists while needed.
         decor.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             boolean resized = r - l != or - ol || b - t != ob - ot;
-            if (resized && open) close();
-            if (resized || refreshInsets()) snapFab();
-            if (resized && layerAdded) syncLayerBounds();
+            boolean insetsChanged = refreshInsets();
+            if (!resized && !insetsChanged) return;
+            if (layerAdded) syncLayerBounds();
+            if (open) {
+                // A relayout (system bars, rotation) must not close the menu: keep it on screen.
+                keepPanelOnScreen();
+                return;
+            }
+            snapFab();
         });
         layerParams = windowParams(WindowManager.LayoutParams.TYPE_APPLICATION_PANEL, 1, 1);
         layerParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -162,19 +168,11 @@ public final class KireiOverlay {
         fabParams = windowParams(WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG,
                 size + 2 * pad, size + 2 * pad);
         fabParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
-        layer.setSystemUiVisibility(IMMERSIVE);
-        fabHost.setSystemUiVisibility(IMMERSIVE);
         addFabWindow();
     }
 
     private final View decor;
     private boolean layerAdded;
-
-    @SuppressWarnings("deprecation")
-    private static final int IMMERSIVE = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
 
     private WindowManager.LayoutParams windowParams(int type, int width, int height) {
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height, type,
@@ -912,11 +910,16 @@ public final class KireiOverlay {
 
         @Override
         public void onPanelResized(float height) {
-            if (!open) return;
-            float maxY = height() - safeBottom - margin() - height;
-            float minY = safeTop + margin();
-            if (panel.getY() > maxY) panel.setY(Math.max(minY, maxY));
+            if (open) keepPanelOnScreen();
         }
+    }
+
+    /** Pulls the open panel back inside the safe area, e.g. after a page change or relayout. */
+    private void keepPanelOnScreen() {
+        float panelW = panel.panelWidth();
+        float panelH = panel.currentHeight();
+        panel.setX(clamp(panel.getX(), safeLeft + margin(), width() - safeRight - margin() - panelW));
+        panel.setY(clamp(panel.getY(), safeTop + margin(), height() - safeBottom - margin() - panelH));
     }
 
     private void openGameMenu(KireiMenuCard card) {

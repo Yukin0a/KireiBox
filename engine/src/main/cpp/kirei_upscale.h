@@ -2,7 +2,7 @@
 
 // KireiBox super resolution: the game's own frame texture is rebuilt at 2× (or twice, 4×) by the
 // VN-SR network (third_party/vnsr, MIT), filtered down to the size the picture has on screen, and
-// swapped in for the engine texture only inside the engine's own draw call of the game picture.
+// drawn pixel for pixel over the picture right after the engine's own draw call of it.
 // Everything the engine draws afterwards (virtual mouse cursor, native menus, its own UI) lands
 // on top as usual, and frames the engine presents itself (TVPDrawSceneOnce) carry the result too.
 //
@@ -36,12 +36,12 @@ void setGameFrame(const Frame& frame);
 // GL thread, after each swap of the engine: the next draw of the game picture starts a new frame.
 void endFrame();
 
-// GL thread, inside an engine draw call, before it reaches the driver. Returns the texture to
-// bind on unit 0 in place of the engine's game texture for this one call, or 0 to leave it.
-unsigned int substituteForDraw();
+// GL thread, inside an engine draw call: true when this call draws the game picture to the screen.
+bool isGameDraw();
 
-// The engine texture the substitute replaces (to bind back after the call).
-unsigned int gameTexture();
+// GL thread, right after the engine drew the game picture: rebuilds the result when needed and
+// draws it pixel for pixel over the picture, before the engine draws anything that goes on top.
+void drawOverGame();
 
 // GL thread: the engine's own binding calls, followed so no draw needs a glGet.
 void noteActiveTexture(unsigned int unit);

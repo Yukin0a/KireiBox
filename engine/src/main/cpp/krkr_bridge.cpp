@@ -1170,7 +1170,7 @@ int upscaleTick() {
     return kirei_upscale::availability() == 0 ? 0 : 1;
 }
 
-// The game picture is swapped for the super resolution result inside the engine's own draw call,
+// The super resolution result is drawn right after the engine's own draw call of the game picture,
 // so whatever the engine draws later (virtual cursor, menus) stays on top. These PLT hooks only
 // see libgame's GL calls; the bindings are followed so a draw never has to ask the driver.
 using GlActiveTextureFn = void (*)(GLenum);
@@ -1211,19 +1211,17 @@ void hookedBindFramebuffer(GLenum target, GLuint framebuffer) {
 
 void hookedDrawArrays(GLenum mode, GLint first, GLsizei count) {
     auto original = reinterpret_cast<GlDrawArraysFn>(gByteHook.previous(reinterpret_cast<void*>(hookedDrawArrays)));
-    const GLuint substitute = kirei_upscale::substituteForDraw();
-    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, substitute);
+    const bool game = kirei_upscale::isGameDraw();
     if (original != nullptr) original(mode, first, count);
-    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, kirei_upscale::gameTexture());
+    if (game) kirei_upscale::drawOverGame();
     gByteHook.popStack(__builtin_return_address(0));
 }
 
 void hookedDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
     auto original = reinterpret_cast<GlDrawElementsFn>(gByteHook.previous(reinterpret_cast<void*>(hookedDrawElements)));
-    const GLuint substitute = kirei_upscale::substituteForDraw();
-    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, substitute);
+    const bool game = kirei_upscale::isGameDraw();
     if (original != nullptr) original(mode, count, type, indices);
-    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, kirei_upscale::gameTexture());
+    if (game) kirei_upscale::drawOverGame();
     gByteHook.popStack(__builtin_return_address(0));
 }
 

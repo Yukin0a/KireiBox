@@ -64,26 +64,57 @@ void main() {
 }
 )";
 
-// Network result -> the size the picture has on screen. Downscaling averages a grid of bilinear
-// taps over each target pixel's footprint, so the engine's own bilinear draw is then 1:1.
-constexpr const char* kPresent = R"(#version 300 es
+// Network result -> the size the picture has on screen, one axis per pass. Lanczos-2 stretched by
+// the scale factor: an anti-aliased downscale that keeps the edges the network rebuilt (a box
+// average over each footprint smeared them back out). Clamped only after the second pass.
+constexpr const char* kResample = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uSrc;
-uniform vec2 uSrcSize;
-uniform vec2 uDstSize;
+uniform float uScale;      // source texels per target pixel along this axis
+uniform int uLength;       // source size along this axis
+uniform bool uHorizontal;
+uniform bool uClamp;
+out vec4 outColor;
+float lanczos2(float x) {
+    x = abs(x);
+    if (x < 1e-4) return 1.0;
+    if (x >= 2.0) return 0.0;
+    float px = 3.14159265 * x;
+    return 2.0 * sin(px) * sin(px * 0.5) / (px * px);
+}
+void main() {
+    ivec2 o = ivec2(gl_FragCoord.xy);
+    float c = (float(uHorizontal ? o.x : o.y) + 0.5) * uScale - 0.5;
+    float stretch = max(uScale, 1.0);
+    float radius = 2.0 * stretch;
+    int first = int(floor(c - radius)) + 1;
+    int last = int(floor(c + radius));
+    vec4 sum = vec4(0.0);
+    float weights = 0.0;
+    for (int i = first; i <= last; ++i) {
+        float w = lanczos2((float(i) - c) / stretch);
+        int at = clamp(i, 0, uLength - 1);
+        sum += w * texelFetch(uSrc, uHorizontal ? ivec2(at, o.y) : ivec2(o.x, at), 0);
+        weights += w;
+    }
+    vec4 color = sum / weights;
+    outColor = uClamp ? clamp(color, 0.0, 1.0) : color;
+}
+)";
+
+// Display texture -> screen, one texel per pixel. Screen rows go up; flip when the texture's first
+// row is the top of the picture.
+constexpr const char* kBlit = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uSrc;
+uniform ivec2 uOrigin;
+uniform int uHeight;
+uniform bool uFlip;
 out vec4 outColor;
 void main() {
-    vec2 c = gl_FragCoord.xy / uDstSize * uSrcSize;
-    vec2 r = uSrcSize / uDstSize;
-    ivec2 n = clamp(ivec2(ceil(r - 0.01)), ivec2(1), ivec2(4));
-    vec3 sum = vec3(0.0);
-    for (int j = 0; j < n.y; ++j) {
-        for (int i = 0; i < n.x; ++i) {
-            vec2 p = c + ((vec2(i, j) + 0.5) / vec2(n) - 0.5) * max(r, vec2(1.0));
-            sum += texture(uSrc, p / uSrcSize).rgb;
-        }
-    }
-    outColor = vec4(sum / float(n.x * n.y), 1.0);
+    ivec2 p = ivec2(gl_FragCoord.xy) - uOrigin;
+    if (uFlip) p.y = uHeight - 1 - p.y;
+    outColor = texelFetch(uSrc, p, 0);
 }
 )";
 
@@ -124,9 +155,15 @@ int gAvailable = -1;
 std::vector<Pass> gPasses;
 GLuint gCopy = 0;
 GLuint gDiff = 0;
-GLuint gPresent = 0;
-GLint gPresentSrcSize = -1;
-GLint gPresentDstSize = -1;
+GLuint gResample = 0;
+GLint gResampleScale = -1;
+GLint gResampleLength = -1;
+GLint gResampleHorizontal = -1;
+GLint gResampleClamp = -1;
+GLuint gBlit = 0;
+GLint gBlitOrigin = -1;
+GLint gBlitHeight = -1;
+GLint gBlitFlip = -1;
 GLuint gVao = 0;
 GLuint gSampler = 0;  // nearest + clamp: makes the engine texture complete whatever its own filter
 DiffQuery gDiffQueries[kDiffSlots];
@@ -145,7 +182,8 @@ unsigned gGeneration = 1;   // bumps with every network run
 Image gDiffTarget;          // R8; only its query matters
 Image gOut2;                // 2x result, RGBA8
 Image gOut4;                // 4x result, RGBA8
-Image gDisplay;             // result at screen size, laid out like the engine texture
+Image gDisplay;             // result at screen size
+Image gResampleTmp;         // RGBA16F, screen width x result height: between the two resample passes
 int gResultSize = -1;       // size the display texture was built from, -1 = none
 int gHot = 0;               // frames left to rebuild without waiting for a change report
 
@@ -315,17 +353,25 @@ bool initialize() {
     }
     gCopy = link(kCopy);
     gDiff = link(kDiff);
-    gPresent = link(kPresent);
-    if (gCopy == 0 || gDiff == 0 || gPresent == 0) return false;
+    gResample = link(kResample);
+    gBlit = link(kBlit);
+    if (gCopy == 0 || gDiff == 0 || gResample == 0 || gBlit == 0) return false;
+    glUseProgram(gBlit);
+    glUniform1i(glGetUniformLocation(gBlit, "uSrc"), 0);
+    gBlitOrigin = glGetUniformLocation(gBlit, "uOrigin");
+    gBlitHeight = glGetUniformLocation(gBlit, "uHeight");
+    gBlitFlip = glGetUniformLocation(gBlit, "uFlip");
     glUseProgram(gCopy);
     glUniform1i(glGetUniformLocation(gCopy, "uSrc"), 0);
     glUseProgram(gDiff);
     glUniform1i(glGetUniformLocation(gDiff, "uCur"), 0);
     glUniform1i(glGetUniformLocation(gDiff, "uPrev"), 1);
-    glUseProgram(gPresent);
-    glUniform1i(glGetUniformLocation(gPresent, "uSrc"), 0);
-    gPresentSrcSize = glGetUniformLocation(gPresent, "uSrcSize");
-    gPresentDstSize = glGetUniformLocation(gPresent, "uDstSize");
+    glUseProgram(gResample);
+    glUniform1i(glGetUniformLocation(gResample, "uSrc"), 0);
+    gResampleScale = glGetUniformLocation(gResample, "uScale");
+    gResampleLength = glGetUniformLocation(gResample, "uLength");
+    gResampleHorizontal = glGetUniformLocation(gResample, "uHorizontal");
+    gResampleClamp = glGetUniformLocation(gResample, "uClamp");
     glGenVertexArrays(1, &gVao);
     glGenSamplers(1, &gSampler);
     glSamplerParameteri(gSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -411,6 +457,7 @@ void releaseAll() {
     deleteImage(&gOut2);
     deleteImage(&gOut4);
     deleteImage(&gDisplay);
+    deleteImage(&gResampleTmp);
     gResultSize = -1;
     gHot = 0;
     forgetQueries();
@@ -432,6 +479,14 @@ bool runNetwork(const Image& input, const Image& output) {
     for (Target& target : gPool) target.busy = false;
     for (size_t p = 0; p < gPasses.size(); ++p) {
         const Pass& pass = gPasses[p];
+        // The target first: creating one binds it to unit 0, which must not displace an input
+        // bound below (the pass would then read its own output).
+        int index = -1;
+        if (!pass.output) {
+            index = acquire(width, height);
+            if (index < 0) return false;
+            savedAt[p] = index;
+        }
         glUseProgram(pass.program);
         for (size_t b = 0; b < pass.binds.size(); ++b) {
             const std::string& name = pass.binds[b];
@@ -454,9 +509,6 @@ bool runNetwork(const Image& input, const Image& output) {
             glUniform2f(pass.outPt, 1.0f / static_cast<float>(output.width), 1.0f / static_cast<float>(output.height));
             draw(output.fbo, output.width, output.height);
         } else {
-            const int index = acquire(width, height);
-            if (index < 0) return false;
-            savedAt[p] = index;
             glUniform2f(pass.outPt, 1.0f / w, 1.0f / h);
             draw(gPool[static_cast<size_t>(index)].fbo, width, height);
         }
@@ -614,44 +666,63 @@ void issueDiff(const Image& current, const Image& reference) {
     slot->generation = gGeneration;
 }
 
-/**
- * Brings the display texture up to date with the engine texture of this frame. Runs once per
- * frame, right before the engine draws the game picture. True: the display texture is usable.
- */
-bool prepare() {
-    const Frame frame = gFrame;
-    if (frame.texture == 0 || frame.width < 16 || frame.height < 16
-            || frame.textureWidth < frame.width || frame.textureHeight < frame.height) {
-        return false;
-    }
-    int shownW = 0;
-    int shownH = 0;
-    if (!shownSize(frame, &shownW, &shownH)) return gResultSize >= 0;
+/** Network result -> gDisplay (width x height): horizontal pass, then vertical. */
+bool resample(const Image& result, int width, int height) {
+    if (!ensureImage(&gResampleTmp, GL_RGBA16F, width, result.height, GL_NEAREST)) return false;
+    glUseProgram(gResample);
+    glBindTexture(GL_TEXTURE_2D, result.texture);
+    glUniform1f(gResampleScale, static_cast<float>(result.width) / static_cast<float>(width));
+    glUniform1i(gResampleLength, result.width);
+    glUniform1i(gResampleHorizontal, 1);
+    glUniform1i(gResampleClamp, 0);
+    draw(gResampleTmp.fbo, width, result.height);
+    glBindTexture(GL_TEXTURE_2D, gResampleTmp.texture);
+    glUniform1f(gResampleScale, static_cast<float>(result.height) / static_cast<float>(height));
+    glUniform1i(gResampleLength, result.height);
+    glUniform1i(gResampleHorizontal, 0);
+    glUniform1i(gResampleClamp, 1);
+    draw(gDisplay.fbo, width, height);
+    return true;
+}
 
-    SavedState state;
-    state.save();
-    if (!initialize()) {
-        state.restore();
+// Where the engine shows the picture: fitted into the surface, keeping its aspect, centered.
+struct Placement {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+
+bool placement(const Frame& frame, Placement* out) {
+    EGLDisplay display = eglGetCurrentDisplay();
+    EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
+    EGLint surfaceW = 0;
+    EGLint surfaceH = 0;
+    if (display == EGL_NO_DISPLAY || surface == EGL_NO_SURFACE
+            || !eglQuerySurface(display, surface, EGL_WIDTH, &surfaceW)
+            || !eglQuerySurface(display, surface, EGL_HEIGHT, &surfaceH)
+            || surfaceW <= 0 || surfaceH <= 0) {
         return false;
     }
+    int w = 0;
+    int h = 0;
+    if (!shownSize(frame, &w, &h)) return false;
+    out->width = w;
+    out->height = h;
+    out->x = (surfaceW - w) / 2;
+    out->y = (surfaceH - h) / 2;
+    return true;
+}
+
+/**
+ * Brings the display texture (the result filtered down to exactly the on-screen size) up to date
+ * with the engine texture of this frame. Runs once per frame, inside the caller's saved state.
+ * True: the display texture is usable.
+ */
+bool prepare(const Frame& frame, const Placement& place) {
     const int size = gSize.load();
     const int w = frame.width;
     const int h = frame.height;
-    // Laid out like the engine texture, so the sprite's own texture coordinates fit it.
-    const int displayW = frame.textureWidth == w ? shownW
-            : static_cast<int>(std::lround(static_cast<double>(shownW) * frame.textureWidth / w));
-    const int displayH = frame.textureHeight == h ? shownH
-            : static_cast<int>(std::lround(static_cast<double>(shownH) * frame.textureHeight / h));
-
-    glDisable(GL_BLEND);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_CULL_FACE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    for (int i = 0; i < kUnits; ++i) glBindSampler(static_cast<GLuint>(i), 0);
-    glBindVertexArray(gVao);
-    glActiveTexture(GL_TEXTURE0);
 
     if (gInput[0].texture != 0 && (gInput[0].width != w || gInput[0].height != h)) releaseAll();
     bool ok = ensureImage(&gInput[0], GL_RGBA8, w, h, GL_LINEAR)
@@ -665,9 +736,9 @@ bool prepare() {
         deleteImage(&gOut4);
         releasePool();
     }
-    if (ok && (gDisplay.width != displayW || gDisplay.height != displayH)) {
+    if (ok && (gDisplay.width != place.width || gDisplay.height != place.height)) {
         gResultSize = -1;
-        ok = ensureImage(&gDisplay, GL_RGBA8, displayW, displayH, GL_LINEAR);
+        ok = ensureImage(&gDisplay, GL_RGBA8, place.width, place.height, GL_NEAREST);
     }
 
     if (ok) {
@@ -699,11 +770,7 @@ bool prepare() {
             }
             if (ok) {
                 const Image& result = size == kSize4x ? gOut4 : gOut2;
-                glUseProgram(gPresent);
-                glBindTexture(GL_TEXTURE_2D, result.texture);
-                glUniform2f(gPresentSrcSize, static_cast<float>(result.width), static_cast<float>(result.height));
-                glUniform2f(gPresentDstSize, static_cast<float>(shownW), static_cast<float>(shownH));
-                draw(gDisplay.fbo, shownW, shownH);
+                ok = resample(result, place.width, place.height);
             }
             gReference = current;
             ++gGeneration;
@@ -726,13 +793,12 @@ bool prepare() {
         if (size == kSize4x) gSize.store(kSize2x);
         __android_log_print(ANDROID_LOG_WARN, kTag, "buffers failed at size=%d", size);
     }
-    state.restore();
     if (!gLoggedFrame && ok && gResultSize >= 0) {
         gLoggedFrame = true;
         __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "first frame: game %dx%d (texture %dx%d flip=%d) shown %dx%d display %dx%d size=%d err=0x%x",
+                            "first frame: game %dx%d (texture %dx%d flip=%d) shown %dx%d at %d,%d size=%d",
                             w, h, frame.textureWidth, frame.textureHeight, frame.flipY ? 1 : 0,
-                            shownW, shownH, displayW, displayH, size, glGetError());
+                            place.width, place.height, place.x, place.y, size);
     }
     return ok && gResultSize >= 0;
 }
@@ -803,33 +869,67 @@ void endFrame() {
     ++gFrameId;
 }
 
-unsigned int gameTexture() {
-    return gFrame.texture;
+bool isGameDraw() {
+    if (!gEnabled.load(std::memory_order_relaxed) || gFrame.texture == 0 || gAvailable == 0) return false;
+    if (!gTracked) seedTracking();
+    return gActiveUnit == GL_TEXTURE0 && gBoundUnit0 == gFrame.texture && gDrawFbo == 0;
 }
 
-unsigned int substituteForDraw() {
-    if (!gEnabled.load(std::memory_order_relaxed) || gFrame.texture == 0 || gAvailable == 0) return 0;
-    if (!gTracked) seedTracking();
-    if (gActiveUnit != GL_TEXTURE0 || gBoundUnit0 != gFrame.texture || gDrawFbo != 0) return 0;
+void drawOverGame() {
+    const Frame frame = gFrame;
+    if (frame.width < 16 || frame.height < 16
+            || frame.textureWidth < frame.width || frame.textureHeight < frame.height) {
+        return;
+    }
+    Placement place;
+    if (!placement(frame, &place)) return;
+
+    SavedState state;
+    state.save();
+    if (!initialize()) {
+        state.restore();
+        return;
+    }
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    for (int i = 0; i < kUnits; ++i) glBindSampler(static_cast<GLuint>(i), 0);
+    glBindVertexArray(gVao);
+    glActiveTexture(GL_TEXTURE0);
+
     if (gPreparedFrame != gFrameId) {
         gPreparedFrame = gFrameId;
-        gReady = prepare();
+        gReady = prepare(frame, place);
     }
-    return gReady ? gDisplay.texture : 0;
+    if (gReady && gDisplay.width == place.width && gDisplay.height == place.height) {
+        // Pixel for pixel onto the engine's picture: no second filtering pass.
+        glUseProgram(gBlit);
+        glBindTexture(GL_TEXTURE_2D, gDisplay.texture);
+        glUniform2i(gBlitOrigin, place.x, place.y);
+        glUniform1i(gBlitHeight, place.height);
+        glUniform1i(gBlitFlip, frame.flipY ? 0 : 1);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glViewport(place.x, place.y, place.width, place.height);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    state.restore();
 }
 
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
     gPasses.clear();
-    gCopy = gDiff = gPresent = 0;
+    gCopy = gDiff = gResample = gBlit = 0;
     gVao = gSampler = 0;
     for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
     gTimerQueries[0] = gTimerQueries[1] = 0;
     gTimerPending[0] = gTimerPending[1] = false;
     gPool.clear();
     gInput[0] = gInput[1] = Image();
-    gDiffTarget = gOut2 = gOut4 = gDisplay = Image();
+    gDiffTarget = gOut2 = gOut4 = gDisplay = gResampleTmp = Image();
     gResultSize = -1;
     gHot = 0;
     gFrame = Frame();
