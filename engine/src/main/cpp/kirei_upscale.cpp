@@ -21,6 +21,10 @@ constexpr GLenum kGpuDisjoint = 0x8FBB;  // GL_GPU_DISJOINT_EXT
 constexpr int kUnits = 4;                // texture units a pass may bind
 constexpr int kDiffSlots = 4;            // change queries in flight
 constexpr int kHotFrames = 8;            // keep rebuilding this many frames after a change
+// Share of the network's rebuilt detail added to the plain upscale. At full strength the small
+// network turns the game's anti-aliased lines into hard pixel stairs (looks over-sharpened);
+// about half keeps the cleaner edges without that.
+constexpr float kDetailStrength = 0.5f;
 
 // VN-SR C08 2x, GLES build, unmodified (third_party/vnsr). The text is mpv user-shader syntax;
 // this file is the host that runs it.
@@ -64,9 +68,9 @@ void main() {
 }
 )";
 
-// Network result -> the size the picture has on screen, one axis per pass. Lanczos-2 stretched by
-// the scale factor: an anti-aliased downscale that keeps the edges the network rebuilt (a box
-// average over each footprint smeared them back out). Clamped only after the second pass.
+// Network result -> the size the picture has on screen, one axis per pass. Mitchell-Netravali
+// (B = C = 1/3) stretched by the scale factor: an anti-aliased downscale with only a faint
+// negative lobe, so it adds no halos of its own on top of the network (Lanczos rang visibly).
 constexpr const char* kResample = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uSrc;
@@ -75,12 +79,13 @@ uniform int uLength;       // source size along this axis
 uniform bool uHorizontal;
 uniform bool uClamp;
 out vec4 outColor;
-float lanczos2(float x) {
+float mitchell(float x) {
     x = abs(x);
-    if (x < 1e-4) return 1.0;
     if (x >= 2.0) return 0.0;
-    float px = 3.14159265 * x;
-    return 2.0 * sin(px) * sin(px * 0.5) / (px * px);
+    float x2 = x * x;
+    float x3 = x2 * x;
+    if (x < 1.0) return (7.0 * x3 - 12.0 * x2 + 16.0 / 3.0) / 6.0;
+    return (-7.0 / 3.0 * x3 + 12.0 * x2 - 20.0 * x + 32.0 / 3.0) / 6.0;
 }
 void main() {
     ivec2 o = ivec2(gl_FragCoord.xy);
@@ -92,7 +97,7 @@ void main() {
     vec4 sum = vec4(0.0);
     float weights = 0.0;
     for (int i = first; i <= last; ++i) {
-        float w = lanczos2((float(i) - c) / stretch);
+        float w = mitchell((float(i) - c) / stretch);
         int at = clamp(i, 0, uLength - 1);
         sum += w * texelFetch(uSrc, uHorizontal ? ivec2(at, o.y) : ivec2(o.x, at), 0);
         weights += w;
@@ -126,6 +131,7 @@ struct Pass {
     int lastUse = -1;                 // last pass that reads `save`
     GLuint program = 0;
     GLint outPt = -1;
+    GLint strength = -1;              // output pass: share of the rebuilt detail
     std::vector<GLint> sizeLoc;
     std::vector<GLint> ptLoc;
 };
@@ -321,6 +327,17 @@ bool buildPass(Pass* pass) {
             body.replace(at, read.size(), fetch);
         }
     }
+    if (pass->output) {
+        // The output pass adds the network's residual to a bilinear upscale; scale that residual.
+        const std::string add = "+residual";
+        const size_t at = body.find(add);
+        if (at == std::string::npos) {
+            __android_log_print(ANDROID_LOG_ERROR, kTag, "VN-SR output pass has no residual to scale");
+            return false;
+        }
+        body.replace(at, add.size(), "+residual*kirei_strength");
+        fs += "uniform highp float kirei_strength;\n";
+    }
     if (!pass->output && body.find("_pos") != std::string::npos) {
         __android_log_print(ANDROID_LOG_ERROR, kTag, "VN-SR pass reads at a position it cannot fetch exactly");
         return false;
@@ -331,6 +348,7 @@ bool buildPass(Pass* pass) {
     if (pass->program == 0) return false;
     glUseProgram(pass->program);
     pass->outPt = glGetUniformLocation(pass->program, "kirei_out_pt");
+    pass->strength = glGetUniformLocation(pass->program, "kirei_strength");
     for (size_t i = 0; i < pass->binds.size(); ++i) {
         const std::string& name = pass->binds[i];
         glUniform1i(glGetUniformLocation(pass->program, ("kirei_" + name).c_str()), static_cast<GLint>(i));
@@ -528,6 +546,7 @@ bool runNetwork(const Image& input, const Image& output) {
         glActiveTexture(GL_TEXTURE0);
         if (pass.output) {
             glUniform2f(pass.outPt, 1.0f / static_cast<float>(output.width), 1.0f / static_cast<float>(output.height));
+            glUniform1f(pass.strength, kDetailStrength);
             draw(output.fbo, output.width, output.height);
         } else {
             glUniform2f(pass.outPt, 1.0f / w, 1.0f / h);
