@@ -8,6 +8,7 @@ public final class KireiMenuCard {
     /** Icons hosts may switch a card to. */
     public static final int ICON_TOUCH = KireiIcons.TOUCH;
     public static final int ICON_MOUSE = KireiIcons.MOUSE;
+    public static final int ICON_PLAY = KireiIcons.PLAY;
 
     public final Id id;
     public String label;

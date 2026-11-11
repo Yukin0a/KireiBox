@@ -3,29 +3,29 @@ package com.yuri.onscripter;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
-import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.view.ViewGroup;
 
 import org.libsdl.app.SDLActivity;
+
+import com.yuki.yukihub.overlay.KireiIntentMenuHost;
+import com.yuki.yukihub.overlay.KireiOverlay;
+import com.yuki.yukihub.overlay.KireiScreenUpscale;
 import org.tvp.kirikiri2.EnginePlaySessionJournal;
 
 import com.yuki.yukihub.ons.OnsLibLoader;
@@ -42,20 +42,13 @@ import java.util.ArrayList;
 public class ONScripter extends SDLActivity {
     private static final String TAG = "YukiONS";
     public static final String YURI_VERSION = "Yuri_0.7.6";
-    private static final String PREF_OVERLAY = "ons_overlay";
-    private static final String KEY_OVERLAY_VISIBLE = "visible";
 
     private ArrayList<String> onsArgs;
     private boolean ignoreCutout = true;
     private boolean keepScreenOn = true;
     private String gameRoot;
-    private FrameLayout onsOverlay;
-    private LinearLayout leftControls;
-    private LinearLayout rightControls;
-    private TextView toggleButton;
-    private final ArrayList<TextView> autoButtons = new ArrayList<>();
-    private boolean controlsVisible = true;
-    private boolean autoMode = false;
+    private OnsMenuHost menuHost;
+    private KireiOverlay menuOverlay;
     private EnginePlaySessionJournal playSessionJournal;
     private volatile boolean storageError = false;
     private native int nativeInitJavaCallbacks();
@@ -105,10 +98,12 @@ public class ONScripter extends SDLActivity {
         // 提前加载/释放 assets：确保 libonsyuri 与内置 DroidSansFallback.ttf 在 SDLActivity 启动前可用。
         OnsLibLoader.load(this);
         ensureDefaultFont();
+        // Super resolution has to see SDL look up eglSwapBuffers, which it does during video init.
+        KireiScreenUpscale.install(KireiScreenUpscale.ENGINE_ONS);
         super.onCreate(savedInstanceState);
         fixSurfaceCentering();  // 修复平板设备上画面不居中的问题
         try { nativeInitJavaCallbacks(); } catch (Throwable t) { Log.w(TAG, "nativeInitJavaCallbacks failed", t); }
-        setupVirtualControls();
+        setupMenu();
         fullscreen();
     }
 
@@ -139,6 +134,7 @@ public class ONScripter extends SDLActivity {
             }
             return true;
         }
+        if (menuOverlay != null && menuOverlay.handleKey(event)) return true;
         if (event != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
             if (event.getAction() == KeyEvent.ACTION_UP) onBackPressed();
             return true;
@@ -229,162 +225,32 @@ public class ONScripter extends SDLActivity {
         if (file != null && file.exists()) playVideo(Uri.fromFile(file));
     }
 
-    private void setupVirtualControls() {
+    /** The shared in-game menu (floating button + card panel), shown once SDL has its surface. */
+    private void setupMenu() {
         try {
-            controlsVisible = getSharedPreferences(PREF_OVERLAY, MODE_PRIVATE).getBoolean(KEY_OVERLAY_VISIBLE, true);
-            onsOverlay = new FrameLayout(this);
-            onsOverlay.setLayoutParams(new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            onsOverlay.setClickable(false);
-            onsOverlay.setFocusable(false);
-
-            leftControls = buildControlColumn(true);
-            rightControls = buildControlColumn(false);
-            FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
-            FrameLayout.LayoutParams rightLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
-            leftLp.leftMargin = dp(10);
-            rightLp.rightMargin = dp(10);
-            onsOverlay.addView(leftControls, leftLp);
-            onsOverlay.addView(rightControls, rightLp);
-
-            toggleButton = makeActionButton(controlsVisible ? "×" : "≡", 24, true);
-            FrameLayout.LayoutParams toggleLp = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END | Gravity.TOP);
-            toggleLp.topMargin = dp(12);
-            toggleLp.rightMargin = dp(12);
-            onsOverlay.addView(toggleButton, toggleLp);
-
-            addContentView(onsOverlay, new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT));
-            applyVirtualControlsVisibility();
+            menuHost = new OnsMenuHost(this);
+            menuOverlay = KireiOverlay.attach(this, null, menuHost, KireiIntentMenuHost.darkPanel(this));
+            menuHost.bind(menuOverlay);
+            getWindow().getDecorView().postDelayed(() -> {
+                if (!isFinishing() && menuOverlay != null) menuOverlay.show();
+            }, 800L);
         } catch (Throwable t) {
-            Log.w(TAG, "setupVirtualControls failed", t);
+            Log.w(TAG, "setupMenu failed", t);
         }
     }
 
-    private void toggleVirtualControls() {
-        controlsVisible = !controlsVisible;
-        getSharedPreferences(PREF_OVERLAY, MODE_PRIVATE).edit().putBoolean(KEY_OVERLAY_VISIBLE, controlsVisible).apply();
-        applyVirtualControlsVisibility();
+    /** SDL's surface, for the menu blur and screenshots. */
+    SurfaceView gameSurface() {
+        return mSurface;
     }
 
-    private void applyVirtualControlsVisibility() {
-        int vis = controlsVisible ? View.VISIBLE : View.GONE;
-        if (leftControls != null) leftControls.setVisibility(vis);
-        if (rightControls != null) rightControls.setVisibility(vis);
-        if (toggleButton != null) toggleButton.setText(controlsVisible ? "✕" : "☰");
-    }
-
-    private LinearLayout buildControlColumn(boolean left) {
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER);
-        int[] keys = left
-                ? new int[]{KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_MENU}
-                : new int[]{KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_A};
-        String[] labels = left
-                ? new String[]{"↩\nESC", "»\nSKIP", "▶\nAUTO", "☰\nMENU"}
-                : new String[]{"✓\nOK", "▸\nNEXT", "»\nSKIP", "▶\nAUTO"};
-        for (int i = 0; i < keys.length; i++) {
-            TextView button = makeActionButton(labels[i], keys[i], false);
-            if (labels[i].contains("AUTO")) autoButtons.add(button);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
-            lp.topMargin = dp(7);
-            lp.bottomMargin = dp(7);
-            column.addView(button, lp);
+    /** The game's own resolution (from the script), or zeros before the engine has read it. */
+    int[] gameSize() {
+        try {
+            return new int[] {nativeGetWidth(), nativeGetHeight()};
+        } catch (Throwable t) {
+            return new int[] {0, 0};
         }
-        return column;
-    }
-
-    private void updateAutoButtons() {
-        for (TextView b : autoButtons) {
-            if (b == null) continue;
-            styleVirtualButton(b, autoMode, false);
-            b.setText(autoMode ? "■\nAUTO" : "▶\nAUTO");
-        }
-    }
-
-    private void styleVirtualButton(TextView tv, boolean active, boolean toggle) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(toggle ? 16 : 15));
-        if (active) {
-            bg.setColor(Color.argb(210, 0, 122, 255));
-            bg.setStroke(dp(2), Color.argb(230, 255, 255, 255));
-        } else {
-            bg.setColor(Color.argb(166, 16, 16, 16));
-            bg.setStroke(dp(1), Color.argb(135, 255, 255, 255));
-        }
-        tv.setBackground(bg);
-        tv.setTextColor(Color.WHITE);
-    }
-
-    @SuppressLint("AppCompatCustomView") // SDLActivity is a platform Activity; its lightweight overlay intentionally uses platform widgets.
-    private TextView makeActionButton(String label, int keyCode, boolean toggle) {
-        TextView tv = new TextView(this) {
-            @Override
-            public boolean performClick() {
-                return super.performClick();
-            }
-        };
-        tv.setText(label);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(toggle ? 24 : 13);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setGravity(Gravity.CENTER);
-        tv.setLines(toggle ? 1 : 2);
-        tv.setIncludeFontPadding(false);
-        tv.setLineSpacing(0f, 0.92f);
-        tv.setTag(label.contains("AUTO") ? "auto" : "normal");
-        styleVirtualButton(tv, label.contains("AUTO") && autoMode, toggle);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(toggle ? dp(48) : dp(60), toggle ? dp(48) : dp(60));
-        tv.setLayoutParams(lp);
-        tv.setPadding(dp(2), dp(5), dp(2), dp(5));
-        final boolean[] touchActivation = {false};
-        tv.setOnClickListener(v -> {
-            if (touchActivation[0]) return;
-            if (toggle) {
-                toggleVirtualControls();
-            } else {
-                SDLActivity.onNativeKeyDown(keyCode);
-                SDLActivity.onNativeKeyUp(keyCode);
-                if ("auto".equals(v.getTag())) {
-                    autoMode = !autoMode;
-                    updateAutoButtons();
-                }
-            }
-        });
-        tv.setOnTouchListener((v, e) -> {
-            if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                v.setAlpha(0.65f);
-                if (!toggle) {
-                    SDLActivity.onNativeKeyDown(keyCode);
-                }
-                return true;
-            } else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
-                v.setAlpha(1f);
-                if (toggle) {
-                    toggleVirtualControls();
-                } else {
-                    SDLActivity.onNativeKeyUp(keyCode);
-                    if ("auto".equals(v.getTag())) {
-                        autoMode = !autoMode;
-                        updateAutoButtons();
-                    }
-                }
-                if (e.getAction() == MotionEvent.ACTION_UP) {
-                    touchActivation[0] = true;
-                    try {
-                        v.performClick();
-                    } finally {
-                        touchActivation[0] = false;
-                    }
-                }
-                return true;
-            }
-            return true;
-        });
-        return tv;
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void ensureDefaultFont() {
@@ -453,6 +319,10 @@ public class ONScripter extends SDLActivity {
     public void onDestroy() {
         // ONS runs in a dedicated process. SDL native teardown can destroy
         // graphics mutexes while an OEM HWUI worker still references them.
+        if (menuOverlay != null) {
+            menuOverlay.detach();
+            menuOverlay = null;
+        }
         if (playSessionJournal != null) {
             playSessionJournal.finish();
             playSessionJournal = null;

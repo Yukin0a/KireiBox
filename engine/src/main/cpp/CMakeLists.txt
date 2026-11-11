@@ -8,3 +8,7 @@ find_library(log-lib log)
 find_library(dl-lib dl)
 
 target_link_libraries(krkr_bridge ${log-lib} ${dl-lib} EGL GLESv3)
+
+# Super resolution for ONScripter and Artemis (separate processes, no KRKR bridge there).
+add_library(kirei_screen_sr SHARED kirei_screen_sr.cpp kirei_upscale.cpp)
+target_link_libraries(kirei_screen_sr ${log-lib} ${dl-lib} EGL GLESv3)

@@ -15,6 +15,8 @@ import android.provider.MediaStore;
 import android.util.Log;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
+import android.view.View;
+import android.view.Window;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -36,23 +38,31 @@ final class KireiScreenshot {
 
     private KireiScreenshot() { }
 
-    /** {@code letterbox} trims the engine's black bars; null keeps the whole surface. */
-    static void capture(Context context, SurfaceView surface, KireiLetterbox letterbox, Callback callback) {
+    /**
+     * {@code letterbox} trims the engine's black bars; null keeps the whole surface. Without a
+     * SurfaceView (NativeActivity engines draw into the window itself) the window is copied.
+     */
+    static void capture(Context context, SurfaceView surface, Window window, KireiLetterbox letterbox, Callback callback) {
         Handler main = new Handler(Looper.getMainLooper());
-        if (surface == null || surface.getWidth() <= 0 || surface.getHeight() <= 0 || !surface.getHolder().getSurface().isValid()) {
+        boolean useSurface = surface != null && surface.getWidth() > 0 && surface.getHeight() > 0
+                && surface.getHolder().getSurface().isValid();
+        View decor = window == null ? null : window.peekDecorView();
+        if (!useSurface && (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0)) {
             callback.onCaptured(false);
             return;
         }
+        int width = useSurface ? surface.getWidth() : decor.getWidth();
+        int height = useSurface ? surface.getHeight() : decor.getHeight();
         Bitmap bitmap;
         try {
-            bitmap = Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), Bitmap.Config.ARGB_8888);
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         } catch (Throwable error) {
             callback.onCaptured(false);
             return;
         }
         Context app = context.getApplicationContext();
         try {
-            PixelCopy.request(surface, bitmap, result -> {
+            PixelCopy.OnPixelCopyFinishedListener listener = result -> {
                 boolean ok = result == PixelCopy.SUCCESS;
                 callback.onCaptured(ok);
                 if (!ok) {
@@ -66,7 +76,9 @@ final class KireiScreenshot {
                     bitmap.recycle();
                     main.post(() -> callback.onSaved(saved));
                 }, "KireiScreenshot").start();
-            }, main);
+            };
+            if (useSurface) PixelCopy.request(surface, bitmap, listener, main);
+            else PixelCopy.request(window, bitmap, listener, main);
         } catch (Throwable error) {
             Log.w(TAG, "PixelCopy failed", error);
             callback.onCaptured(false);

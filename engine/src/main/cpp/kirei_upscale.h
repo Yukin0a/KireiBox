@@ -48,6 +48,13 @@ void noteActiveTexture(unsigned int unit);
 void noteBindTexture(unsigned int target, unsigned int texture);
 void noteBindFramebuffer(unsigned int target, unsigned int framebuffer);
 
+// GL thread, right before an engine presents a frame whose picture is already on screen, scaled up
+// from gameWidth x gameHeight and fitted into the surface keeping its aspect (engines without an
+// accessible game texture: ONScripter, Artemis). Rebuilds the game's pixels from the screen and
+// draws the result over the picture; while disabled frees the textures. False: the device's
+// graphics driver cannot run it.
+bool drawOverScreen(int gameWidth, int gameHeight);
+
 // GL thread, while disabled: frees the textures of an earlier run.
 void releaseIdle();
 

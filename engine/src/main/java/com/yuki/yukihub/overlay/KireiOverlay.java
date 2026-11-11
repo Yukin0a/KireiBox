@@ -472,18 +472,19 @@ public final class KireiOverlay {
      */
     private void captureSurface(Integer request) {
         SurfaceView surface = host.surface();
-        if (surface == null || surface.getWidth() <= 0 || surface.getHeight() <= 0
-                || !surface.getHolder().getSurface().isValid()) {
-            return;
-        }
+        // NativeActivity engines (Artemis) draw into the window itself: copy that instead.
+        boolean useSurface = surface != null && surface.getWidth() > 0 && surface.getHeight() > 0
+                && surface.getHolder().getSurface().isValid();
+        if (!useSurface && (surface != null || decor.getWidth() <= 0 || decor.getHeight() <= 0)) return;
+        View source = useSurface ? surface : decor;
         int[] surfaceLoc = new int[2];
         int[] layerLoc = new int[2];
-        surface.getLocationOnScreen(surfaceLoc);
+        source.getLocationOnScreen(surfaceLoc);
         decor.getLocationOnScreen(layerLoc);
         float surfaceLeft = surfaceLoc[0] - layerLoc[0];
         float surfaceTop = surfaceLoc[1] - layerLoc[1];
-        int surfaceW = surface.getWidth();
-        int surfaceH = surface.getHeight();
+        int surfaceW = source.getWidth();
+        int surfaceH = source.getHeight();
         Bitmap small;
         try {
             small = Bitmap.createBitmap(Math.max(8, surfaceW / BLUR_SCALE), Math.max(8, surfaceH / BLUR_SCALE),
@@ -493,7 +494,7 @@ public final class KireiOverlay {
         }
         Handler worker = blurWorker();
         try {
-            PixelCopy.request(surface, small, result -> {
+            PixelCopy.OnPixelCopyFinishedListener listener = result -> {
                 if (result != PixelCopy.SUCCESS) return;
                 worker.post(() -> {
                     letterbox.learn(small);
@@ -504,7 +505,9 @@ public final class KireiOverlay {
                         panel.setBlur(small, surfaceLeft, surfaceTop, surfaceW, surfaceH);
                     });
                 });
-            }, handler);
+            };
+            if (useSurface) PixelCopy.request(surface, small, listener, handler);
+            else PixelCopy.request(activity.getWindow(), small, listener, handler);
         } catch (Throwable ignored) {
             // The panel keeps its solid background.
         }
@@ -934,7 +937,7 @@ public final class KireiOverlay {
     }
 
     private void takeScreenshot() {
-        KireiScreenshot.capture(activity, host.surface(), letterbox, new KireiScreenshot.Callback() {
+        KireiScreenshot.capture(activity, host.surface(), activity.getWindow(), letterbox, new KireiScreenshot.Callback() {
             @Override
             public void onCaptured(boolean captured) {
                 if (!captured) {

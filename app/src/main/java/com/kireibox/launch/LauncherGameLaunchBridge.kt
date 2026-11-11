@@ -468,12 +468,15 @@ object LauncherGameLaunchBridge {
                 val intent =
                     EmulatorLauncher.buildInternalOnsIntent(context, game.rootUri, launchTarget, game.id)
                         ?.withPlaySession(sessionId, game.id)
+                // Title and cover for the in-game menu header.
+                intent?.let { LaunchScreenExtras.attach(context, it, game) }
                 return startActivitySafely(context, intent)
             }
             if (pkg.startsWith("internal.artemis")) {
                 val intent =
                     EmulatorLauncher.buildInternalArtemisIntent(context, pkg, game.rootUri, launchTarget)
                         ?.withPlaySession(sessionId, game.id)
+                intent?.let { LaunchScreenExtras.attach(context, it, game) }
                 return startActivitySafely(context, intent)
             }
             if (game.engine == EngineType.ANDROID_APP) {

@@ -20,6 +20,7 @@ final class KireiIcons {
     static final int BACK = 7;
     static final int CHEVRON = 8;
     static final int CHECK = 9;
+    static final int PLAY = 10;
 
     private static final Path PATH = new Path();
     private static final RectF RECT = new RectF();
@@ -113,6 +114,16 @@ final class KireiIcons {
             case CHECK:
                 canvas.drawLine(left + u * 5, top + u * 12.5f, left + u * 10, top + u * 17.5f, paint);
                 canvas.drawLine(left + u * 10, top + u * 17.5f, left + u * 19.5f, top + u * 7, paint);
+                break;
+            case PLAY:
+                // A play triangle in a ring: auto-advance.
+                canvas.drawCircle(cx, cy, u * 9, paint);
+                PATH.reset();
+                PATH.moveTo(left + u * 10, top + u * 8);
+                PATH.lineTo(left + u * 16.5f, top + u * 12);
+                PATH.lineTo(left + u * 10, top + u * 16);
+                PATH.close();
+                canvas.drawPath(PATH, paint);
                 break;
             default:
                 break;

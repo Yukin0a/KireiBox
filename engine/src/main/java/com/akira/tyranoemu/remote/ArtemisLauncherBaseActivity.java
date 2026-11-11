@@ -12,6 +12,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.File;
 import org.tvp.kirikiri2.EnginePlaySessionJournal;
+import android.view.KeyEvent;
+import com.yuki.yukihub.overlay.KireiIntentMenuHost;
+import com.yuki.yukihub.overlay.KireiOverlay;
 
 public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.ArtemisActivity {
     private static final long EARLY_EXIT_WINDOW_MS = 3_000L;
@@ -21,6 +24,7 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
     private boolean userRequestedFinish;
     private EnginePlaySessionJournal playSessionJournal;
     private volatile boolean storageError = false;
+    private KireiOverlay menuOverlay;
     /** Loads the revision-specific Artemis native library (e.g. libartemis.so). Called once from onCreate. */
     public abstract void loadEngineLibrary();
 
@@ -61,6 +65,33 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
             }
         }
         loadEngineLibrary();
+        setupMenu();
+    }
+
+    /** The shared in-game menu (floating button + card panel). */
+    private void setupMenu() {
+        try {
+            ArtemisMenuHost host = new ArtemisMenuHost(this);
+            menuOverlay = KireiOverlay.attach(this, null, host, KireiIntentMenuHost.darkPanel(this));
+            host.bind(menuOverlay);
+            getWindow().getDecorView().postDelayed(() -> {
+                if (!isFinishing() && menuOverlay != null) menuOverlay.show();
+            }, 800L);
+        } catch (Throwable t) {
+            Log.w("YukiArtemis", "setupMenu failed", t);
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (menuOverlay != null && menuOverlay.handleKey(event)) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    /** Exit from the menu: a deliberate quit, never retried with another engine revision. */
+    void finishByUser() {
+        userRequestedFinish = true;
+        finish();
     }
 
     @Override
@@ -84,6 +115,10 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
 
     @Override
     protected void onDestroy() {
+        if (menuOverlay != null) {
+            menuOverlay.detach();
+            menuOverlay = null;
+        }
         if (storageError) {
             if (playSessionJournal != null) {
                 playSessionJournal.finish();

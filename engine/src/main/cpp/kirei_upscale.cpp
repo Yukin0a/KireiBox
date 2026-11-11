@@ -245,6 +245,20 @@ void main() {
 }
 )";
 
+// Engines without an accessible game texture: the picture as it is on screen (scaled up by the
+// engine) -> the game's own pixel grid, read at each game pixel's center. A bilinear or nearest
+// upscale passes through those points, so this gives the game's pixels back.
+constexpr const char* kNative = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uSrc;
+uniform vec2 uScale;  // screen pixels per game pixel
+out vec4 outColor;
+void main() {
+    vec2 uv = gl_FragCoord.xy * uScale / vec2(textureSize(uSrc, 0));
+    outColor = vec4(texture(uSrc, uv).rgb, 1.0);
+}
+)";
+
 // Display texture -> screen, one texel per pixel (rows already in screen order).
 constexpr const char* kBlit = R"(#version 300 es
 precision highp float;
@@ -281,6 +295,8 @@ GLint gEwaFlip = -1;
 GLuint gRcas = 0;
 GLint gRcasStrength = -1;
 GLint gRcasLimit = -1;
+GLuint gNative = 0;
+GLint gNativeScale = -1;
 GLuint gBlit = 0;
 GLint gBlitOrigin = -1;
 GLuint gVao = 0;
@@ -300,6 +316,8 @@ unsigned gGeneration = 1;   // bumps with every rebuild
 Image gDiffTarget;          // R8; only its query matters
 Image gUp;                  // EASU result at screen size
 Image gDisplay;             // sharpened result at screen size, rows in screen order
+Image gScreen;              // screen path: the engine's picture copied off the screen
+Image gNativeFrame;         // screen path: the game pixels rebuilt from it
 int gResultTier = -1;       // tier the display texture was built with, -1 = none
 int gHot = 0;               // frames left to rebuild without waiting for a change report
 
@@ -471,7 +489,8 @@ bool initialize() {
     gEwa = link(kEwa);
     gRcas = link(kRcas);
     gBlit = link(kBlit);
-    if (gCopy == 0 || gDiff == 0 || gEasu == 0 || gEwa == 0 || gRcas == 0 || gBlit == 0) return false;
+    gNative = link(kNative);
+    if (gNative == 0 || gDiff == 0 || gEasu == 0 || gEwa == 0 || gRcas == 0 || gBlit == 0) return false;
     glUseProgram(gCopy);
     glUniform1i(glGetUniformLocation(gCopy, "uSrc"), 0);
     glUseProgram(gDiff);
@@ -494,6 +513,9 @@ bool initialize() {
     gRcasLimit = glGetUniformLocation(gRcas, "uLimit");
     glUseProgram(gBlit);
     glUniform1i(glGetUniformLocation(gBlit, "uSrc"), 0);
+    glUseProgram(gNative);
+    glUniform1i(glGetUniformLocation(gNative, "uSrc"), 0);
+    gNativeScale = glGetUniformLocation(gNative, "uScale");
     gBlitOrigin = glGetUniformLocation(gBlit, "uOrigin");
     glGenVertexArrays(1, &gVao);
     glGenSamplers(1, &gSampler);
@@ -671,6 +693,8 @@ void releaseAll() {
     deleteImage(&gDiffTarget);
     deleteImage(&gUp);
     deleteImage(&gDisplay);
+    deleteImage(&gScreen);
+    deleteImage(&gNativeFrame);
     gResultTier = -1;
     gHot = 0;
     forgetQueries();
@@ -833,6 +857,41 @@ bool isGameDraw() {
     return gActiveUnit == GL_TEXTURE0 && gBoundUnit0 == gFrame.texture && gDrawFbo == 0;
 }
 
+namespace {
+
+void setupPassState() {
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    for (int i = 0; i < kUnits; ++i) glBindSampler(static_cast<GLuint>(i), 0);
+    glBindVertexArray(gVao);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+/** Rebuilds when needed and draws the result pixel for pixel over the picture. Saved state set up. */
+void drawResult(const Frame& frame, const Placement& place) {
+    if (gPreparedFrame != gFrameId) {
+        gPreparedFrame = gFrameId;
+        gReady = prepare(frame, place);
+    }
+    if (gReady && gDisplay.width == place.width && gDisplay.height == place.height) {
+        // Pixel for pixel onto the engine's picture: no second filtering pass.
+        glUseProgram(gBlit);
+        glBindTexture(GL_TEXTURE_2D, gDisplay.texture);
+        glUniform2i(gBlitOrigin, place.x, place.y);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glViewport(place.x, place.y, place.width, place.height);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+}
+
+EGLContext gScreenContext = EGL_NO_CONTEXT;
+
+}  // namespace
+
 void drawOverGame() {
     const Frame frame = gFrame;
     if (frame.width < 16 || frame.height < 16
@@ -848,42 +907,76 @@ void drawOverGame() {
         state.restore();
         return;
     }
-    glDisable(GL_BLEND);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_CULL_FACE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    for (int i = 0; i < kUnits; ++i) glBindSampler(static_cast<GLuint>(i), 0);
-    glBindVertexArray(gVao);
-    glActiveTexture(GL_TEXTURE0);
+    setupPassState();
+    drawResult(frame, place);
+    state.restore();
+}
 
-    if (gPreparedFrame != gFrameId) {
-        gPreparedFrame = gFrameId;
-        gReady = prepare(frame, place);
+bool drawOverScreen(int gameWidth, int gameHeight) {
+    // These engines never say when their context is replaced; notice it here.
+    EGLContext context = eglGetCurrentContext();
+    if (context == EGL_NO_CONTEXT) return true;
+    if (context != gScreenContext) {
+        if (gScreenContext != EGL_NO_CONTEXT) onContextCreated();
+        gScreenContext = context;
     }
-    if (gReady && gDisplay.width == place.width && gDisplay.height == place.height) {
-        // Pixel for pixel onto the engine's picture: no second filtering pass.
-        glUseProgram(gBlit);
-        glBindTexture(GL_TEXTURE_2D, gDisplay.texture);
-        glUniform2i(gBlitOrigin, place.x, place.y);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-        glViewport(place.x, place.y, place.width, place.height);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+    endFrame();
+    if (!gEnabled.load(std::memory_order_relaxed)) {
+        releaseIdle();
+        return true;
+    }
+    if (gameWidth < 16 || gameHeight < 16) return true;
+    Frame probe;
+    probe.width = gameWidth;
+    probe.height = gameHeight;
+    Placement place;
+    if (!placement(probe, &place)) return true;
+    // Shown at (or below) the game's own size: nothing to rebuild.
+    if (place.width <= gameWidth || place.height <= gameHeight) return true;
+
+    SavedState state;
+    state.save();
+    if (!initialize()) {
+        state.restore();
+        return false;
+    }
+    setupPassState();
+    bool ok = ensureImage(&gScreen, GL_RGBA8, place.width, place.height, GL_LINEAR)
+            && ensureImage(&gNativeFrame, GL_RGBA8, gameWidth, gameHeight, GL_NEAREST);
+    if (ok) {
+        // 1. The engine's picture as it is on screen (rows bottom-up, like the screen).
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gScreen.fbo);
+        glBlitFramebuffer(place.x, place.y, place.x + place.width, place.y + place.height,
+                          0, 0, place.width, place.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        // 2. Back to the game's own pixels.
+        glUseProgram(gNative);
+        glBindTexture(GL_TEXTURE_2D, gScreen.texture);
+        glUniform2f(gNativeScale, static_cast<float>(place.width) / static_cast<float>(gameWidth),
+                    static_cast<float>(place.height) / static_cast<float>(gameHeight));
+        draw(gNativeFrame.fbo, gameWidth, gameHeight);
+        // 3. The same rebuild as for engines that hand over their texture.
+        Frame frame;
+        frame.texture = gNativeFrame.texture;
+        frame.textureWidth = frame.width = gameWidth;
+        frame.textureHeight = frame.height = gameHeight;
+        frame.flipY = true;  // first row is the bottom of the picture
+        drawResult(frame, place);
     }
     state.restore();
+    return true;
 }
 
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
-    gCopy = gDiff = gEasu = gEwa = gRcas = gBlit = 0;
+    gCopy = gDiff = gEasu = gEwa = gRcas = gBlit = gNative = 0;
     gVao = gSampler = 0;
     for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
     gTimerQueries[0] = gTimerQueries[1] = 0;
     gTimerPending[0] = gTimerPending[1] = false;
     gInput[0] = gInput[1] = Image();
-    gDiffTarget = gUp = gDisplay = Image();
+    gDiffTarget = gUp = gDisplay = gScreen = gNativeFrame = Image();
     gResultTier = -1;
     gHot = 0;
     gFrame = Frame();
@@ -893,7 +986,7 @@ void onContextCreated() {
 
 void releaseIdle() {
     gReady = false;
-    if (gAvailable != 1 || (gInput[0].texture == 0 && gDisplay.texture == 0)) return;
+    if (gAvailable != 1 || (gInput[0].texture == 0 && gDisplay.texture == 0 && gScreen.texture == 0)) return;
     releaseAll();
     __android_log_print(ANDROID_LOG_INFO, kTag, "released textures");
 }
