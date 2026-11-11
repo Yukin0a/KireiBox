@@ -1,19 +1,19 @@
 #pragma once
 
-// KireiBox super resolution: the game's own frame texture is rebuilt at 2× (or twice, 4×) by the
-// VN-SR network (third_party/vnsr, MIT), filtered down to the size the picture has on screen, and
-// drawn pixel for pixel over the picture right after the engine's own draw call of it.
-// Everything the engine draws afterwards (virtual mouse cursor, native menus, its own UI) lands
-// on top as usual, and frames the engine presents itself (TVPDrawSceneOnce) carry the result too.
+// KireiBox super resolution: the game's own frame texture (its native pixels) is rebuilt straight
+// at the size the picture has on screen with an edge-adaptive upscale after FSR 1 EASU, sharpened
+// after FSR 1 RCAS, and drawn pixel for pixel over the picture right after the engine's own draw
+// call of it. Everything the engine draws afterwards (virtual mouse cursor, native menus, its own
+// UI) lands on top as usual, and frames the engine presents itself (TVPDrawSceneOnce) carry it too.
 //
 // Change detection never stalls the CPU: each frame's copy is compared on the GPU and the answer
-// is read one or two frames later. While the picture keeps changing the network runs every frame.
+// is read one or two frames later; a still picture is not rebuilt.
 // Everything except setMode() runs on the GL thread.
 namespace kirei_upscale {
 
-enum Size : int {
-    kSize2x = 0,  // 720p game -> 2560x1440 ("2K")
-    kSize4x = 1,  // 720p game -> 5120x2880, shown at screen size ("4K")
+enum Tier : int {
+    kTierClear = 0,  // edge-adaptive upscale + light sharpening
+    kTierSharp = 1,  // edge-adaptive upscale + stronger sharpening
 };
 
 /** The game picture as the engine holds it. */
@@ -27,7 +27,7 @@ struct Frame {
 };
 
 // Any thread. The next frame picks it up.
-void setMode(bool enabled, int size);
+void setMode(bool enabled, int tier);
 bool enabled();
 
 // GL thread, once per presented frame: where the game picture is now (texture == 0: none).
@@ -57,7 +57,7 @@ void onContextCreated();
 // 1 = available, 0 = not available, -1 = not checked yet.
 int availability();
 
-// Average GPU time of the network in milliseconds over recent runs, or -1 when unknown.
+// Average GPU time of one rebuild in milliseconds over recent runs, or -1 when unknown.
 float averageGpuMs();
 
 }  // namespace kirei_upscale

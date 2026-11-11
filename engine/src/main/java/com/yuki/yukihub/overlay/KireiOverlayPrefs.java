@@ -5,11 +5,11 @@ import android.content.SharedPreferences;
 
 /** Remembered in-game menu settings. Button position and super resolution are per game. */
 final class KireiOverlayPrefs {
-    /** Output sizes of the neural upscale; the index is the native mode (0 = 2x, 1 = 4x). */
-    static final String[] UPSCALE_TIERS = {"2K", "4K"};
+    /** Super resolution looks; the index is the native tier (0 = clear, 1 = sharp). */
+    static final String[] UPSCALE_TIERS = {"清晰", "锐利"};
     static final String[] UPSCALE_TIER_NOTES = {
-            "2K：神经网络把画面重建为 2 倍分辨率（720p 游戏为 2560×1440），线条和文字更锐利。",
-            "4K：再重建一次到 4 倍分辨率，耗电约为 2K 的 5 倍；手机屏幕上与 2K 差别很小。",
+            "清晰：按游戏原始像素直接放大到屏幕实际分辨率，沿边缘方向插值，线条平滑不发虚，轻度锐化。",
+            "锐利：同样的放大，锐化更强，文字和线稿更利落；画面噪点多的游戏可能略显生硬。",
     };
     static final int DEFAULT_TIER = 0;
 
