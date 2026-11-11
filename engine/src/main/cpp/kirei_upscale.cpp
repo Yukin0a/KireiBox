@@ -293,18 +293,39 @@ bool parsePasses() {
 
 // Feature passes run at mediump, as the network was built for half floats; the output pass needs
 // highp for its pixel arithmetic at 2560 wide.
+//
+// Every feature pass reads its inputs only as `X_tex(X_pos+p*X_pt)` with whole-texel offsets p, on
+// a target the size of X. Those reads become texelFetch at integer coordinates: on phones mediump
+// is a real 16-bit float, which cannot address single texels of a 1280 (let alone 2560) wide
+// texture, and the network then read neighbouring cells -- a coarse mosaic. Emulators run
+// mediump at 32 bits and never showed it.
 bool buildPass(Pass* pass) {
     std::string fs = "#version 300 es\n";
     fs += pass->output ? "precision highp float;\n" : "precision mediump float;\n";
+    fs += "precision highp int;\n";
     fs += "uniform highp vec2 kirei_out_pt;\nout vec4 kirei_color;\n";
+    std::string body = pass->body;
     for (const std::string& name : pass->binds) {
-        fs += "uniform mediump sampler2D kirei_" + name + ";\n";
+        fs += "uniform " + std::string(pass->output ? "highp" : "mediump") + " sampler2D kirei_" + name + ";\n";
         fs += "uniform highp vec2 " + name + "_size;\n";
         fs += "uniform highp vec2 " + name + "_pt;\n";
         fs += "#define " + name + "_tex(p) texture(kirei_" + name + ", (p))\n";
         fs += "#define " + name + "_pos (gl_FragCoord.xy * kirei_out_pt)\n";
+        fs += "vec4 kirei_fetch_" + name + "(vec2 p) {\n"
+              "    highp ivec2 at = ivec2(gl_FragCoord.xy) + ivec2(p);\n"
+              "    return texelFetch(kirei_" + name + ", clamp(at, ivec2(0), textureSize(kirei_" + name +
+              ", 0) - 1), 0);\n}\n";
+        const std::string read = name + "_tex(" + name + "_pos+p*" + name + "_pt)";
+        const std::string fetch = "kirei_fetch_" + name + "(p)";
+        for (size_t at = body.find(read); at != std::string::npos; at = body.find(read, at + fetch.size())) {
+            body.replace(at, read.size(), fetch);
+        }
     }
-    fs += pass->body;
+    if (!pass->output && body.find("_pos") != std::string::npos) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag, "VN-SR pass reads at a position it cannot fetch exactly");
+        return false;
+    }
+    fs += body;
     fs += "void main() { kirei_color = hook(); }\n";
     pass->program = link(fs);
     if (pass->program == 0) return false;
