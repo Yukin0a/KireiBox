@@ -175,10 +175,18 @@ final class KrMenuHost implements KireiMenuHost {
     @Override
     public void onUpscaleChanged(boolean enabled, int tier) {
         if (upscaleUnsupported) return;
+        boolean applied;
         try {
-            NativeBridge.krUpscaleSet(enabled, tier);
+            applied = NativeBridge.krUpscaleSet(enabled, tier);
         } catch (Throwable error) {
             Log.w(TAG, "krUpscaleSet failed", error);
+            applied = false;
+        }
+        if (!applied) {
+            if (enabled && overlay != null) {
+                upscaleUnsupported = true;
+                overlay.upscaleUnavailable("超分辨率暂时无法接入游戏画面");
+            }
             return;
         }
         // Stays installed after switching off, so the GL thread can free the textures.

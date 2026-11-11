@@ -4,6 +4,7 @@
 #include <GLES3/gl3.h>
 #include <android/log.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,8 @@ constexpr const char* kTag = "KireiUpscale";
 constexpr GLenum kTimeElapsed = 0x88BF;  // GL_TIME_ELAPSED_EXT (EXT_disjoint_timer_query)
 constexpr GLenum kGpuDisjoint = 0x8FBB;  // GL_GPU_DISJOINT_EXT
 constexpr int kUnits = 4;                // texture units a pass may bind
+constexpr int kDiffSlots = 4;            // change queries in flight
+constexpr int kHotFrames = 8;            // keep rebuilding this many frames after a change
 
 // VN-SR C08 2x, GLES build, unmodified (third_party/vnsr). The text is mpv user-shader syntax;
 // this file is the host that runs it.
@@ -37,21 +40,18 @@ void main() {
 }
 )";
 
-// Engine texture -> our own copy. Rows keep the texture's order: first row = top of the picture.
+// Engine texture -> our own copy of the picture, rows in the texture's own order, so the result
+// can stand in for the engine texture without any flip.
 constexpr const char* kCopy = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uSrc;
-uniform int uHeight;
-uniform bool uFlip;
 out vec4 outColor;
 void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy);
-    if (uFlip) p.y = uHeight - 1 - p.y;
-    outColor = vec4(texelFetch(uSrc, p, 0).rgb, 1.0);
+    outColor = vec4(texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).rgb, 1.0);
 }
 )";
 
-// Lets only pixels that differ from the previous input through; an occlusion query counts them.
+// Lets only pixels that differ from the reference through; an occlusion query counts them.
 constexpr const char* kDiff = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uCur;
@@ -64,18 +64,16 @@ void main() {
 }
 )";
 
-// Result -> its place on screen. Screen rows go up, picture rows go down. Downscaling averages a
-// grid of bilinear taps over each screen pixel's footprint.
+// Network result -> the size the picture has on screen. Downscaling averages a grid of bilinear
+// taps over each target pixel's footprint, so the engine's own bilinear draw is then 1:1.
 constexpr const char* kPresent = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uSrc;
 uniform vec2 uSrcSize;
-uniform vec2 uOrigin;
 uniform vec2 uDstSize;
 out vec4 outColor;
 void main() {
-    vec2 f = (gl_FragCoord.xy - uOrigin) / uDstSize;
-    vec2 c = vec2(f.x, 1.0 - f.y) * uSrcSize;
+    vec2 c = gl_FragCoord.xy / uDstSize * uSrcSize;
     vec2 r = uSrcSize / uDstSize;
     ivec2 n = clamp(ivec2(ceil(r - 0.01)), ivec2(1), ivec2(4));
     vec3 sum = vec3(0.0);
@@ -116,14 +114,22 @@ struct Image {
     int height = 0;
 };
 
+struct DiffQuery {
+    GLuint query = 0;
+    bool pending = false;
+    unsigned generation = 0;  // reference the copy was compared against
+};
+
 int gAvailable = -1;
 std::vector<Pass> gPasses;
 GLuint gCopy = 0;
 GLuint gDiff = 0;
 GLuint gPresent = 0;
+GLint gPresentSrcSize = -1;
+GLint gPresentDstSize = -1;
 GLuint gVao = 0;
 GLuint gSampler = 0;  // nearest + clamp: makes the engine texture complete whatever its own filter
-GLuint gDiffQuery = 0;
+DiffQuery gDiffQueries[kDiffSlots];
 bool gTimer = false;
 GLuint gTimerQueries[2] = {};
 bool gTimerPending[2] = {};
@@ -133,13 +139,22 @@ int gGpuMsCount = 0;
 std::atomic<float> gGpuMsAverage{-1.0f};
 
 std::vector<Target> gPool;  // RGBA16F network features, reused by size
-Image gInput[2];            // the game frame: [gCurrent] is written this frame, the other is the last run's
-int gCurrent = 0;
+Image gInput[2];            // copies of the game frame: [gReference] fed the last network run
+int gReference = 0;
+unsigned gGeneration = 1;   // bumps with every network run
 Image gDiffTarget;          // R8; only its query matters
 Image gOut2;                // 2x result, RGBA8
 Image gOut4;                // 4x result, RGBA8
-int gResultSize = -1;       // size of the cached result, -1 = none
+Image gDisplay;             // result at screen size, laid out like the engine texture
+int gResultSize = -1;       // size the display texture was built from, -1 = none
+int gHot = 0;               // frames left to rebuild without waiting for a change report
+
+// Game picture of the current frame (GL thread).
+Frame gFrame;
+unsigned gFrameId = 1;
+unsigned gPreparedFrame = 0;
 bool gLoggedFrame = false;
+bool gLoggedLayout = false;
 int gRuns = 0;
 int gFrames = 0;
 
@@ -309,13 +324,15 @@ bool initialize() {
     glUniform1i(glGetUniformLocation(gDiff, "uPrev"), 1);
     glUseProgram(gPresent);
     glUniform1i(glGetUniformLocation(gPresent, "uSrc"), 0);
+    gPresentSrcSize = glGetUniformLocation(gPresent, "uSrcSize");
+    gPresentDstSize = glGetUniformLocation(gPresent, "uDstSize");
     glGenVertexArrays(1, &gVao);
     glGenSamplers(1, &gSampler);
     glSamplerParameteri(gSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glSamplerParameteri(gSampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glSamplerParameteri(gSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glSamplerParameteri(gSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glGenQueries(1, &gDiffQuery);
+    for (DiffQuery& slot : gDiffQueries) glGenQueries(1, &slot.query);
     gTimer = hasExtension("GL_EXT_disjoint_timer_query");
     if (gTimer) glGenQueries(2, gTimerQueries);
     gAvailable = 1;
@@ -382,6 +399,10 @@ void releasePool() {
     gPool.clear();
 }
 
+void forgetQueries() {
+    for (DiffQuery& slot : gDiffQueries) slot.pending = false;
+}
+
 void releaseAll() {
     releasePool();
     deleteImage(&gInput[0]);
@@ -389,7 +410,10 @@ void releaseAll() {
     deleteImage(&gDiffTarget);
     deleteImage(&gOut2);
     deleteImage(&gOut4);
+    deleteImage(&gDisplay);
     gResultSize = -1;
+    gHot = 0;
+    forgetQueries();
 }
 
 void draw(GLuint fbo, int width, int height) {
@@ -531,51 +555,8 @@ struct SavedState {
     }
 };
 
-}  // namespace
-
-void setMode(bool enabled, int size) {
-    gSize.store(size == kSize4x ? kSize4x : kSize2x);
-    gEnabled.store(enabled);
-    __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", size == kSize4x ? "4K" : "2K");
-}
-
-bool enabled() {
-    return gEnabled.load();
-}
-
-int availability() {
-    return gAvailable;
-}
-
-float averageGpuMs() {
-    return gGpuMsAverage.load();
-}
-
-void onContextCreated() {
-    // The old context and its objects are gone with it.
-    gAvailable = -1;
-    gPasses.clear();
-    gCopy = gDiff = gPresent = 0;
-    gVao = gSampler = gDiffQuery = 0;
-    gTimerQueries[0] = gTimerQueries[1] = 0;
-    gTimerPending[0] = gTimerPending[1] = false;
-    gPool.clear();
-    gInput[0] = gInput[1] = Image();
-    gDiffTarget = gOut2 = gOut4 = Image();
-    gResultSize = -1;
-}
-
-void releaseIdle() {
-    if (gAvailable != 1 || (gPool.empty() && gOut2.texture == 0 && gInput[0].texture == 0)) return;
-    releaseAll();
-    __android_log_print(ANDROID_LOG_INFO, kTag, "released textures");
-}
-
-bool renderFrame(const Frame& frame) {
-    if (!gEnabled.load() || frame.texture == 0 || frame.width < 16 || frame.height < 16
-            || frame.textureWidth < frame.width || frame.textureHeight < frame.height) {
-        return true;
-    }
+// The engine fits the game into the surface, keeping its aspect.
+bool shownSize(const Frame& frame, int* width, int* height) {
     EGLDisplay display = eglGetCurrentDisplay();
     EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
     EGLint surfaceW = 0;
@@ -584,8 +565,68 @@ bool renderFrame(const Frame& frame) {
             || !eglQuerySurface(display, surface, EGL_WIDTH, &surfaceW)
             || !eglQuerySurface(display, surface, EGL_HEIGHT, &surfaceH)
             || surfaceW <= 0 || surfaceH <= 0) {
-        return true;
+        return false;
     }
+    const float fit = std::fmin(static_cast<float>(surfaceW) / static_cast<float>(frame.width),
+                                static_cast<float>(surfaceH) / static_cast<float>(frame.height));
+    *width = std::max(1, static_cast<int>(std::lround(static_cast<float>(frame.width) * fit)));
+    *height = std::max(1, static_cast<int>(std::lround(static_cast<float>(frame.height) * fit)));
+    return true;
+}
+
+/** Reads the change reports that are ready, without waiting. True: changed since the reference. */
+bool pollChanges() {
+    bool changed = false;
+    for (DiffQuery& slot : gDiffQueries) {
+        if (!slot.pending) continue;
+        GLuint available = 0;
+        glGetQueryObjectuiv(slot.query, GL_QUERY_RESULT_AVAILABLE, &available);
+        if (available == 0) continue;
+        slot.pending = false;
+        GLuint any = 0;
+        glGetQueryObjectuiv(slot.query, GL_QUERY_RESULT, &any);
+        if (any == 0) continue;
+        // Something moved: keep rebuilding every frame for a while.
+        gHot = kHotFrames;
+        if (slot.generation == gGeneration) changed = true;
+    }
+    return changed;
+}
+
+void issueDiff(const Image& current, const Image& reference) {
+    DiffQuery* slot = nullptr;
+    for (DiffQuery& candidate : gDiffQueries) {
+        if (!candidate.pending) {
+            slot = &candidate;
+            break;
+        }
+    }
+    if (slot == nullptr) return;
+    glUseProgram(gDiff);
+    glBindTexture(GL_TEXTURE_2D, current.texture);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, reference.texture);
+    glActiveTexture(GL_TEXTURE0);
+    glBeginQuery(GL_ANY_SAMPLES_PASSED_CONSERVATIVE, slot->query);
+    draw(gDiffTarget.fbo, gDiffTarget.width, gDiffTarget.height);
+    glEndQuery(GL_ANY_SAMPLES_PASSED_CONSERVATIVE);
+    slot->pending = true;
+    slot->generation = gGeneration;
+}
+
+/**
+ * Brings the display texture up to date with the engine texture of this frame. Runs once per
+ * frame, right before the engine draws the game picture. True: the display texture is usable.
+ */
+bool prepare() {
+    const Frame frame = gFrame;
+    if (frame.texture == 0 || frame.width < 16 || frame.height < 16
+            || frame.textureWidth < frame.width || frame.textureHeight < frame.height) {
+        return false;
+    }
+    int shownW = 0;
+    int shownH = 0;
+    if (!shownSize(frame, &shownW, &shownH)) return gResultSize >= 0;
 
     SavedState state;
     state.save();
@@ -593,16 +634,14 @@ bool renderFrame(const Frame& frame) {
         state.restore();
         return false;
     }
-    // The engine fits the game into the surface, keeping its aspect, centered.
-    const float fit = std::fmin(static_cast<float>(surfaceW) / static_cast<float>(frame.width),
-                                static_cast<float>(surfaceH) / static_cast<float>(frame.height));
-    const int shownW = static_cast<int>(std::lround(static_cast<float>(frame.width) * fit));
-    const int shownH = static_cast<int>(std::lround(static_cast<float>(frame.height) * fit));
-    const int x = (surfaceW - shownW) / 2;
-    const int y = (surfaceH - shownH) / 2;
     const int size = gSize.load();
     const int w = frame.width;
     const int h = frame.height;
+    // Laid out like the engine texture, so the sprite's own texture coordinates fit it.
+    const int displayW = frame.textureWidth == w ? shownW
+            : static_cast<int>(std::lround(static_cast<double>(shownW) * frame.textureWidth / w));
+    const int displayH = frame.textureHeight == h ? shownH
+            : static_cast<int>(std::lround(static_cast<double>(shownH) * frame.textureHeight / h));
 
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
@@ -626,71 +665,55 @@ bool renderFrame(const Frame& frame) {
         deleteImage(&gOut4);
         releasePool();
     }
+    if (ok && (gDisplay.width != displayW || gDisplay.height != displayH)) {
+        gResultSize = -1;
+        ok = ensureImage(&gDisplay, GL_RGBA8, displayW, displayH, GL_LINEAR);
+    }
 
-    bool drawn = false;
     if (ok) {
         // 1. Copy the game frame.
-        const Image& current = gInput[gCurrent];
-        const Image& previous = gInput[1 - gCurrent];
+        const int current = 1 - gReference;
         glUseProgram(gCopy);
         glBindTexture(GL_TEXTURE_2D, frame.texture);
         glBindSampler(0, gSampler);
-        glUniform1i(glGetUniformLocation(gCopy, "uHeight"), frame.textureHeight);
-        glUniform1i(glGetUniformLocation(gCopy, "uFlip"), frame.flipY ? 1 : 0);
-        draw(current.fbo, w, h);
+        draw(gInput[current].fbo, w, h);
         glBindSampler(0, 0);
 
-        // 2. Did it change since the last network run?
-        bool changed = gResultSize != size;
-        if (!changed) {
-            glUseProgram(gDiff);
-            glBindTexture(GL_TEXTURE_2D, current.texture);
-            glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_2D, previous.texture);
-            glActiveTexture(GL_TEXTURE0);
-            glBeginQuery(GL_ANY_SAMPLES_PASSED, gDiffQuery);
-            draw(gDiffTarget.fbo, w, h);
-            glEndQuery(GL_ANY_SAMPLES_PASSED);
-            GLuint any = 1;
-            glGetQueryObjectuiv(gDiffQuery, GL_QUERY_RESULT, &any);
-            changed = any != 0;
-        }
+        // 2. Rebuild when the size changed, a change was reported, or the picture is animating.
+        //    The comparison for this frame is answered in a later one, so nothing waits here.
+        bool run = gResultSize != size || gHot > 0;
+        if (pollChanges()) run = true;
+        if (gResultSize >= 0) issueDiff(gInput[current], gInput[gReference]);
 
-        // 3. Run the network; the copy just made becomes the reference for the next frames.
-        if (changed) {
+        // 3. Network, then down to screen size.
+        if (run) {
             const int slot = gTimerNext;
             const bool timing = gTimer && !gTimerPending[slot];
             if (timing) glBeginQuery(kTimeElapsed, gTimerQueries[slot]);
-            ok = runNetwork(current, gOut2);
+            ok = runNetwork(gInput[current], gOut2);
             if (ok && size == kSize4x) ok = runNetwork(gOut2, gOut4);
             if (timing) {
                 glEndQuery(kTimeElapsed);
                 gTimerPending[slot] = true;
                 gTimerNext = 1 - slot;
             }
+            if (ok) {
+                const Image& result = size == kSize4x ? gOut4 : gOut2;
+                glUseProgram(gPresent);
+                glBindTexture(GL_TEXTURE_2D, result.texture);
+                glUniform2f(gPresentSrcSize, static_cast<float>(result.width), static_cast<float>(result.height));
+                glUniform2f(gPresentDstSize, static_cast<float>(shownW), static_cast<float>(shownH));
+                draw(gDisplay.fbo, shownW, shownH);
+            }
+            gReference = current;
+            ++gGeneration;
             gResultSize = ok ? size : -1;
-            gCurrent = 1 - gCurrent;
+            if (gHot > 0) --gHot;
             ++gRuns;
         }
         if (gTimer) {
             collectTimer(0);
             collectTimer(1);
-        }
-
-        // 4. Draw the result over the engine's picture.
-        if (ok) {
-            const Image& result = size == kSize4x ? gOut4 : gOut2;
-            glUseProgram(gPresent);
-            glBindTexture(GL_TEXTURE_2D, result.texture);
-            glUniform2f(glGetUniformLocation(gPresent, "uSrcSize"),
-                        static_cast<float>(result.width), static_cast<float>(result.height));
-            glUniform2f(glGetUniformLocation(gPresent, "uOrigin"), static_cast<float>(x), static_cast<float>(y));
-            glUniform2f(glGetUniformLocation(gPresent, "uDstSize"),
-                        static_cast<float>(shownW), static_cast<float>(shownH));
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-            glViewport(x, y, shownW, shownH);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            drawn = true;
         }
     }
     if (++gFrames % 600 == 0) {
@@ -704,14 +727,121 @@ bool renderFrame(const Frame& frame) {
         __android_log_print(ANDROID_LOG_WARN, kTag, "buffers failed at size=%d", size);
     }
     state.restore();
-    if (!gLoggedFrame && drawn) {
+    if (!gLoggedFrame && ok && gResultSize >= 0) {
         gLoggedFrame = true;
         __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "first frame: game %dx%d (texture %dx%d flip=%d) shown %dx%d at %d,%d size=%d err=0x%x",
+                            "first frame: game %dx%d (texture %dx%d flip=%d) shown %dx%d display %dx%d size=%d err=0x%x",
                             w, h, frame.textureWidth, frame.textureHeight, frame.flipY ? 1 : 0,
-                            shownW, shownH, x, y, size, glGetError());
+                            shownW, shownH, displayW, displayH, size, glGetError());
     }
-    return true;
+    return ok && gResultSize >= 0;
+}
+
+// What the engine has bound, followed through its own calls (no glGet on every draw).
+GLuint gActiveUnit = GL_TEXTURE0;
+GLuint gBoundUnit0 = 0;
+GLuint gDrawFbo = 0;
+bool gTracked = false;  // false until seeded from the driver
+bool gReady = false;
+
+void seedTracking() {
+    GLint value = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &value);
+    gActiveUnit = static_cast<GLuint>(value);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &value);
+    gBoundUnit0 = static_cast<GLuint>(value);
+    glActiveTexture(gActiveUnit);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &value);
+    gDrawFbo = static_cast<GLuint>(value);
+    gTracked = true;
+}
+
+}  // namespace
+
+void noteActiveTexture(unsigned int unit) {
+    gActiveUnit = unit;
+}
+
+void noteBindTexture(unsigned int target, unsigned int texture) {
+    if (target == GL_TEXTURE_2D && gActiveUnit == GL_TEXTURE0) gBoundUnit0 = texture;
+}
+
+void noteBindFramebuffer(unsigned int target, unsigned int framebuffer) {
+    if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) gDrawFbo = framebuffer;
+}
+
+void setMode(bool enabled, int size) {
+    gSize.store(size == kSize4x ? kSize4x : kSize2x);
+    gEnabled.store(enabled);
+    __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", size == kSize4x ? "4K" : "2K");
+}
+
+bool enabled() {
+    return gEnabled.load();
+}
+
+int availability() {
+    return gAvailable;
+}
+
+float averageGpuMs() {
+    return gGpuMsAverage.load();
+}
+
+void setGameFrame(const Frame& frame) {
+    if (frame.texture != gFrame.texture && !gLoggedLayout && frame.texture != 0) {
+        gLoggedLayout = true;
+        __android_log_print(ANDROID_LOG_INFO, kTag, "game picture %dx%d in texture %u (%dx%d) flip=%d",
+                            frame.width, frame.height, frame.texture, frame.textureWidth, frame.textureHeight,
+                            frame.flipY ? 1 : 0);
+    }
+    gFrame = frame;
+}
+
+void endFrame() {
+    ++gFrameId;
+}
+
+unsigned int gameTexture() {
+    return gFrame.texture;
+}
+
+unsigned int substituteForDraw() {
+    if (!gEnabled.load(std::memory_order_relaxed) || gFrame.texture == 0 || gAvailable == 0) return 0;
+    if (!gTracked) seedTracking();
+    if (gActiveUnit != GL_TEXTURE0 || gBoundUnit0 != gFrame.texture || gDrawFbo != 0) return 0;
+    if (gPreparedFrame != gFrameId) {
+        gPreparedFrame = gFrameId;
+        gReady = prepare();
+    }
+    return gReady ? gDisplay.texture : 0;
+}
+
+void onContextCreated() {
+    // The old context and its objects are gone with it.
+    gAvailable = -1;
+    gPasses.clear();
+    gCopy = gDiff = gPresent = 0;
+    gVao = gSampler = 0;
+    for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
+    gTimerQueries[0] = gTimerQueries[1] = 0;
+    gTimerPending[0] = gTimerPending[1] = false;
+    gPool.clear();
+    gInput[0] = gInput[1] = Image();
+    gDiffTarget = gOut2 = gOut4 = gDisplay = Image();
+    gResultSize = -1;
+    gHot = 0;
+    gFrame = Frame();
+    gTracked = false;
+    gReady = false;
+}
+
+void releaseIdle() {
+    gReady = false;
+    if (gAvailable != 1 || (gPool.empty() && gOut2.texture == 0 && gInput[0].texture == 0 && gDisplay.texture == 0)) return;
+    releaseAll();
+    __android_log_print(ANDROID_LOG_INFO, kTag, "released textures");
 }
 
 }  // namespace kirei_upscale

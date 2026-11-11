@@ -1,9 +1,14 @@
 #pragma once
 
 // KireiBox super resolution: the game's own frame texture is rebuilt at 2× (or twice, 4×) by the
-// VN-SR network (third_party/vnsr, MIT) and drawn over the engine's scaled picture after each
-// engine frame, before the swap. The network only runs when the game frame changed; otherwise
-// the cached result is drawn again. Everything except setMode() runs on the GL thread.
+// VN-SR network (third_party/vnsr, MIT), filtered down to the size the picture has on screen, and
+// swapped in for the engine texture only inside the engine's own draw call of the game picture.
+// Everything the engine draws afterwards (virtual mouse cursor, native menus, its own UI) lands
+// on top as usual, and frames the engine presents itself (TVPDrawSceneOnce) carry the result too.
+//
+// Change detection never stalls the CPU: each frame's copy is compared on the GPU and the answer
+// is read one or two frames later. While the picture keeps changing the network runs every frame.
+// Everything except setMode() runs on the GL thread.
 namespace kirei_upscale {
 
 enum Size : int {
@@ -25,9 +30,23 @@ struct Frame {
 void setMode(bool enabled, int size);
 bool enabled();
 
-// GL thread, after the engine rendered a frame. Returns false when the pass cannot run on this
-// context (no OpenGL ES 3 or no half-float render targets); the caller may report that once.
-bool renderFrame(const Frame& frame);
+// GL thread, once per presented frame: where the game picture is now (texture == 0: none).
+void setGameFrame(const Frame& frame);
+
+// GL thread, after each swap of the engine: the next draw of the game picture starts a new frame.
+void endFrame();
+
+// GL thread, inside an engine draw call, before it reaches the driver. Returns the texture to
+// bind on unit 0 in place of the engine's game texture for this one call, or 0 to leave it.
+unsigned int substituteForDraw();
+
+// The engine texture the substitute replaces (to bind back after the call).
+unsigned int gameTexture();
+
+// GL thread: the engine's own binding calls, followed so no draw needs a glGet.
+void noteActiveTexture(unsigned int unit);
+void noteBindTexture(unsigned int target, unsigned int texture);
+void noteBindFramebuffer(unsigned int target, unsigned int framebuffer);
 
 // GL thread, while disabled: frees the textures of an earlier run.
 void releaseIdle();

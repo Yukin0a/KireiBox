@@ -25,6 +25,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -36,9 +37,12 @@ import java.util.List;
 /**
  * The shared in-game menu: a round floating button on the screen edge and the card-table panel.
  *
- * One instance per engine activity. It sits in a full-screen layer above the game but only takes
- * touches that land on the button or the open panel; everything else falls through to the game.
- * While nothing is open it draws nothing and runs no timers except the one-shot idle tuck.
+ * One instance per engine activity. Nothing lives in the game's own view tree: the button is a
+ * small window of its own and the panel a full-screen window under it, both sub-windows of the
+ * activity, so whatever the engine adds to its layout (or a SurfaceView ordered on top) can never
+ * cover or clip them. The panel window only takes touches while the panel is open; touches
+ * anywhere else always reach the game. While nothing is open it draws nothing and runs no timers
+ * except the one-shot idle tuck.
  *
  * The button's position, opacity and press scale each have their own animator, so a tap, a drag
  * and the idle tuck can overlap without one cancelling another halfway.
@@ -58,14 +62,23 @@ public final class KireiOverlay {
     private final float dp;
     private final int touchSlop;
     private final Layer layer;
+    private final FabWindow fabHost;
     private final KireiFabView fab;
+    private final WindowManager windows;
+    private final WindowManager.LayoutParams layerParams;
+    private final WindowManager.LayoutParams fabParams;
+    private boolean windowsAdded;
+    /** Button position in layer (= screen) coordinates; the window follows it. */
+    private float fabX;
+    private float fabY;
+    private final int[] layerOnScreen = new int[2];
     private final KireiPanelView panel;
     private final TextView toast;
     private final View flash;
     private final KireiMenuCard[] cards;
     private final KireiStats stats;
     private final KireiLetterbox letterbox = new KireiLetterbox();
-    private final Rect hitRect = new Rect();
+    private final Rect exclusion = new Rect();
 
     private boolean shown;
     private boolean open;
@@ -94,7 +107,7 @@ public final class KireiOverlay {
         }
     };
 
-    private KireiOverlay(Activity activity, ViewGroup parent, KireiMenuHost host, boolean darkPanel) {
+    private KireiOverlay(Activity activity, KireiMenuHost host, boolean darkPanel) {
         this.activity = activity;
         this.host = host;
         this.prefs = new KireiOverlayPrefs(activity, host.gameKey());
@@ -108,9 +121,11 @@ public final class KireiOverlay {
             if (card.id == KireiMenuCard.Id.UPSCALE) card.on = prefs.upscaleEnabled();
         }
 
+        windows = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
         layer = new Layer(activity);
         layer.setClipChildren(false);
         fab = new KireiFabView(activity);
+        fabHost = new FabWindow(activity);
         panel = new KireiPanelView(activity, new PanelListener());
         panel.setPalette(palette);
         panel.setCards(cards);
@@ -121,7 +136,11 @@ public final class KireiOverlay {
 
         int size = fabSize();
         layer.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        layer.addView(fab, new FrameLayout.LayoutParams(size, size));
+        int pad = fabPad();
+        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(size, size);
+        fabLp.leftMargin = pad;
+        fabLp.topMargin = pad;
+        fabHost.addView(fab, fabLp);
         flash.setBackgroundColor(Color.WHITE);
         flash.setAlpha(0f);
         flash.setVisibility(View.GONE);
@@ -129,54 +148,172 @@ public final class KireiOverlay {
         configureToast();
         fab.setVisibility(View.GONE);
 
-        layer.setOnApplyWindowInsetsListener((view, insets) -> {
-            int l = 0;
-            int t = 0;
-            int r = 0;
-            int b = 0;
-            List<Rect> holes = new ArrayList<>();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                DisplayCutout cutout = insets.getDisplayCutout();
-                if (cutout != null) {
-                    l = cutout.getSafeInsetLeft();
-                    t = cutout.getSafeInsetTop();
-                    r = cutout.getSafeInsetRight();
-                    b = cutout.getSafeInsetBottom();
-                    holes.addAll(cutout.getBoundingRects());
-                }
-            }
-            boolean changed = !holes.equals(cutouts)
-                    || l != safeLeft || t != safeTop || r != safeRight || b != safeBottom;
-            cutouts.clear();
-            cutouts.addAll(holes);
-            safeLeft = l;
-            safeTop = t;
-            safeRight = r;
-            safeBottom = b;
-            if (changed) view.post(this::snapFab);
-            return insets;
+        decor = activity.getWindow().getDecorView();
+        // Geometry comes from the game window itself; the panel window only exists while needed.
+        decor.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            boolean resized = r - l != or - ol || b - t != ob - ot;
+            if (resized && open) close();
+            if (resized || refreshInsets()) snapFab();
+            if (resized && layerAdded) syncLayerBounds();
         });
-        layer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (r - l != or - ol || b - t != ob - ot) {
-                if (open) close();
-                snapFab();
-            }
-        });
-        parent.addView(layer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        layer.requestApplyInsets();
+        layerParams = windowParams(WindowManager.LayoutParams.TYPE_APPLICATION_PANEL, 1, 1);
+        layerParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        // Sub-windows stack by type: the button always stays above the panel window.
+        fabParams = windowParams(WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG,
+                size + 2 * pad, size + 2 * pad);
+        fabParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        layer.setSystemUiVisibility(IMMERSIVE);
+        fabHost.setSystemUiVisibility(IMMERSIVE);
+        addFabWindow();
     }
 
-    /** Adds the menu layer on top of {@code parent}. The button stays hidden until {@link #show()}. */
+    private final View decor;
+    private boolean layerAdded;
+
+    @SuppressWarnings("deprecation")
+    private static final int IMMERSIVE = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+
+    private WindowManager.LayoutParams windowParams(int type, int width, int height) {
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                android.graphics.PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.windowAnimations = 0;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            params.setFitInsetsTypes(0);
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        }
+        params.setTitle("KireiOverlay");
+        return params;
+    }
+
+    /** Game window size; all menu geometry is in its coordinates. */
+    private int width() {
+        return decor.getWidth();
+    }
+
+    private int height() {
+        return decor.getHeight();
+    }
+
+    /** Re-reads punch holes and notches. True when they changed. */
+    private boolean refreshInsets() {
+        int l = 0;
+        int t = 0;
+        int r = 0;
+        int b = 0;
+        List<Rect> holes = new ArrayList<>();
+        android.view.WindowInsets insets = decor.getRootWindowInsets();
+        if (insets != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            DisplayCutout cutout = insets.getDisplayCutout();
+            if (cutout != null) {
+                l = cutout.getSafeInsetLeft();
+                t = cutout.getSafeInsetTop();
+                r = cutout.getSafeInsetRight();
+                b = cutout.getSafeInsetBottom();
+                holes.addAll(cutout.getBoundingRects());
+            }
+        }
+        boolean changed = !holes.equals(cutouts)
+                || l != safeLeft || t != safeTop || r != safeRight || b != safeBottom;
+        cutouts.clear();
+        cutouts.addAll(holes);
+        safeLeft = l;
+        safeTop = t;
+        safeRight = r;
+        safeBottom = b;
+        return changed;
+    }
+
+    /** The button window hangs off the activity window, so it needs its token: retried until there. */
+    private void addFabWindow() {
+        if (windowsAdded || detached) return;
+        android.os.IBinder token = decor.getWindowToken();
+        if (token == null || activity.isFinishing()) {
+            decor.post(this::addFabWindow);
+            return;
+        }
+        layerParams.token = token;
+        fabParams.token = token;
+        try {
+            windows.addView(fabHost, fabParams);
+            windowsAdded = true;
+        } catch (RuntimeException error) {
+            android.util.Log.w("KireiOverlay", "menu button window unavailable", error);
+            return;
+        }
+        fabHost.setVisibility(shown ? View.VISIBLE : View.GONE);
+        refreshInsets();
+        if (shown) snapFab();
+    }
+
+    /** Puts the panel window exactly over the game window, so both share coordinates. */
+    private void syncLayerBounds() {
+        decor.getLocationOnScreen(layerOnScreen);
+        layerParams.x = layerOnScreen[0];
+        layerParams.y = layerOnScreen[1];
+        layerParams.width = Math.max(1, width());
+        layerParams.height = Math.max(1, height());
+        if (layerAdded) {
+            try { windows.updateViewLayout(layer, layerParams); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    /** Adds the panel window (panel, toast, flash) for as long as one of them is up. */
+    private boolean ensureLayer() {
+        if (layerAdded) return true;
+        if (!windowsAdded || detached) return false;
+        syncLayerBounds();
+        try {
+            windows.addView(layer, layerParams);
+            layerAdded = true;
+        } catch (RuntimeException error) {
+            android.util.Log.w("KireiOverlay", "menu panel window unavailable", error);
+        }
+        return layerAdded;
+    }
+
+    /** Takes the panel window away once nothing in it is showing: no extra layer over the game. */
+    private void releaseLayerIfIdle() {
+        if (!layerAdded || open || panel.getVisibility() == View.VISIBLE
+                || toast.getVisibility() == View.VISIBLE || flash.getVisibility() == View.VISIBLE) {
+            return;
+        }
+        layerAdded = false;
+        try { windows.removeViewImmediate(layer); } catch (RuntimeException ignored) { }
+    }
+
+    private void setLayerTouchable(boolean touchable) {
+        int flags = touchable
+                ? layerParams.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                : layerParams.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        if (flags == layerParams.flags) return;
+        layerParams.flags = flags;
+        if (layerAdded) {
+            try { windows.updateViewLayout(layer, layerParams); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    /** Creates the menu windows over {@code activity}. The button stays hidden until {@link #show()}. */
     public static KireiOverlay attach(Activity activity, ViewGroup parent, KireiMenuHost host, boolean darkPanel) {
-        return new KireiOverlay(activity, parent, host, darkPanel);
+        return new KireiOverlay(activity, host, darkPanel);
     }
 
     /** Reveals the floating button, e.g. once the launch screen has gone. */
     public void show() {
         if (shown) return;
         shown = true;
-        layer.bringToFront();
         fab.setVisibility(View.VISIBLE);
+        fabHost.setVisibility(View.VISIBLE);
         fab.setAlpha(0f);
         snapFab();
         fadeFab(1f, 200L);
@@ -211,6 +348,7 @@ public final class KireiOverlay {
 
     /** A short pill at the bottom of the screen. */
     public void showToast(String text) {
+        if (!ensureLayer()) return;
         handler.removeCallbacks(hideToast);
         toast.setText(text);
         toast.setVisibility(View.VISIBLE);
@@ -220,14 +358,23 @@ public final class KireiOverlay {
     }
 
     public void detach() {
+        detached = true;
         handler.removeCallbacksAndMessages(null);
         if (fabMove != null) fabMove.cancel();
         if (fabFade != null) fabFade.cancel();
         stats.release();
         if (blurThread != null) blurThread.quitSafely();
-        ViewGroup parent = (ViewGroup) layer.getParent();
-        if (parent != null) parent.removeView(layer);
+        if (windowsAdded) {
+            windowsAdded = false;
+            try { windows.removeViewImmediate(fabHost); } catch (RuntimeException ignored) { }
+        }
+        if (layerAdded) {
+            layerAdded = false;
+            try { windows.removeViewImmediate(layer); } catch (RuntimeException ignored) { }
+        }
     }
+
+    private boolean detached;
 
     // ---- open / close --------------------------------------------------------------------------
 
@@ -236,29 +383,29 @@ public final class KireiOverlay {
     }
 
     private void open() {
-        if (open || !shown || layer.getWidth() == 0) return;
+        if (open || !shown || width() == 0 || !ensureLayer()) return;
         open = true;
         handler.removeCallbacks(tuckRunnable);
         setTucked(false);
         fab.setOpen(true, true);
-        layer.bringToFront();
+        setLayerTouchable(true);
 
         float gap = 10 * dp;
-        float availH = layer.getHeight() - safeTop - safeBottom - 2 * margin();
-        float availW = layer.getWidth() - safeLeft - safeRight - fabSize() - 2 * margin() - gap - margin();
+        float availH = height() - safeTop - safeBottom - 2 * margin();
+        float availW = width() - safeLeft - safeRight - fabSize() - 2 * margin() - gap - margin();
         panel.reset();
-        panel.fit(availW, availH);
         panel.setUpscale(prefs.upscaleEnabled(), prefs.upscaleTier());
         panel.setUpscaleGpuMs(host.upscaleGpuMs());
         panel.setButtonSettings(prefs.tuckWhenIdle(), right);
         panel.setHeader(host.title(), host.subtitle(), host.cover());
         panel.setCards(cards);
+        panel.fit(availW, availH);
         float panelW = panel.panelWidth();
         float panelH = panel.currentHeight();
         float fabX = activeFabX();
         float x = right ? fabX - gap - panelW : fabX + fabSize() + gap;
-        x = clamp(x, safeLeft + margin(), layer.getWidth() - safeRight - margin() - panelW);
-        float y = clamp(fabCenterY() - panelH / 2f, safeTop + margin(), layer.getHeight() - safeBottom - margin() - panelH);
+        x = clamp(x, safeLeft + margin(), width() - safeRight - margin() - panelW);
+        float y = clamp(fabCenterY() - panelH / 2f, safeTop + margin(), height() - safeBottom - margin() - panelH);
         // Exact size up front, so the first frame never draws into a stale, smaller box.
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) panel.getLayoutParams();
         params.width = (int) Math.ceil(panelW);
@@ -305,6 +452,8 @@ public final class KireiOverlay {
         handler.removeCallbacks(clockTick);
         panel.cancelPress();
         fab.setOpen(false, true);
+        // Touches go straight back to the game, even while the panel fades.
+        setLayerTouchable(false);
         panel.animate().cancel();
         if (panel.getVisibility() == View.VISIBLE) {
             panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110L)
@@ -313,6 +462,7 @@ public final class KireiOverlay {
                         if (open) return;
                         panel.setVisibility(View.GONE);
                         panel.reset();
+                        releaseLayerIfIdle();
                     }).start();
         }
         scheduleTuck();
@@ -330,8 +480,8 @@ public final class KireiOverlay {
         }
         int[] surfaceLoc = new int[2];
         int[] layerLoc = new int[2];
-        surface.getLocationInWindow(surfaceLoc);
-        layer.getLocationInWindow(layerLoc);
+        surface.getLocationOnScreen(surfaceLoc);
+        decor.getLocationOnScreen(layerLoc);
         float surfaceLeft = surfaceLoc[0] - layerLoc[0];
         float surfaceTop = surfaceLoc[1] - layerLoc[1];
         int surfaceW = surface.getWidth();
@@ -377,18 +527,23 @@ public final class KireiOverlay {
         return Math.round(44 * dp);
     }
 
+    /** Extra touch room around the button inside its window. */
+    private int fabPad() {
+        return Math.round(6 * dp);
+    }
+
     private float margin() {
         return 10 * dp;
     }
 
     private float activeFabX() {
         float inset = edgeInset();
-        return right ? layer.getWidth() - inset - margin() - fabSize() : inset + margin();
+        return right ? width() - inset - margin() - fabSize() : inset + margin();
     }
 
     private float tuckedFabX() {
         float inset = edgeInset();
-        return right ? layer.getWidth() - inset - fabSize() / 2f : inset - fabSize() / 2f;
+        return right ? width() - inset - fabSize() / 2f : inset - fabSize() / 2f;
     }
 
     /**
@@ -399,7 +554,7 @@ public final class KireiOverlay {
     private float edgeInset() {
         float top = fabCenterY() - fabSize() / 2f - 4 * dp;
         float bottom = top + fabSize() + 8 * dp;
-        float width = layer.getWidth();
+        float width = width();
         float inset = 0f;
         for (Rect hole : cutouts) {
             if (hole.bottom < top || hole.top > bottom) continue;
@@ -410,7 +565,7 @@ public final class KireiOverlay {
     }
 
     private float usableHeight() {
-        return Math.max(0f, layer.getHeight() - safeTop - safeBottom - 2 * margin() - fabSize());
+        return Math.max(0f, height() - safeTop - safeBottom - 2 * margin() - fabSize());
     }
 
     private float fabCenterY() {
@@ -423,21 +578,20 @@ public final class KireiOverlay {
 
     /** Puts the button where its state says, without animation (layout or inset changes). */
     private void snapFab() {
-        if (layer.getWidth() == 0) return;
+        if (width() == 0) return;
+        decor.getLocationOnScreen(layerOnScreen);
         if (fabMove != null) fabMove.cancel();
-        fab.setX(restingX());
-        fab.setY(fabCenterY() - fabSize() / 2f);
+        placeFab(restingX(), fabCenterY() - fabSize() / 2f);
         if (shown && (fabFade == null || !fabFade.isRunning())) fab.setAlpha(tucked ? TUCKED_ALPHA : 1f);
         updateExclusion();
     }
 
     private void moveFab(float x, float y, long duration) {
         if (fabMove != null) fabMove.cancel();
-        float fromX = fab.getX();
-        float fromY = fab.getY();
+        float fromX = fabX;
+        float fromY = fabY;
         if (Math.abs(fromX - x) < 0.5f && Math.abs(fromY - y) < 0.5f) {
-            fab.setX(x);
-            fab.setY(y);
+            placeFab(x, y);
             updateExclusion();
             return;
         }
@@ -446,8 +600,7 @@ public final class KireiOverlay {
         fabMove.setInterpolator(EASE);
         fabMove.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
-            fab.setX(fromX + (x - fromX) * t);
-            fab.setY(fromY + (y - fromY) * t);
+            placeFab(fromX + (x - fromX) * t, fromY + (y - fromY) * t);
         });
         fabMove.addListener(new AnimatorListenerAdapter() {
             private boolean cancelled;
@@ -492,27 +645,27 @@ public final class KireiOverlay {
         if (prefs.tuckWhenIdle()) handler.postDelayed(tuckRunnable, IDLE_TUCK_MS);
     }
 
-    /** The visible part of the button, widened to a 48dp target when it is tucked. */
-    private void fabHitRect(Rect out) {
-        int x = Math.round(fab.getX());
-        int y = Math.round(fab.getY());
-        int size = fabSize();
-        out.set(x, y, x + size, y + size);
-        int min = Math.round(48 * dp);
-        out.left = Math.max(0, out.left);
-        out.right = Math.min(layer.getWidth(), out.right);
-        if (out.width() < min) {
-            if (out.left == 0) out.right = out.left + min; else out.left = out.right - min;
+    /** Moves the button (top-left of the circle, layer coordinates) and its window with it. */
+    private void placeFab(float x, float y) {
+        fabX = x;
+        fabY = y;
+        if (!windowsAdded) return;
+        int wx = Math.round(x) - fabPad() + layerOnScreen[0];
+        int wy = Math.round(y) - fabPad() + layerOnScreen[1];
+        if (fabParams.x == wx && fabParams.y == wy) return;
+        fabParams.x = wx;
+        fabParams.y = wy;
+        try {
+            windows.updateViewLayout(fabHost, fabParams);
+        } catch (RuntimeException ignored) {
+            // The activity is going away.
         }
-        out.inset(-Math.round(4 * dp), -Math.round(6 * dp));
-        out.left = Math.max(0, out.left);
-        out.right = Math.min(layer.getWidth(), out.right);
     }
 
     private void updateExclusion() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !shown) return;
-        fabHitRect(hitRect);
-        layer.setSystemGestureExclusionRects(Collections.singletonList(new Rect(hitRect)));
+        exclusion.set(0, 0, fabHost.getWidth(), fabHost.getHeight());
+        fabHost.setSystemGestureExclusionRects(Collections.singletonList(new Rect(exclusion)));
     }
 
     // ---- touches -------------------------------------------------------------------------------
@@ -533,30 +686,18 @@ public final class KireiOverlay {
     private final long[] trailTime = new long[8];
     private int trailCount;
 
+    /** Touches of the panel window (only touchable while the panel is open). */
     private boolean onTouch(MotionEvent event) {
         int action = event.getActionMasked();
         float x = event.getX();
         float y = event.getY();
         if (action == MotionEvent.ACTION_DOWN) {
+            if (target == TARGET_FAB) return false;  // the button window has this gesture
             target = TARGET_NONE;
-            dragging = false;
             if (!shown) return false;
             if (open && panel.getVisibility() == View.VISIBLE && panel.contains(x - panel.getX(), y - panel.getY())) {
                 target = TARGET_PANEL;
                 panel.touch(event, x - panel.getX(), y - panel.getY());
-                return true;
-            }
-            fabHitRect(hitRect);
-            if (hitRect.contains(Math.round(x), Math.round(y))) {
-                target = TARGET_FAB;
-                downX = x;
-                downY = y;
-                grabX = x - fab.getX();
-                grabY = y - fab.getY();
-                trailCount = 0;
-                track(event);
-                handler.removeCallbacks(tuckRunnable);
-                fab.press(true);
                 return true;
             }
             if (open) {
@@ -569,9 +710,6 @@ public final class KireiOverlay {
             case TARGET_PANEL:
                 panel.touch(event, x - panel.getX(), y - panel.getY());
                 break;
-            case TARGET_FAB:
-                onFabTouch(event, action, x, y);
-                break;
             case TARGET_SCRIM:
                 if (action == MotionEvent.ACTION_UP) close();
                 break;
@@ -582,10 +720,39 @@ public final class KireiOverlay {
         return true;
     }
 
-    private void track(MotionEvent event) {
+    /**
+     * Touches of the button window, in screen coordinates so a fast drag never outruns the
+     * window that follows the finger.
+     */
+    private boolean onFabWindowTouch(MotionEvent event) {
+        int action = event.getActionMasked();
+        float x = event.getRawX() - layerOnScreen[0];
+        float y = event.getRawY() - layerOnScreen[1];
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (!shown) return false;
+            if (target == TARGET_PANEL) panel.cancelPress();
+            target = TARGET_FAB;
+            dragging = false;
+            downX = x;
+            downY = y;
+            grabX = x - fabX;
+            grabY = y - fabY;
+            trailCount = 0;
+            track(x, event.getEventTime());
+            handler.removeCallbacks(tuckRunnable);
+            fab.press(true);
+            return true;
+        }
+        if (target != TARGET_FAB) return false;
+        onFabTouch(event, action, x, y);
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) target = TARGET_NONE;
+        return true;
+    }
+
+    private void track(float x, long time) {
         int slot = trailCount % trailX.length;
-        trailX[slot] = event.getX();
-        trailTime[slot] = event.getEventTime();
+        trailX[slot] = x;
+        trailTime[slot] = time;
         trailCount++;
     }
 
@@ -606,7 +773,7 @@ public final class KireiOverlay {
 
     private void onFabTouch(MotionEvent event, int action, float x, float y) {
         // UP repeats the last position later; only moves carry the speed.
-        if (action == MotionEvent.ACTION_MOVE) track(event);
+        if (action == MotionEvent.ACTION_MOVE) track(x, event.getEventTime());
         if (action == MotionEvent.ACTION_MOVE) {
             if (!dragging && (Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop)) {
                 dragging = true;
@@ -618,8 +785,8 @@ public final class KireiOverlay {
             }
             if (dragging) {
                 float size = fabSize();
-                fab.setX(clamp(x - grabX, -size / 2f, layer.getWidth() - size / 2f));
-                fab.setY(clamp(y - grabY, safeTop, layer.getHeight() - safeBottom - size));
+                placeFab(clamp(x - grabX, -size / 2f, width() - size / 2f),
+                        clamp(y - grabY, safeTop, height() - safeBottom - size));
             }
             return;
         }
@@ -629,15 +796,15 @@ public final class KireiOverlay {
             dragging = false;
             // Side from where the button is (cancel events can carry stale coordinates), unless
             // it was flung toward an edge.
-            float center = fab.getX() + fabSize() / 2f;
-            boolean toRight = center >= layer.getWidth() / 2f;
+            float center = fabX + fabSize() / 2f;
+            boolean toRight = center >= width() / 2f;
             if (action == MotionEvent.ACTION_UP) {
                 float vx = flingVelocityX();
                 if (Math.abs(vx) > 900 * dp) toRight = vx > 0;
             }
             right = toRight;
             float usable = usableHeight();
-            fraction = usable <= 0 ? 0.5f : clamp((fab.getY() - safeTop - margin()) / usable, 0f, 1f);
+            fraction = usable <= 0 ? 0.5f : clamp((fabY - safeTop - margin()) / usable, 0f, 1f);
             prefs.saveFab(right, fraction);
             tucked = false;
             moveFab(activeFabX(), fabCenterY() - fabSize() / 2f, 260L);
@@ -746,7 +913,7 @@ public final class KireiOverlay {
         @Override
         public void onPanelResized(float height) {
             if (!open) return;
-            float maxY = layer.getHeight() - safeBottom - margin() - height;
+            float maxY = height() - safeBottom - margin() - height;
             float minY = safeTop + margin();
             if (panel.getY() > maxY) panel.setY(Math.max(minY, maxY));
         }
@@ -789,10 +956,14 @@ public final class KireiOverlay {
                     showToast("截图失败");
                     return;
                 }
+                if (!ensureLayer()) return;
                 flash.setVisibility(View.VISIBLE);
                 flash.setAlpha(0.6f);
                 flash.animate().alpha(0f).setDuration(240L)
-                        .withEndAction(() -> flash.setVisibility(View.GONE)).start();
+                        .withEndAction(() -> {
+                            flash.setVisibility(View.GONE);
+                            releaseLayerIfIdle();
+                        }).start();
             }
 
             @Override
@@ -822,7 +993,25 @@ public final class KireiOverlay {
     }
 
     private void hideToastNow() {
-        toast.animate().alpha(0f).setDuration(200L).withEndAction(() -> toast.setVisibility(View.GONE)).start();
+        toast.animate().alpha(0f).setDuration(200L).withEndAction(() -> {
+            toast.setVisibility(View.GONE);
+            releaseLayerIfIdle();
+        }).start();
+    }
+
+    /** Root of the button window: every touch on it belongs to the button. */
+    @SuppressLint("ViewConstructor")
+    private final class FabWindow extends FrameLayout {
+        FabWindow(Context context) {
+            super(context);
+            setClipChildren(false);
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            return onFabWindowTouch(event);
+        }
     }
 
     /** Full-screen layer that claims only the touches meant for the menu. */

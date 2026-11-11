@@ -31,6 +31,7 @@ Projects consulted or used for the in-game menu and the super resolution (超分
 | Tyranor Next | [Weiss-UltimateSavior/Tyranor-Next](https://github.com/Weiss-UltimateSavior/Tyranor-Next) | GPL-2.0 | Reference only: design of its quality filter chain (raw stage frame as input, ordered filters, mild default sharpening). No code copied |
 | Tyranor v2.3.4 | Release APK, inspected locally | Proprietary | Reference only: confirmed it has no KR super resolution (its sharpness option is ONS-only). No code or assets used |
 | Kirikiroid2 source | [zeas2/Kirikiroid2](https://github.com/zeas2/Kirikiroid2) | Combined work, see upstream | Used in code as an interface reference: `GameMainMenu.cpp`, `InGameMenuForm.cpp`, `MenuItemIntf.h`, `MenuItemImpl.h`, `MainScene.cpp` and the TJS2 headers describe the engine's menu, window layer and object layouts that `engine/src/main/cpp/krkr_bridge.cpp` reads from the bundled engine binaries. No upstream code copied |
+| Kirikiroid2Yuri source | [YuriSizuku/Kirikiroid2Yuri](https://github.com/YuriSizuku/Kirikiroid2Yuri) | Combined work, see upstream | Interface reference only: `MainScene.cpp` (`TVPDrawSceneOnce`, virtual mouse cursor node, `TVPWindowLayer`) and `android/AndroidUtils.cpp` (`TVPForceSwapBuffer`) show which frames the engine presents itself and in what order it draws the game picture and cursor; `krkr_bridge.cpp` hooks those GL/EGL calls accordingly. No upstream code copied |
 
 ## Native binary inventory
 

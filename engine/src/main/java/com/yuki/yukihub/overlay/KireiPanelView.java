@@ -215,6 +215,14 @@ final class KireiPanelView extends View {
         columns = newColumns;
         u = dp * s;
         applyScale();
+        // The sub-pages must fit as well, or their last lines are cut off at the screen edge.
+        for (int i = 0; i < 3; i++) {
+            float tallest = Math.max(pageHeight(PAGE_UPSCALE), pageHeight(PAGE_SETTINGS));
+            if (tallest <= maxH * 0.96f || s <= 0.5f) break;
+            s = Math.max(0.5f, s * maxH * 0.96f / tallest);
+            u = dp * s;
+            applyScale();
+        }
         animatedHeight = -1f;
         requestLayout();
     }
@@ -261,7 +269,11 @@ final class KireiPanelView extends View {
     }
 
     private float contentHeight() {
-        switch (page) {
+        return pageHeight(page);
+    }
+
+    private float pageHeight(int which) {
+        switch (which) {
             case PAGE_UPSCALE:
                 return (PAD + PAGE_HEADER + 6 + SEG_H + 14 + PAD) * u + upscaleNote().getHeight();
             case PAGE_SETTINGS:

@@ -19,6 +19,7 @@
 
 #include "krkr_bytehook.h"
 #include "kirei_upscale.h"
+#include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
 namespace {
@@ -1155,15 +1156,105 @@ bool findGameFrame(kirei_upscale::Frame* frame) {
     return true;
 }
 
-// 1 = drawn (or nothing to do), 0 = this device cannot run the pass.
-int upscaleFrame() {
+// Once per presented frame (GL thread): follows the game picture and frees the buffers when off.
+// 1 = fine, 0 = this device cannot run the pass.
+int upscaleTick() {
+    kirei_upscale::endFrame();
     if (!kirei_upscale::enabled()) {
         kirei_upscale::releaseIdle();
         return 1;
     }
     kirei_upscale::Frame frame;
-    if (!findGameFrame(&frame)) return 1;
-    return kirei_upscale::renderFrame(frame) ? 1 : 0;
+    if (!findGameFrame(&frame)) frame = kirei_upscale::Frame();
+    kirei_upscale::setGameFrame(frame);
+    return kirei_upscale::availability() == 0 ? 0 : 1;
+}
+
+// The game picture is swapped for the super resolution result inside the engine's own draw call,
+// so whatever the engine draws later (virtual cursor, menus) stays on top. These PLT hooks only
+// see libgame's GL calls; the bindings are followed so a draw never has to ask the driver.
+using GlActiveTextureFn = void (*)(GLenum);
+using GlBindTextureFn = void (*)(GLenum, GLuint);
+using GlBindFramebufferFn = void (*)(GLenum, GLuint);
+using GlDrawArraysFn = void (*)(GLenum, GLint, GLsizei);
+using GlDrawElementsFn = void (*)(GLenum, GLsizei, GLenum, const void*);
+using EglSwapBuffersFn = EGLBoolean (*)(EGLDisplay, EGLSurface);
+
+std::atomic<bool> gUpscaleHooksInstalled{false};
+void* gActiveTextureStub = nullptr;
+void* gBindTextureStub = nullptr;
+void* gBindFramebufferStub = nullptr;
+void* gDrawArraysStub = nullptr;
+void* gDrawElementsStub = nullptr;
+void* gSwapBuffersStub = nullptr;
+
+void hookedActiveTexture(GLenum unit) {
+    auto original = reinterpret_cast<GlActiveTextureFn>(gByteHook.previous(reinterpret_cast<void*>(hookedActiveTexture)));
+    kirei_upscale::noteActiveTexture(unit);
+    if (original != nullptr) original(unit);
+    gByteHook.popStack(__builtin_return_address(0));
+}
+
+void hookedBindTexture(GLenum target, GLuint texture) {
+    auto original = reinterpret_cast<GlBindTextureFn>(gByteHook.previous(reinterpret_cast<void*>(hookedBindTexture)));
+    kirei_upscale::noteBindTexture(target, texture);
+    if (original != nullptr) original(target, texture);
+    gByteHook.popStack(__builtin_return_address(0));
+}
+
+void hookedBindFramebuffer(GLenum target, GLuint framebuffer) {
+    auto original = reinterpret_cast<GlBindFramebufferFn>(gByteHook.previous(reinterpret_cast<void*>(hookedBindFramebuffer)));
+    kirei_upscale::noteBindFramebuffer(target, framebuffer);
+    if (original != nullptr) original(target, framebuffer);
+    gByteHook.popStack(__builtin_return_address(0));
+}
+
+void hookedDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    auto original = reinterpret_cast<GlDrawArraysFn>(gByteHook.previous(reinterpret_cast<void*>(hookedDrawArrays)));
+    const GLuint substitute = kirei_upscale::substituteForDraw();
+    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, substitute);
+    if (original != nullptr) original(mode, first, count);
+    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, kirei_upscale::gameTexture());
+    gByteHook.popStack(__builtin_return_address(0));
+}
+
+void hookedDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
+    auto original = reinterpret_cast<GlDrawElementsFn>(gByteHook.previous(reinterpret_cast<void*>(hookedDrawElements)));
+    const GLuint substitute = kirei_upscale::substituteForDraw();
+    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, substitute);
+    if (original != nullptr) original(mode, count, type, indices);
+    if (substitute != 0) glBindTexture(GL_TEXTURE_2D, kirei_upscale::gameTexture());
+    gByteHook.popStack(__builtin_return_address(0));
+}
+
+// TVPForceSwapBuffer: frames the engine presents itself, outside GLSurfaceView's loop.
+EGLBoolean hookedSwapBuffers(EGLDisplay display, EGLSurface surface) {
+    auto original = reinterpret_cast<EglSwapBuffersFn>(gByteHook.previous(reinterpret_cast<void*>(hookedSwapBuffers)));
+    upscaleTick();
+    const EGLBoolean result = original != nullptr ? original(display, surface) : EGL_FALSE;
+    gByteHook.popStack(__builtin_return_address(0));
+    return result;
+}
+
+bool installUpscaleHooks() {
+    if (gUpscaleHooksInstalled.load()) return true;
+    if (!gByteHook.load(kTag)) return false;
+    // Bookkeeping first, draws last: a draw proxy must never run before the bindings it reads
+    // are followed.
+    auto hook = [](void** stub, const char* symbol, void* proxy) {
+        if (*stub == nullptr) *stub = gByteHook.hookPartial(isKrkrGameCaller, symbol, proxy);
+        return *stub != nullptr;
+    };
+    bool ok = hook(&gActiveTextureStub, "glActiveTexture", reinterpret_cast<void*>(hookedActiveTexture))
+            && hook(&gBindTextureStub, "glBindTexture", reinterpret_cast<void*>(hookedBindTexture))
+            && hook(&gBindFramebufferStub, "glBindFramebuffer", reinterpret_cast<void*>(hookedBindFramebuffer))
+            && hook(&gSwapBuffersStub, "eglSwapBuffers", reinterpret_cast<void*>(hookedSwapBuffers))
+            && hook(&gDrawArraysStub, "glDrawArrays", reinterpret_cast<void*>(hookedDrawArrays))
+            && hook(&gDrawElementsStub, "glDrawElements", reinterpret_cast<void*>(hookedDrawElements));
+    gUpscaleHooksInstalled.store(ok);
+    __android_log_print(ok ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kTag, "upscale GL hooks %s",
+                        ok ? "installed" : "incomplete");
+    return ok;
 }
 
 }  // namespace
@@ -1300,9 +1391,14 @@ Java_bridge_NativeBridge_krMenuCommand(JNIEnv*, jclass, jint command) {
     return runMenuCommand(command);
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_bridge_NativeBridge_krUpscaleSet(JNIEnv*, jclass, jboolean enabled, jint tier) {
+    if (enabled == JNI_TRUE && !installUpscaleHooks()) {
+        kirei_upscale::setMode(false, tier);
+        return JNI_FALSE;
+    }
     kirei_upscale::setMode(enabled == JNI_TRUE, tier);
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT jfloat JNICALL
@@ -1312,7 +1408,7 @@ Java_bridge_NativeBridge_krUpscaleGpuMs(JNIEnv*, jclass) {
 
 extern "C" JNIEXPORT jint JNICALL
 Java_bridge_NativeBridge_krUpscaleFrame(JNIEnv*, jclass) {
-    return upscaleFrame();
+    return upscaleTick();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1392,7 +1488,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krMenuTree)},
             {const_cast<char*>("krMenuClick"), const_cast<char*>("([I)I"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krMenuClick)},
-            {const_cast<char*>("krUpscaleSet"), const_cast<char*>("(ZI)V"),
+            {const_cast<char*>("krUpscaleSet"), const_cast<char*>("(ZI)Z"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krUpscaleSet)},
             {const_cast<char*>("krUpscaleGpuMs"), const_cast<char*>("()F"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krUpscaleGpuMs)},
