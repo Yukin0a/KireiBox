@@ -129,14 +129,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                 }
                 Window window2 = ((Activity) context).getWindow();
                 if (window2 != null) {
-                    Object obj = message.obj;
-                    if (!(obj instanceof Integer) || ((Integer) obj).intValue() == 0) {
-                        window2.getDecorView().setSystemUiVisibility(256);
-                        window2.addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
-                        window2.clearFlags(1024);
-                        SDLActivity.mFullscreenModeActive = false;
-                        return;
-                    }
+                    // KireiBox: engines always run fullscreen. A windowed request (SDL's own
+                    // startup default, or a game that never switches to fullscreen) would bring the
+                    // status and navigation bars back, shrink the window and push the picture off
+                    // the screen's center.
                     window2.getDecorView().setSystemUiVisibility(5894);
                     window2.addFlags(1024);
                     window2.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);

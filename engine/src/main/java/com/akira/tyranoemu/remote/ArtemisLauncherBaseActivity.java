@@ -46,6 +46,11 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
     public final void onCreate(Bundle bundle) {
         playSessionJournal = EnginePlaySessionJournal.attach(this, getIntent());
         super.onCreate(bundle);
+        // Lay out over the display cutout too, so the picture is centered on the whole screen
+        // rather than on the part beside the notch.
+        android.view.WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(attributes);
         createdAtElapsed = SystemClock.elapsedRealtime();
         Log.i("YukiArtemis", "onCreate path=" + (getIntent() == null ? null : getIntent().getStringExtra("path")) + " scoped=" + (getIntent() != null && getIntent().getBooleanExtra("scopedSaveDir", false)) + " saveName=" + (getIntent() == null ? null : getIntent().getStringExtra("scopedSaveName")));
         Intent source = getIntent();

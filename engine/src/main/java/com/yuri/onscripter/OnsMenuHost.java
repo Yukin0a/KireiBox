@@ -97,7 +97,7 @@ final class OnsMenuHost extends KireiIntentMenuHost {
     /** The script sets the game size only once it runs; wait for it. */
     private void applyUpscale(boolean enabled, int tier, int attempt) {
         int[] size = ons.gameSize();
-        android.util.Log.i("OnsMenuHost", "super resolution " + enabled + " game " + size[0] + "x" + size[1]);
+        // ONScripter redraws only when its picture changes: the switch shows with the next change.
         KireiScreenUpscale.set(enabled, tier, size[0], size[1]);
         if (enabled && (size[0] <= 0 || size[1] <= 0) && attempt < SIZE_ATTEMPTS && !ons.isFinishing()) {
             ons.getWindow().getDecorView().postDelayed(() -> applyUpscale(enabled, tier, attempt + 1), 500L);
