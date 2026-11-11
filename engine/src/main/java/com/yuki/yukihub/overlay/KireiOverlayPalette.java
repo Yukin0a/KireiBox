@@ -1,33 +1,37 @@
 package com.yuki.yukihub.overlay;
 
 /**
- * Black, white, gray and purple colors of the in-game menu, for the dark and light panel.
- * The floating button looks the same in both themes.
+ * Black, white and gray colors of the in-game menu, for the dark and light panel. Purple is only
+ * a small accent (the button ring, the BETA tag); switched-on states are monochrome: white on the
+ * dark panel, near-black on the light one.
  */
 final class KireiOverlayPalette {
     static final int ACCENT = 0xFF7F77DD;
-    static final int ACCENT_LIGHT = 0xFFAFA9EC;
     static final int ACCENT_DEEP = 0xFF534AB7;
-    static final int ACCENT_DARKEST = 0xFF3C3489;
 
-    static final int FAB_FILL = 0x8C14141A;
-    static final int FAB_STROKE = ACCENT;
-    static final int FAB_OPEN_FILL = ACCENT;
-    static final int FAB_OPEN_STROKE = ACCENT_LIGHT;
+    static final int FAB_FILL = 0x9914141A;
+    static final int FAB_STROKE = 0xB37F77DD;
     static final int FAB_ICON = 0xFFFFFFFF;
+    static final int FAB_OPEN_FILL = 0xF5F4F4F6;
+    static final int FAB_OPEN_STROKE = 0x33000000;
+    static final int FAB_OPEN_ICON = 0xFF18181E;
 
     final boolean dark;
     /** Laid over the blurred game snapshot. */
     final int panelTint;
-    /** Used instead when no snapshot could be taken. */
+    /** Used until (or instead of) the snapshot. */
     final int panelSolid;
     final int panelStroke;
     final int text;
     final int subText;
+    final int faintText;
     final int icon;
     final int cardFill;
     final int cardStroke;
     final int cardPressed;
+    /** Switched-on card, selected segment, switch track. */
+    final int onFill;
+    final int onText;
     final int danger;
     final int badgeFill;
     final int badgeText;
@@ -39,39 +43,45 @@ final class KireiOverlayPalette {
     private KireiOverlayPalette(boolean dark) {
         this.dark = dark;
         if (dark) {
-            panelTint = 0x8C141418;
-            panelSolid = 0xEB18181E;
+            panelTint = 0x9E121216;
+            panelSolid = 0xF0161619;
             panelStroke = 0x1FFFFFFF;
-            text = 0xFFECECF1;
-            subText = ACCENT_LIGHT;
-            icon = 0xFFCECBF6;
-            cardFill = 0x12FFFFFF;
-            cardStroke = 0x1AFFFFFF;
-            cardPressed = 0x24FFFFFF;
+            text = 0xFFF2F2F5;
+            subText = 0xFFA4A4AE;
+            faintText = 0xFF7C7C86;
+            icon = 0xFFE4E4EA;
+            cardFill = 0x14FFFFFF;
+            cardStroke = 0x14FFFFFF;
+            cardPressed = 0x29FFFFFF;
+            onFill = 0xFFF2F2F5;
+            onText = 0xFF141418;
             danger = 0xFFF09595;
             badgeFill = ACCENT_DEEP;
             badgeText = 0xFFFFFFFF;
-            segmentFill = 0x12FFFFFF;
-            divider = 0x14FFFFFF;
-            toastFill = 0xE618181E;
-            toastText = 0xFFECECF1;
+            segmentFill = 0x14FFFFFF;
+            divider = 0x17FFFFFF;
+            toastFill = 0xEB18181E;
+            toastText = 0xFFF2F2F5;
         } else {
-            panelTint = 0xA6FAFAFC;
-            panelSolid = 0xF5FAFAFC;
+            panelTint = 0xB3F7F7F9;
+            panelSolid = 0xF7F7F7F9;
             panelStroke = 0x14000000;
-            text = 0xFF1F1F24;
-            subText = ACCENT_DEEP;
-            icon = ACCENT_DEEP;
-            cardFill = 0x0A000000;
-            cardStroke = 0x12000000;
-            cardPressed = 0x1A000000;
-            danger = 0xFFA32D2D;
+            text = 0xFF18181D;
+            subText = 0xFF6A6A74;
+            faintText = 0xFF8E8E98;
+            icon = 0xFF2A2A31;
+            cardFill = 0x0D000000;
+            cardStroke = 0x0F000000;
+            cardPressed = 0x1F000000;
+            onFill = 0xFF1C1C21;
+            onText = 0xFFF7F7F9;
+            danger = 0xFFB0302F;
             badgeFill = ACCENT_DEEP;
             badgeText = 0xFFFFFFFF;
-            segmentFill = 0x0D000000;
+            segmentFill = 0x0F000000;
             divider = 0x14000000;
-            toastFill = 0xF2FAFAFC;
-            toastText = 0xFF1F1F24;
+            toastFill = 0xF2F7F7F9;
+            toastText = 0xFF18181D;
         }
     }
 

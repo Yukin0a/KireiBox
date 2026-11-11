@@ -82,6 +82,19 @@ public final class NativeBridge {
     /** Runs one KR_MENU_* command. Must be called on the engine GL thread; -1 means unavailable. */
     public static native int krMenuCommand(int command);
 
+    /**
+     * Reads the game's Window.menu tree as JSON (GL thread only). Returns "" when the game has
+     * no menu, or null when the engine opened its own menu form instead (engines whose menu
+     * cannot be read, e.g. 1.2.6).
+     */
+    public static native String krMenuTree();
+
+    /**
+     * Clicks the item at raw child indices from the root read by the last {@link #krMenuTree()}
+     * call (GL thread only). 1 = clicked, 0 = rejected, -1 = unavailable.
+     */
+    public static native int krMenuClick(int[] path);
+
     /** Called by the native TVPMainScene update hook after doStartup has returned. */
     private static void onKrkrGameReady() {
         Runnable listener = krkrGameReadyListener;

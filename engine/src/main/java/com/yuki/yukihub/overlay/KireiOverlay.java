@@ -1,5 +1,7 @@
 package com.yuki.yukihub.overlay;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -10,7 +12,9 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.DisplayCutout;
 import android.view.Gravity;
@@ -35,12 +39,16 @@ import java.util.List;
  * One instance per engine activity. It sits in a full-screen layer above the game but only takes
  * touches that land on the button or the open panel; everything else falls through to the game.
  * While nothing is open it draws nothing and runs no timers except the one-shot idle tuck.
+ *
+ * The button's position, opacity and press scale each have their own animator, so a tap, a drag
+ * and the idle tuck can overlap without one cancelling another halfway.
  */
 public final class KireiOverlay {
-    private static final long IDLE_TUCK_MS = 2000L;
-    private static final long BLUR_TIMEOUT_MS = 160L;
-    private static final int BLUR_SCALE = 6;
-    private static final float TUCKED_ALPHA = 0.55f;
+    private static final long IDLE_TUCK_MS = 2500L;
+    private static final int BLUR_SCALE = 8;
+    private static final float TUCKED_ALPHA = 0.6f;
+    private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0f, 0f, 1f);
+    private static final PathInterpolator EASE_OUT = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
 
     private final Activity activity;
     private final KireiMenuHost host;
@@ -55,6 +63,8 @@ public final class KireiOverlay {
     private final TextView toast;
     private final View flash;
     private final KireiMenuCard[] cards;
+    private final KireiStats stats;
+    private final KireiLetterbox letterbox = new KireiLetterbox();
     private final Rect hitRect = new Rect();
 
     private boolean shown;
@@ -69,9 +79,21 @@ public final class KireiOverlay {
     /** Punch holes and notches; the button only steps around them where it would overlap. */
     private final List<Rect> cutouts = new ArrayList<>();
     private ValueAnimator fabMove;
+    private ValueAnimator fabFade;
     private int blurRequest;
-    private final Runnable tuckRunnable = () -> setTucked(true, true);
+    private boolean upscaleNoticeShown;
+    private HandlerThread blurThread;
+    private Handler blurWorker;
+    private final Runnable tuckRunnable = () -> setTucked(true);
     private final Runnable hideToast = this::hideToastNow;
+    private final Runnable clockTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!open) return;
+            panel.setSubtitle(host.subtitle());
+            handler.postDelayed(this, 1000L - SystemClock.elapsedRealtime() % 1000L);
+        }
+    };
 
     private KireiOverlay(Activity activity, ViewGroup parent, KireiMenuHost host, boolean darkPanel) {
         this.activity = activity;
@@ -96,6 +118,7 @@ public final class KireiOverlay {
         panel.setVisibility(View.GONE);
         toast = new TextView(activity);
         flash = new View(activity);
+        stats = new KireiStats(panel::setStats);
 
         int size = fabSize();
         layer.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -123,24 +146,21 @@ public final class KireiOverlay {
                     holes.addAll(cutout.getBoundingRects());
                 }
             }
-            if (!holes.equals(cutouts)) {
-                cutouts.clear();
-                cutouts.addAll(holes);
-                view.post(() -> placeFab(false));
-            }
-            if (l != safeLeft || t != safeTop || r != safeRight || b != safeBottom) {
-                safeLeft = l;
-                safeTop = t;
-                safeRight = r;
-                safeBottom = b;
-                view.post(() -> placeFab(false));
-            }
+            boolean changed = !holes.equals(cutouts)
+                    || l != safeLeft || t != safeTop || r != safeRight || b != safeBottom;
+            cutouts.clear();
+            cutouts.addAll(holes);
+            safeLeft = l;
+            safeTop = t;
+            safeRight = r;
+            safeBottom = b;
+            if (changed) view.post(this::snapFab);
             return insets;
         });
         layer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) {
                 if (open) close();
-                placeFab(false);
+                snapFab();
             }
         });
         parent.addView(layer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -159,9 +179,11 @@ public final class KireiOverlay {
         layer.bringToFront();
         fab.setVisibility(View.VISIBLE);
         fab.setAlpha(0f);
-        placeFab(false);
-        fab.animate().alpha(1f).setDuration(220L).start();
+        snapFab();
+        fadeFab(1f, 200L);
         scheduleTuck();
+        // Learn the letterbox early, while the first scene (usually a bright logo) is up.
+        handler.postDelayed(() -> captureSurface(null), 600L);
     }
 
     public boolean isOpen() {
@@ -173,13 +195,10 @@ public final class KireiOverlay {
         panel.setCards(cards);
     }
 
-    /** Back closes a sub-page first, then the panel. Returns true when it was consumed. */
+    /** Back closes a sub-page or menu level first, then the panel. Returns true when consumed. */
     public boolean handleKey(KeyEvent event) {
         if (!open || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
-        if (event.getAction() == KeyEvent.ACTION_UP) {
-            if (panel.page() != KireiPanelView.PAGE_MAIN) panel.showPage(KireiPanelView.PAGE_MAIN, true);
-            else close();
-        }
+        if (event.getAction() == KeyEvent.ACTION_UP && !panel.goBack()) close();
         return true;
     }
 
@@ -190,12 +209,15 @@ public final class KireiOverlay {
         toast.setVisibility(View.VISIBLE);
         toast.animate().cancel();
         toast.animate().alpha(1f).setDuration(150L).start();
-        handler.postDelayed(hideToast, 1600L);
+        handler.postDelayed(hideToast, Math.max(1600L, text.length() * 90L));
     }
 
     public void detach() {
         handler.removeCallbacksAndMessages(null);
         if (fabMove != null) fabMove.cancel();
+        if (fabFade != null) fabFade.cancel();
+        stats.release();
+        if (blurThread != null) blurThread.quitSafely();
         ViewGroup parent = (ViewGroup) layer.getParent();
         if (parent != null) parent.removeView(layer);
     }
@@ -207,49 +229,52 @@ public final class KireiOverlay {
     }
 
     private void open() {
-        if (open || !shown) return;
+        if (open || !shown || layer.getWidth() == 0) return;
         open = true;
         handler.removeCallbacks(tuckRunnable);
-        setTucked(false, true);
+        setTucked(false);
         fab.setOpen(true, true);
         layer.bringToFront();
 
-        float width = layer.getWidth();
-        float room = width - safeLeft - safeRight - fabSize() - margin() - 8 * dp - 16 * dp;
-        panel.setColumns(room >= 264 * dp ? 3 : 2);
-        panel.showPage(KireiPanelView.PAGE_MAIN, false);
+        float gap = 10 * dp;
+        float availH = layer.getHeight() - safeTop - safeBottom - 2 * margin();
+        float availW = layer.getWidth() - safeLeft - safeRight - fabSize() - 2 * margin() - gap - margin();
+        panel.reset();
+        panel.fit(availW, availH);
         panel.setUpscale(prefs.upscaleEnabled(), prefs.upscaleTier());
         panel.setButtonSettings(prefs.tuckWhenIdle(), right);
         panel.setHeader(host.title(), host.subtitle(), host.cover());
         panel.setCards(cards);
-        panel.setBlur(null);
         float panelW = panel.panelWidth();
-        float panelH = panel.mainHeight();
+        float panelH = panel.currentHeight();
         float fabX = activeFabX();
-        float x = right ? fabX - 8 * dp - panelW : fabX + fabSize() + 8 * dp;
+        float x = right ? fabX - gap - panelW : fabX + fabSize() + gap;
+        x = clamp(x, safeLeft + margin(), layer.getWidth() - safeRight - margin() - panelW);
         float y = clamp(fabCenterY() - panelH / 2f, safeTop + margin(), layer.getHeight() - safeBottom - margin() - panelH);
+        panel.setTranslationX(0f);
         panel.setX(x);
         panel.setY(y);
-        int request = ++blurRequest;
-        captureBlur(Math.round(x), Math.round(y), Math.round(panelW), Math.round(panelH), request);
-        handler.postDelayed(() -> {
-            if (request == blurRequest && open && panel.getVisibility() != View.VISIBLE) revealPanel();
-        }, BLUR_TIMEOUT_MS);
+        revealPanel();
+        captureSurface(++blurRequest);
+        stats.start();
+        handler.removeCallbacks(clockTick);
+        handler.postDelayed(clockTick, 1000L - SystemClock.elapsedRealtime() % 1000L);
     }
 
     private void revealPanel() {
+        float shift = (right ? 10f : -10f) * dp;
+        float targetX = panel.getX();
+        panel.animate().cancel();
         panel.setVisibility(View.VISIBLE);
         panel.setPivotX(right ? panel.panelWidth() : 0f);
-        panel.setPivotY(panel.mainHeight() / 2f);
+        panel.setPivotY(panel.currentHeight() / 2f);
         panel.setAlpha(0f);
-        panel.setScaleX(0.94f);
-        panel.setScaleY(0.94f);
-        panel.setTranslationX(panel.getX() - panel.getLeft() + (right ? 12 * dp : -12 * dp));
-        float targetX = panel.getX() + (right ? -12 * dp : 12 * dp);
-        panel.animate().cancel();
+        panel.setScaleX(0.96f);
+        panel.setScaleY(0.96f);
+        panel.setX(targetX + shift);
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).x(targetX)
-                .setDuration(260L)
-                .setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.3f, 1.08f))
+                .setDuration(150L)
+                .setInterpolator(EASE_OUT)
                 .withLayer()
                 .start();
     }
@@ -258,58 +283,84 @@ public final class KireiOverlay {
         if (!open) return;
         open = false;
         blurRequest++;
+        stats.stop();
+        handler.removeCallbacks(clockTick);
         panel.cancelPress();
         fab.setOpen(false, true);
         panel.animate().cancel();
         if (panel.getVisibility() == View.VISIBLE) {
-            panel.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(150L).withLayer()
+            panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110L)
+                    .setInterpolator(EASE).withLayer()
                     .withEndAction(() -> {
                         if (open) return;
                         panel.setVisibility(View.GONE);
-                        panel.setBlur(null);
-                        panel.showPage(KireiPanelView.PAGE_MAIN, false);
+                        panel.reset();
                     }).start();
         }
         scheduleTuck();
     }
 
-    /** Copies the game pixels behind where the panel will be, shrunk and blurred. */
-    private void captureBlur(int x, int y, int width, int height, int request) {
+    /**
+     * Copies the whole game surface at 1/8 scale. The copy teaches the letterbox detector and,
+     * when {@code request} is the current open, becomes the panel's blurred background.
+     */
+    private void captureSurface(Integer request) {
         SurfaceView surface = host.surface();
-        if (surface == null || width <= 0 || height <= 0 || !surface.getHolder().getSurface().isValid()) return;
+        if (surface == null || surface.getWidth() <= 0 || surface.getHeight() <= 0
+                || !surface.getHolder().getSurface().isValid()) {
+            return;
+        }
         int[] surfaceLoc = new int[2];
         int[] layerLoc = new int[2];
         surface.getLocationInWindow(surfaceLoc);
         layer.getLocationInWindow(layerLoc);
-        int left = x + layerLoc[0] - surfaceLoc[0];
-        int top = y + layerLoc[1] - surfaceLoc[1];
-        Rect src = new Rect(Math.max(0, left), Math.max(0, top),
-                Math.min(surface.getWidth(), left + width), Math.min(surface.getHeight(), top + height));
-        if (src.width() <= 0 || src.height() <= 0) return;
-        Bitmap small = Bitmap.createBitmap(Math.max(2, src.width() / BLUR_SCALE), Math.max(2, src.height() / BLUR_SCALE),
-                Bitmap.Config.ARGB_8888);
+        float surfaceLeft = surfaceLoc[0] - layerLoc[0];
+        float surfaceTop = surfaceLoc[1] - layerLoc[1];
+        int surfaceW = surface.getWidth();
+        int surfaceH = surface.getHeight();
+        Bitmap small;
         try {
-            PixelCopy.request(surface, src, small, result -> {
-                if (request != blurRequest || !open) return;
-                if (result == PixelCopy.SUCCESS) {
-                    KireiBlur.blurInPlace(small, 4);
-                    panel.setBlur(small);
-                }
-                if (panel.getVisibility() != View.VISIBLE) revealPanel();
+            small = Bitmap.createBitmap(Math.max(8, surfaceW / BLUR_SCALE), Math.max(8, surfaceH / BLUR_SCALE),
+                    Bitmap.Config.ARGB_8888);
+        } catch (Throwable error) {
+            return;
+        }
+        Handler worker = blurWorker();
+        try {
+            PixelCopy.request(surface, small, result -> {
+                if (result != PixelCopy.SUCCESS) return;
+                worker.post(() -> {
+                    letterbox.learn(small);
+                    if (request == null) return;
+                    KireiBlur.blurInPlace(small, 3);
+                    handler.post(() -> {
+                        if (request != blurRequest || !open) return;
+                        panel.setBlur(small, surfaceLeft, surfaceTop, surfaceW, surfaceH);
+                    });
+                });
             }, handler);
         } catch (Throwable ignored) {
-            // The timeout reveals the panel with a solid background.
+            // The panel keeps its solid background.
         }
+    }
+
+    private Handler blurWorker() {
+        if (blurWorker == null) {
+            blurThread = new HandlerThread("KireiBlur");
+            blurThread.start();
+            blurWorker = new Handler(blurThread.getLooper());
+        }
+        return blurWorker;
     }
 
     // ---- floating button -----------------------------------------------------------------------
 
     private int fabSize() {
-        return Math.round(52 * dp);
+        return Math.round(44 * dp);
     }
 
     private float margin() {
-        return 12 * dp;
+        return 10 * dp;
     }
 
     private float activeFabX() {
@@ -340,52 +391,82 @@ public final class KireiOverlay {
         return inset;
     }
 
+    private float usableHeight() {
+        return Math.max(0f, layer.getHeight() - safeTop - safeBottom - 2 * margin() - fabSize());
+    }
+
     private float fabCenterY() {
-        float usable = layer.getHeight() - safeTop - safeBottom - 2 * margin() - fabSize();
-        return safeTop + margin() + fabSize() / 2f + Math.max(0f, usable) * fraction;
+        return safeTop + margin() + fabSize() / 2f + usableHeight() * fraction;
     }
 
-    private void placeFab(boolean animate) {
+    private float restingX() {
+        return tucked ? tuckedFabX() : activeFabX();
+    }
+
+    /** Puts the button where its state says, without animation (layout or inset changes). */
+    private void snapFab() {
         if (layer.getWidth() == 0) return;
-        float x = tucked ? tuckedFabX() : activeFabX();
-        float y = fabCenterY() - fabSize() / 2f;
-        moveFab(x, y, animate);
-        fab.setAlpha(shown ? (tucked ? TUCKED_ALPHA : 1f) : fab.getAlpha());
+        if (fabMove != null) fabMove.cancel();
+        fab.setX(restingX());
+        fab.setY(fabCenterY() - fabSize() / 2f);
+        if (shown && (fabFade == null || !fabFade.isRunning())) fab.setAlpha(tucked ? TUCKED_ALPHA : 1f);
+        updateExclusion();
     }
 
-    private void moveFab(float x, float y, boolean animate) {
+    private void moveFab(float x, float y, long duration) {
         if (fabMove != null) fabMove.cancel();
-        if (!animate) {
+        float fromX = fab.getX();
+        float fromY = fab.getY();
+        if (Math.abs(fromX - x) < 0.5f && Math.abs(fromY - y) < 0.5f) {
             fab.setX(x);
             fab.setY(y);
             updateExclusion();
             return;
         }
-        float fromX = fab.getX();
-        float fromY = fab.getY();
         fabMove = ValueAnimator.ofFloat(0f, 1f);
-        fabMove.setDuration(360L);
-        fabMove.setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.3f, 1.12f));
+        fabMove.setDuration(duration);
+        fabMove.setInterpolator(EASE);
         fabMove.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
             fab.setX(fromX + (x - fromX) * t);
             fab.setY(fromY + (y - fromY) * t);
         });
-        fabMove.addListener(new android.animation.AnimatorListenerAdapter() {
+        fabMove.addListener(new AnimatorListenerAdapter() {
+            private boolean cancelled;
+
             @Override
-            public void onAnimationEnd(android.animation.Animator animation) {
-                updateExclusion();
+            public void onAnimationCancel(Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (!cancelled) updateExclusion();
             }
         });
         fabMove.start();
     }
 
-    private void setTucked(boolean tuck, boolean animate) {
-        if (tuck && (open || !prefs.tuckWhenIdle())) return;
+    private void fadeFab(float target, long duration) {
+        if (fabFade != null) fabFade.cancel();
+        float from = fab.getAlpha();
+        if (Math.abs(from - target) < 0.01f) {
+            fab.setAlpha(target);
+            return;
+        }
+        fabFade = ValueAnimator.ofFloat(from, target);
+        fabFade.setDuration(duration);
+        fabFade.setInterpolator(EASE);
+        fabFade.addUpdateListener(a -> fab.setAlpha((float) a.getAnimatedValue()));
+        fabFade.start();
+    }
+
+    private void setTucked(boolean tuck) {
+        if (tuck && (open || dragging || target == TARGET_FAB || !prefs.tuckWhenIdle())) return;
         if (tucked == tuck) return;
         tucked = tuck;
-        placeFab(animate);
-        fab.animate().alpha(tuck ? TUCKED_ALPHA : 1f).setDuration(240L).start();
+        moveFab(restingX(), fabCenterY() - fabSize() / 2f, tuck ? 280L : 200L);
+        fadeFab(tuck ? TUCKED_ALPHA : 1f, tuck ? 280L : 140L);
     }
 
     private void scheduleTuck() {
@@ -403,9 +484,11 @@ public final class KireiOverlay {
         out.left = Math.max(0, out.left);
         out.right = Math.min(layer.getWidth(), out.right);
         if (out.width() < min) {
-            if (right) out.left = out.right - min; else out.right = out.left + min;
+            if (out.left == 0) out.right = out.left + min; else out.left = out.right - min;
         }
-        out.inset(0, -Math.round(6 * dp));
+        out.inset(-Math.round(4 * dp), -Math.round(6 * dp));
+        out.left = Math.max(0, out.left);
+        out.right = Math.min(layer.getWidth(), out.right);
     }
 
     private void updateExclusion() {
@@ -424,7 +507,13 @@ public final class KireiOverlay {
     private int target = TARGET_NONE;
     private float downX;
     private float downY;
+    private float grabX;
+    private float grabY;
     private boolean dragging;
+    /** Recent finger samples (x, time) for the fling direction of a drag. */
+    private final float[] trailX = new float[8];
+    private final long[] trailTime = new long[8];
+    private int trailCount;
 
     private boolean onTouch(MotionEvent event) {
         int action = event.getActionMasked();
@@ -434,9 +523,9 @@ public final class KireiOverlay {
             target = TARGET_NONE;
             dragging = false;
             if (!shown) return false;
-            if (open && panel.getVisibility() == View.VISIBLE && inPanel(x, y)) {
+            if (open && panel.getVisibility() == View.VISIBLE && panel.contains(x - panel.getX(), y - panel.getY())) {
                 target = TARGET_PANEL;
-                panel.touchDown(x - panel.getX(), y - panel.getY());
+                panel.touch(event, x - panel.getX(), y - panel.getY());
                 return true;
             }
             fabHitRect(hitRect);
@@ -444,8 +533,12 @@ public final class KireiOverlay {
                 target = TARGET_FAB;
                 downX = x;
                 downY = y;
+                grabX = x - fab.getX();
+                grabY = y - fab.getY();
+                trailCount = 0;
+                track(event);
                 handler.removeCallbacks(tuckRunnable);
-                fab.press(true, true);
+                fab.press(true);
                 return true;
             }
             if (open) {
@@ -456,12 +549,10 @@ public final class KireiOverlay {
         }
         switch (target) {
             case TARGET_PANEL:
-                if (action == MotionEvent.ACTION_MOVE) panel.touchMove(x - panel.getX(), y - panel.getY());
-                else if (action == MotionEvent.ACTION_UP) panel.touchUp(x - panel.getX(), y - panel.getY());
-                else if (action == MotionEvent.ACTION_CANCEL) panel.cancelPress();
+                panel.touch(event, x - panel.getX(), y - panel.getY());
                 break;
             case TARGET_FAB:
-                onFabTouch(action, x, y);
+                onFabTouch(event, action, x, y);
                 break;
             case TARGET_SCRIM:
                 if (action == MotionEvent.ACTION_UP) close();
@@ -473,41 +564,71 @@ public final class KireiOverlay {
         return true;
     }
 
-    private void onFabTouch(int action, float x, float y) {
+    private void track(MotionEvent event) {
+        int slot = trailCount % trailX.length;
+        trailX[slot] = event.getX();
+        trailTime[slot] = event.getEventTime();
+        trailCount++;
+    }
+
+    /** Horizontal speed over the last ~100 ms of the drag, in px/s; 0 when unknown. */
+    private float flingVelocityX() {
+        if (trailCount < 2) return 0f;
+        int last = (trailCount - 1) % trailX.length;
+        int first = last;
+        int available = Math.min(trailCount, trailX.length);
+        for (int i = 1; i < available; i++) {
+            int slot = (trailCount - 1 - i) % trailX.length;
+            if (trailTime[last] - trailTime[slot] > 120L) break;
+            first = slot;
+        }
+        long dt = trailTime[last] - trailTime[first];
+        return dt <= 0 ? 0f : (trailX[last] - trailX[first]) * 1000f / dt;
+    }
+
+    private void onFabTouch(MotionEvent event, int action, float x, float y) {
+        // UP repeats the last position later; only moves carry the speed.
+        if (action == MotionEvent.ACTION_MOVE) track(event);
         if (action == MotionEvent.ACTION_MOVE) {
             if (!dragging && (Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop)) {
                 dragging = true;
                 if (open) close();
                 if (fabMove != null) fabMove.cancel();
                 tucked = false;
-                fab.animate().alpha(1f).setDuration(120L).start();
-                fab.press(false, true);
+                fadeFab(1f, 100L);
+                fab.press(false);
             }
             if (dragging) {
                 float size = fabSize();
-                fab.setX(clamp(x - size / 2f, 0, layer.getWidth() - size));
-                fab.setY(clamp(y - size / 2f, safeTop, layer.getHeight() - safeBottom - size));
+                fab.setX(clamp(x - grabX, -size / 2f, layer.getWidth() - size / 2f));
+                fab.setY(clamp(y - grabY, safeTop, layer.getHeight() - safeBottom - size));
             }
-        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            fab.press(false, true);
-            if (dragging) {
-                right = x >= layer.getWidth() / 2f;
-                float usable = layer.getHeight() - safeTop - safeBottom - 2 * margin() - fabSize();
-                fraction = usable <= 0 ? 0.5f : clamp((fab.getY() - safeTop - margin()) / usable, 0f, 1f);
-                prefs.saveFab(right, fraction);
-                placeFab(true);
-                scheduleTuck();
-            } else if (action == MotionEvent.ACTION_UP) {
-                toggle();
-                if (!open) scheduleTuck();
-            }
-            dragging = false;
+            return;
         }
-    }
-
-    private boolean inPanel(float x, float y) {
-        return x >= panel.getX() && x <= panel.getX() + panel.getWidth()
-                && y >= panel.getY() && y <= panel.getY() + panel.getHeight();
+        if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return;
+        fab.press(false);
+        if (dragging) {
+            dragging = false;
+            // Side from where the button is (cancel events can carry stale coordinates), unless
+            // it was flung toward an edge.
+            float center = fab.getX() + fabSize() / 2f;
+            boolean toRight = center >= layer.getWidth() / 2f;
+            if (action == MotionEvent.ACTION_UP) {
+                float vx = flingVelocityX();
+                if (Math.abs(vx) > 900 * dp) toRight = vx > 0;
+            }
+            right = toRight;
+            float usable = usableHeight();
+            fraction = usable <= 0 ? 0.5f : clamp((fab.getY() - safeTop - margin()) / usable, 0f, 1f);
+            prefs.saveFab(right, fraction);
+            tucked = false;
+            moveFab(activeFabX(), fabCenterY() - fabSize() / 2f, 260L);
+            scheduleTuck();
+        } else if (action == MotionEvent.ACTION_UP) {
+            toggle();
+        } else if (!open) {
+            scheduleTuck();
+        }
     }
 
     private static float clamp(float value, float min, float max) {
@@ -522,9 +643,14 @@ public final class KireiOverlay {
             switch (card.id) {
                 case UPSCALE:
                     setUpscale(!prefs.upscaleEnabled(), prefs.upscaleTier());
-                    if (prefs.upscaleEnabled() && !prefs.upscaleHintShown()) {
-                        prefs.markUpscaleHintShown();
-                        showToast("长按超分辨率可以调整档位");
+                    if (prefs.upscaleEnabled()) {
+                        if (!upscaleNoticeShown) {
+                            upscaleNoticeShown = true;
+                            showToast("超分辨率预览版：画面处理还没有接入，目前只保存设置");
+                        } else if (!prefs.upscaleHintShown()) {
+                            prefs.markUpscaleHintShown();
+                            showToast("长按超分辨率可以调整档位");
+                        }
                     }
                     break;
                 case SETTINGS:
@@ -533,7 +659,10 @@ public final class KireiOverlay {
                 case SCREENSHOT:
                     close();
                     // Let the panel fade first; PixelCopy reads only the game surface anyway.
-                    handler.postDelayed(KireiOverlay.this::takeScreenshot, 180L);
+                    handler.postDelayed(KireiOverlay.this::takeScreenshot, 140L);
+                    break;
+                case GAME_MENU:
+                    openGameMenu(card);
                     break;
                 default:
                     if (card.closesPanel) close();
@@ -545,11 +674,6 @@ public final class KireiOverlay {
         @Override
         public void onCardLongPress(KireiMenuCard card) {
             if (card.id == KireiMenuCard.Id.UPSCALE) panel.showPage(KireiPanelView.PAGE_UPSCALE, true);
-        }
-
-        @Override
-        public void onBack() {
-            panel.showPage(KireiPanelView.PAGE_MAIN, true);
         }
 
         @Override
@@ -566,7 +690,7 @@ public final class KireiOverlay {
         public void onTuckSwitch(boolean tuck) {
             prefs.setTuckWhenIdle(tuck);
             panel.setButtonSettings(tuck, right);
-            if (!tuck) setTucked(false, true);
+            if (!tuck) setTucked(false);
         }
 
         @Override
@@ -576,14 +700,52 @@ public final class KireiOverlay {
             right = toRight;
             prefs.saveFab(right, fraction);
             close();
-            placeFab(true);
+            tucked = false;
+            moveFab(activeFabX(), fabCenterY() - fabSize() / 2f, 260L);
         }
 
         @Override
-        public void onPanelResized() {
-            float maxY = layer.getHeight() - safeBottom - margin() - panel.getHeight();
-            if (panel.getY() > maxY) panel.setY(Math.max(safeTop + margin(), maxY));
+        public void onGameMenuItem(KireiGameMenuItem item) {
+            if (!item.enabled) {
+                showToast("这一项现在不可用");
+                return;
+            }
+            boolean staysOpen = item.checked && !item.radio;
+            if (!staysOpen) close();
+            host.clickGameMenuItem(item, () -> {
+                if (!staysOpen || !open) return;
+                host.loadGameMenu(items -> {
+                    if (open && items != null) panel.refreshGameMenu(items);
+                });
+            });
         }
+
+        @Override
+        public void onPanelResized(float height) {
+            if (!open) return;
+            float maxY = layer.getHeight() - safeBottom - margin() - height;
+            float minY = safeTop + margin();
+            if (panel.getY() > maxY) panel.setY(Math.max(minY, maxY));
+        }
+    }
+
+    private void openGameMenu(KireiMenuCard card) {
+        if (!host.hasGameMenu()) {
+            close();
+            host.onCardTapped(card);
+            return;
+        }
+        host.loadGameMenu(items -> {
+            if (!open) return;
+            if (items == null) {
+                // The engine showed its own menu form instead.
+                close();
+            } else if (items.isEmpty()) {
+                showToast("这个游戏没有提供菜单");
+            } else {
+                panel.showGameMenu(items);
+            }
+        });
     }
 
     private void setUpscale(boolean enabled, int tier) {
@@ -597,7 +759,7 @@ public final class KireiOverlay {
     }
 
     private void takeScreenshot() {
-        KireiScreenshot.capture(activity, host.surface(), new KireiScreenshot.Callback() {
+        KireiScreenshot.capture(activity, host.surface(), letterbox, new KireiScreenshot.Callback() {
             @Override
             public void onCaptured(boolean captured) {
                 if (!captured) {
@@ -605,8 +767,8 @@ public final class KireiOverlay {
                     return;
                 }
                 flash.setVisibility(View.VISIBLE);
-                flash.setAlpha(0.7f);
-                flash.animate().alpha(0f).setDuration(260L)
+                flash.setAlpha(0.6f);
+                flash.animate().alpha(0f).setDuration(240L)
                         .withEndAction(() -> flash.setVisibility(View.GONE)).start();
             }
 
@@ -623,7 +785,7 @@ public final class KireiOverlay {
         background.setCornerRadius(18 * dp);
         toast.setBackground(background);
         toast.setTextColor(palette.toastText);
-        toast.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        toast.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
         int h = Math.round(16 * dp);
         int v = Math.round(9 * dp);
         toast.setPadding(h, v, h, v);

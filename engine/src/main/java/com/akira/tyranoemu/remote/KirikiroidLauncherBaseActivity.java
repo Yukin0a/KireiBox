@@ -392,13 +392,13 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         });
     }
 
-    /** Ticks fade and the cover disc grows to fill the screen, then the launch screen dissolves into the game. */
+    /** The launch screen dissolves straight into the game (no cover zoom). */
     private void fadeOutLaunchMask() {
         if (destroyed || mask == null) return;
         if (launchLogView != null) launchLogView.setVisibility(View.GONE);
         Runnable dissolve = () -> {
             if (destroyed || mask == null) return;
-            mask.animate().alpha(0f).setDuration(550L).withEndAction(() -> {
+            mask.animate().alpha(0f).setDuration(280L).withEndAction(() -> {
                 if (mask != null) mask.setVisibility(View.GONE);
                 if (launchStage != null) launchStage.stopAnimations();
                 KrLaunchLogger.removeListener(launchLogListener);

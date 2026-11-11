@@ -9,30 +9,33 @@ import android.view.View;
 import android.view.animation.PathInterpolator;
 
 /**
- * The round floating button. Drawing only: the overlay layer handles its touches, position and
- * the half-tucked idle state.
+ * The round floating button. Drawing only: the overlay layer handles its touches, position,
+ * opacity and the half-tucked idle state.
  *
- * Tapping it shrinks it briefly, then the fill turns purple while the four-pointed star turns
- * 45° and thins into an ×. No ripple: the motion stays quiet.
+ * Pressing squeezes it a little. Opening turns the glass button white while the four-pointed
+ * star turns 45° and thins into an ×. The press scale is drawn here, not through View
+ * properties, so it never competes with the overlay's own animations.
  */
 final class KireiFabView extends View {
+    private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0f, 0f, 1f);
+
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint icon = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path star = new Path();
-    private final float density;
     /** 0 = closed (star), 1 = open (×). */
     private float openFraction;
+    private float pressScale = 1f;
     private ValueAnimator morph;
+    private ValueAnimator squeeze;
 
     KireiFabView(Context context) {
         super(context);
-        density = context.getResources().getDisplayMetrics().density;
+        float density = context.getResources().getDisplayMetrics().density;
         fill.setStyle(Paint.Style.FILL);
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(1.5f * density);
+        stroke.setStrokeWidth(1.25f * density);
         icon.setStyle(Paint.Style.FILL);
-        icon.setColor(KireiOverlayPalette.FAB_ICON);
         setContentDescription("打开菜单");
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
@@ -47,8 +50,8 @@ final class KireiFabView extends View {
             return;
         }
         morph = ValueAnimator.ofFloat(openFraction, target);
-        morph.setDuration(320L);
-        morph.setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.3f, 1.15f));
+        morph.setDuration(180L);
+        morph.setInterpolator(EASE);
         morph.addUpdateListener(animation -> {
             openFraction = (float) animation.getAnimatedValue();
             invalidate();
@@ -56,19 +59,24 @@ final class KireiFabView extends View {
         morph.start();
     }
 
-    /** Quick squeeze on finger down, spring back on release. */
-    void press(boolean pressed, boolean animate) {
-        float scale = pressed ? 0.86f : 1f;
-        animate().cancel();
-        if (!animate) {
-            setScaleX(scale);
-            setScaleY(scale);
-            return;
-        }
-        animate().scaleX(scale).scaleY(scale)
-                .setDuration(pressed ? 90L : 260L)
-                .setInterpolator(pressed ? null : new PathInterpolator(0.3f, 1.4f, 0.5f, 1f))
-                .start();
+    /** Quick squeeze on finger down, ease back on release. */
+    void press(boolean pressed) {
+        float target = pressed ? 0.88f : 1f;
+        if (squeeze != null) squeeze.cancel();
+        squeeze = ValueAnimator.ofFloat(pressScale, target);
+        squeeze.setDuration(pressed ? 80L : 160L);
+        squeeze.setInterpolator(EASE);
+        squeeze.addUpdateListener(animation -> {
+            pressScale = (float) animation.getAnimatedValue();
+            invalidate();
+        });
+        squeeze.start();
+    }
+
+    void cancelAnimations() {
+        if (morph != null) morph.cancel();
+        if (squeeze != null) squeeze.cancel();
+        pressScale = 1f;
     }
 
     @Override
@@ -76,16 +84,21 @@ final class KireiFabView extends View {
         float t = Math.max(0f, Math.min(1f, openFraction));
         float cx = getWidth() / 2f;
         float cy = getHeight() / 2f;
+        canvas.save();
+        canvas.scale(pressScale, pressScale, cx, cy);
         float radius = Math.min(cx, cy) - stroke.getStrokeWidth();
         fill.setColor(blend(KireiOverlayPalette.FAB_FILL, KireiOverlayPalette.FAB_OPEN_FILL, t));
         stroke.setColor(blend(KireiOverlayPalette.FAB_STROKE, KireiOverlayPalette.FAB_OPEN_STROKE, t));
+        icon.setColor(blend(KireiOverlayPalette.FAB_ICON, KireiOverlayPalette.FAB_OPEN_ICON, t));
         canvas.drawCircle(cx, cy, radius, fill);
         canvas.drawCircle(cx, cy, radius, stroke);
         // Star: long points, soft waist. ×: slightly shorter arms, thin waist, turned 45°.
-        float outer = lerp(9.5f, 8.5f, t) * density;
-        float inner = lerp(3.0f, 1.25f, t) * density;
+        float unit = radius / 21f;
+        float outer = lerp(8.5f, 7.5f, t) * unit;
+        float inner = lerp(2.7f, 1.1f, t) * unit;
         KireiIcons.starPath(star, cx, cy, outer, inner, 45f * t);
         canvas.drawPath(star, icon);
+        canvas.restore();
     }
 
     private static float lerp(float from, float to, float t) {

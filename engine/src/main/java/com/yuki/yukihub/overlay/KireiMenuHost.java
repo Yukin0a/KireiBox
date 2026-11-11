@@ -3,6 +3,8 @@ package com.yuki.yukihub.overlay;
 import android.graphics.Bitmap;
 import android.view.SurfaceView;
 
+import java.util.List;
+
 /**
  * What one engine plugs into the shared in-game menu.
  *
@@ -11,10 +13,15 @@ import android.view.SurfaceView;
  * Every callback runs on the UI thread.
  */
 public interface KireiMenuHost {
+    /** Receives a game's own menu; see {@link #loadGameMenu}. */
+    interface GameMenuCallback {
+        void onGameMenu(List<KireiGameMenuItem> items);
+    }
+
     /** Game title for the panel header. */
     String title();
 
-    /** Second header line, e.g. "KRKR · 本次 12 分钟". */
+    /** Second header line, e.g. "KRKR · 本次 12:05". Read once a second while the panel is open. */
     String subtitle();
 
     /** Small cover for the header, or null. */
@@ -34,4 +41,25 @@ public interface KireiMenuHost {
 
     /** Super resolution was switched or its tier changed; engines apply it at the next frame. */
     default void onUpscaleChanged(boolean enabled, int tier) { }
+
+    /**
+     * True when the game menu card opens the game's own menu on the panel ({@link #loadGameMenu});
+     * false sends the card to {@link #onCardTapped} instead.
+     */
+    default boolean hasGameMenu() {
+        return false;
+    }
+
+    /**
+     * Reads the game's own menu. Delivers the items, an empty list when the game has none, or null
+     * when the engine showed its own menu instead.
+     */
+    default void loadGameMenu(GameMenuCallback callback) {
+        callback.onGameMenu(null);
+    }
+
+    /** Clicks a game-menu entry; {@code done} runs on the UI thread afterwards. */
+    default void clickGameMenuItem(KireiGameMenuItem item, Runnable done) {
+        done.run();
+    }
 }

@@ -16,13 +16,12 @@ import android.text.TextUtils;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
-import android.view.animation.PathInterpolator;
 
 /**
  * KireiBox engine launch screen ("表盘"): a plain backdrop tinted with the cover's hue, the cover
  * in a sharp round disc, and a bezel of fine ticks around it that light up with launch progress.
- * Only the title and a percentage are written on it. When the game is ready the ticks fade and
- * the disc grows until it fills the screen, and the caller then dissolves the whole view.
+ * Only the title and a percentage are written on it. When the game is ready the bezel completes
+ * and the caller dissolves the whole view straight into the game.
  *
  * <p>Everything is drawn here (one view, one canvas) and laid out in "design units" of
  * {@code min(width, height) / 540}, so a 20:9 phone in landscape matches the approved demo.
@@ -41,7 +40,6 @@ public final class KrLaunchStageView extends View {
     private final Matrix artMatrix = new Matrix();
     private final Matrix liftMatrix = new Matrix();
     private final Interpolator decel = new DecelerateInterpolator(2f);
-    private final Interpolator grow = new PathInterpolator(0.7f, 0f, 0.2f, 1f);
 
     private Bitmap cover;
     private KrCoverFocus focus;
@@ -71,8 +69,6 @@ public final class KrLaunchStageView extends View {
     private long exitAt = -1L;
     private long lastFrame;
     private boolean running = true;
-    private Runnable onCovered;
-    private boolean coveredSent;
 
     public KrLaunchStageView(Context context) {
         super(context);
@@ -162,22 +158,22 @@ public final class KrLaunchStageView extends View {
     }
 
     /**
-     * Ticks fade, the disc grows to fill the screen; {@code covered} runs once it does, so the
+     * Completes the bezel and hands over at once; {@code covered} runs on the next frame so the
      * caller can dissolve the launch screen into the game.
      */
     public void playExit(Runnable covered) {
         if (exitAt >= 0L) return;
         target = 100f;
-        onCovered = covered;
+        shown = 100f;
         exitAt = SystemClock.uptimeMillis();
         invalidate();
+        // No zoom: the launch screen simply dissolves into the game.
+        if (covered != null) post(covered);
     }
 
     /** Resets an interrupted exit (the engine showed a dialog after all). */
     public void cancelExit() {
         exitAt = -1L;
-        onCovered = null;
-        coveredSent = false;
         invalidate();
     }
 
@@ -206,7 +202,6 @@ public final class KrLaunchStageView extends View {
         float dt = Math.min(64f, now - lastFrame);
         lastFrame = now;
         long t = startAt < 0L ? 0L : now - startAt;
-        float ex = exitAt < 0L ? -1f : now - exitAt;
         stepProgress(dt);
         wave = (wave + dt / 2600f) % 1f;
 
@@ -222,25 +217,11 @@ public final class KrLaunchStageView extends View {
         float discScale = 0.965f + 0.035f * decel.getInterpolation(clamp((t - 100f) / 1200f));
         float r = discR * discScale;
         float shadowFade = 1f;
-        if (ex >= 0f) {
-            float maxR = (float) Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
-            float g = grow.getInterpolation(clamp((ex - 150f) / 950f));
-            r = discR + (maxR * 1.02f - discR) * g;
-            shadowFade = 1f - clamp(ex / 400f);
-            if (!coveredSent && ex >= 620f) {
-                coveredSent = true;
-                Runnable covered = onCovered;
-                if (covered != null) post(covered);
-            }
-        }
+
         drawDisc(canvas, cx, cy, r, discR, discAlpha, shadowFade, t);
 
-        float tickAlpha = ex < 0f ? 1f : 1f - clamp(ex / 300f);
-        float tickScale = ex < 0f ? 1f : 1f + 0.06f * decel.getInterpolation(clamp(ex / 500f));
-        if (tickAlpha > 0f) drawBezel(canvas, cx, cy, u, t, tickAlpha, tickScale);
-
-        float textAlpha = ex < 0f ? 1f : 1f - clamp(ex / 350f);
-        if (textAlpha > 0f) drawText(canvas, w, cx, cy, u, t, textAlpha);
+        drawBezel(canvas, cx, cy, u, t, 1f, 1f);
+        drawText(canvas, w, cx, cy, u, t, 1f);
 
         // ~15 fps is plenty for this slow motion and leaves the main thread to the engine.
         if (running) postInvalidateDelayed(exitAt >= 0L ? 16L : 66L);
@@ -349,24 +330,24 @@ public final class KrLaunchStageView extends View {
     }
 
     private void drawText(Canvas canvas, int w, float cx, float cy, float u, long t, float alpha) {
-        float base = cy + 176f * u;
+        float base = cy + 200f * u;
         float titleIn = decel.getInterpolation(clamp((t - 550f) / 800f));
         if (titleIn > 0f && !title.isEmpty()) {
-            titlePaint.setTextSize(17f * u);
+            titlePaint.setTextSize(23f * u);
             int a = Math.round(255 * titleIn * alpha);
             titlePaint.setAlpha(a);
-            CharSequence line = TextUtils.ellipsize(title, titlePaint, Math.min(600f * u, w - 48f * u),
+            CharSequence line = TextUtils.ellipsize(title, titlePaint, Math.min(760f * u, w - 64f * u),
                     TextUtils.TruncateAt.END);
             canvas.drawText(line, 0, line.length(), cx, base + 6f * u * (1f - titleIn), titlePaint);
         }
         float metaIn = clamp((t - 800f) / 800f);
         if (metaIn > 0f) {
-            metaPaint.setTextSize(13f * u);
+            metaPaint.setTextSize(16f * u);
             int baseAlpha = dark ? 118 : 115;
             metaPaint.setAlpha(Math.round(baseAlpha * metaIn * alpha));
             String meta = hint != null ? hint : Math.round(Math.floor(shown)) + "%";
             if (failed && hint != null) metaPaint.setColor(failColor);
-            canvas.drawText(meta, cx, base + 22f * u, metaPaint);
+            canvas.drawText(meta, cx, base + 31f * u, metaPaint);
         }
     }
 

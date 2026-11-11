@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -35,7 +36,8 @@ final class KireiScreenshot {
 
     private KireiScreenshot() { }
 
-    static void capture(Context context, SurfaceView surface, Callback callback) {
+    /** {@code letterbox} trims the engine's black bars; null keeps the whole surface. */
+    static void capture(Context context, SurfaceView surface, KireiLetterbox letterbox, Callback callback) {
         Handler main = new Handler(Looper.getMainLooper());
         if (surface == null || surface.getWidth() <= 0 || surface.getHeight() <= 0 || !surface.getHolder().getSurface().isValid()) {
             callback.onCaptured(false);
@@ -58,7 +60,9 @@ final class KireiScreenshot {
                     return;
                 }
                 new Thread(() -> {
-                    boolean saved = save(app, bitmap);
+                    Bitmap picture = crop(bitmap, letterbox);
+                    boolean saved = save(app, picture);
+                    if (picture != bitmap) picture.recycle();
                     bitmap.recycle();
                     main.post(() -> callback.onSaved(saved));
                 }, "KireiScreenshot").start();
@@ -66,6 +70,18 @@ final class KireiScreenshot {
         } catch (Throwable error) {
             Log.w(TAG, "PixelCopy failed", error);
             callback.onCaptured(false);
+        }
+    }
+
+    private static Bitmap crop(Bitmap bitmap, KireiLetterbox letterbox) {
+        if (letterbox == null) return bitmap;
+        try {
+            Rect content = letterbox.content(bitmap);
+            if (content.width() == bitmap.getWidth() && content.height() == bitmap.getHeight()) return bitmap;
+            return Bitmap.createBitmap(bitmap, content.left, content.top, content.width(), content.height());
+        } catch (Throwable error) {
+            Log.w(TAG, "letterbox crop failed", error);
+            return bitmap;
         }
     }
 

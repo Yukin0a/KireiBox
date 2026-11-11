@@ -710,6 +710,298 @@ int runMenuCommand(int command) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Game menu tree (Window.menu) for the KireiBox menu page.
+//
+// The engine exports nothing that reaches the TJS menu, but the hidden
+// "btn_gamemenu" builds TVPInGameMenuForm::create(title, rootItem) through
+// libgame's PLT (1.3.4 and 1.3.9). Hooking that call hands us the root
+// tTJSNI_MenuItem; the form it built is popped again before it is ever drawn.
+// Items are then read with fault-safe reads at the field offsets of
+// tTJSNI_MenuItem (checked against GetCaption/GetChecked/GetGroup/GetRadio in
+// both binaries) and clicked through the item's TJS object (fireClick), which
+// is what the engine's own menu form does via OnClick().
+// 1.2.6 has no PLT entry: the hook never fires and the native form opens as
+// before.
+// ---------------------------------------------------------------------------
+constexpr const char* kMenuFormCreateSymbol = "_ZN17TVPInGameMenuForm6createERKSsP15tTJSNI_MenuItem";
+constexpr const char* kPopUIFormSymbol = "_ZN12TVPMainScene9popUIFormEPN7cocos2d4NodeENS_9eLeaveAniE";
+constexpr uintptr_t kItemChildrenBegin = 0x08;
+constexpr uintptr_t kItemChildrenEnd = 0x10;
+constexpr uintptr_t kItemOwner = 0x30;
+constexpr uintptr_t kItemParent = 0x48;
+constexpr uintptr_t kItemCaption = 0x68;
+constexpr uintptr_t kItemFlags = 0x78;  // attached, checked, enabled, radio, visible
+constexpr uintptr_t kItemGroup = 0x80;
+constexpr uintptr_t kStringLong = 0x08;
+constexpr uintptr_t kStringShort = 0x10;
+constexpr uintptr_t kStringLength = 0x3c;
+constexpr int kStringShortMax = 21;
+constexpr size_t kMenuMaxChildren = 256;
+constexpr int kMenuMaxDepth = 6;
+
+using MenuFormCreate = void* (*)(const LegacyCowString&, void*);
+using ScenePopForm = void (*)(void*, void*, int);
+// iTJSDispatch2::FuncCall, vtable slot 2.
+using TjsFuncCall = int32_t (*)(void*, uint32_t, const char16_t*, uint32_t*, void*, int32_t, void**, void*);
+
+void* gMenuFormCreateStub = nullptr;
+ScenePopForm gPopUIForm = nullptr;
+bool gMenuCapture = false;
+bool gMenuHookSeen = false;
+void* gCapturedMenu = nullptr;
+void* gCapturedForm = nullptr;
+void* gMenuRoot = nullptr;
+
+void* hookedMenuFormCreate(const LegacyCowString& title, void* item) {
+    auto original = reinterpret_cast<MenuFormCreate>(gByteHook.previous(gMenuFormCreateStub));
+    void* form = original != nullptr ? original(title, item) : nullptr;
+    gMenuHookSeen = true;
+    if (gMenuCapture) {
+        gCapturedMenu = item;
+        gCapturedForm = form;
+    }
+    gByteHook.popStack(__builtin_return_address(0));
+    return form;
+}
+
+bool readBytes(uintptr_t address, void* out, size_t size) {
+    iovec local{out, size};
+    iovec remote{reinterpret_cast<void*>(untagPointer(address)), size};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(size);
+}
+
+bool installMenuFormHook(void* handle) {
+    if (gMenuFormCreateStub != nullptr) return true;
+    if (gPopUIForm == nullptr && handle != nullptr) {
+        gPopUIForm = reinterpret_cast<ScenePopForm>(dlsym(handle, kPopUIFormSymbol));
+    }
+    if (gPopUIForm == nullptr || !gByteHook.load(kTag)) return false;
+    gMenuFormCreateStub = gByteHook.hookPartial(
+            isKrkrGameCaller, kMenuFormCreateSymbol, reinterpret_cast<void*>(hookedMenuFormCreate));
+    __android_log_print(ANDROID_LOG_INFO, kTag, "menu form hook stub=%p", gMenuFormCreateStub);
+    return gMenuFormCreateStub != nullptr;
+}
+
+struct MenuItemView {
+    uintptr_t vptr = 0;
+    uintptr_t childrenBegin = 0;
+    uintptr_t childrenEnd = 0;
+    uintptr_t owner = 0;
+    uintptr_t parent = 0;
+    uintptr_t caption = 0;
+    uint8_t flags[5] = {};
+    int32_t group = 0;
+};
+
+bool readMenuItem(uintptr_t item, MenuItemView* out) {
+    return item != 0
+            && readWord(item, &out->vptr)
+            && readWord(item + kItemChildrenBegin, &out->childrenBegin)
+            && readWord(item + kItemChildrenEnd, &out->childrenEnd)
+            && readWord(item + kItemOwner, &out->owner)
+            && readWord(item + kItemParent, &out->parent)
+            && readWord(item + kItemCaption, &out->caption)
+            && readBytes(item + kItemFlags, out->flags, sizeof(out->flags))
+            && readBytes(item + kItemGroup, &out->group, sizeof(out->group));
+}
+
+size_t childCount(const MenuItemView& view) {
+    if (view.childrenEnd < view.childrenBegin) return SIZE_MAX;
+    const uintptr_t bytes = view.childrenEnd - view.childrenBegin;
+    if (bytes % sizeof(void*) != 0) return SIZE_MAX;
+    return bytes / sizeof(void*);
+}
+
+// A child is accepted only with the root's vtable and a back pointer to its
+// parent, so a layout mismatch reads as "no menu" instead of garbage.
+bool childAt(uintptr_t parent, const MenuItemView& parentView, size_t index, uintptr_t* child,
+             MenuItemView* childView) {
+    if (index >= childCount(parentView)) return false;
+    if (!readWord(parentView.childrenBegin + index * sizeof(void*), child)) return false;
+    return readMenuItem(*child, childView) && childView->vptr == parentView.vptr
+            && untagPointer(childView->parent) == untagPointer(parent);
+}
+
+std::u16string readCaption(uintptr_t string) {
+    std::u16string text;
+    if (string == 0) return text;
+    uintptr_t longString = 0;
+    int32_t length = 0;
+    if (!readWord(string + kStringLong, &longString)
+            || !readBytes(string + kStringLength, &length, sizeof(length))
+            || length <= 0 || length > 1024) {
+        return text;
+    }
+    if (longString == 0 && length > kStringShortMax) return text;
+    text.resize(static_cast<size_t>(length));
+    const uintptr_t source = longString != 0 ? longString : string + kStringShort;
+    if (!readBytes(source, &text[0], text.size() * sizeof(char16_t))) text.clear();
+    return text;
+}
+
+void appendJsonString(std::string* out, const std::u16string& text) {
+    out->push_back('"');
+    for (size_t i = 0; i < text.size(); ++i) {
+        uint32_t code = text[i];
+        if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.size()
+                && text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF) {
+            code = 0x10000 + ((code - 0xD800) << 10) + (text[i + 1] - 0xDC00);
+            ++i;
+        } else if (code >= 0xD800 && code <= 0xDFFF) {
+            code = 0xFFFD;
+        }
+        if (code == '"' || code == '\\') {
+            out->push_back('\\');
+            out->push_back(static_cast<char>(code));
+        } else if (code < 0x20) {
+            char escape[8];
+            std::snprintf(escape, sizeof(escape), "\\u%04x", code);
+            out->append(escape);
+        } else if (code < 0x80) {
+            out->push_back(static_cast<char>(code));
+        } else if (code < 0x800) {
+            out->push_back(static_cast<char>(0xC0 | (code >> 6)));
+            out->push_back(static_cast<char>(0x80 | (code & 0x3F)));
+        } else if (code < 0x10000) {
+            out->push_back(static_cast<char>(0xE0 | (code >> 12)));
+            out->push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+            out->push_back(static_cast<char>(0x80 | (code & 0x3F)));
+        } else {
+            out->push_back(static_cast<char>(0xF0 | (code >> 18)));
+            out->push_back(static_cast<char>(0x80 | ((code >> 12) & 0x3F)));
+            out->push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+            out->push_back(static_cast<char>(0x80 | (code & 0x3F)));
+        }
+    }
+    out->push_back('"');
+}
+
+// [{"i":index,"t":caption,"c":checked,"e":enabled,"r":radio,"s":[children]}...]
+// Hidden items and "+" placeholders are left out, like the engine's own form.
+bool appendMenuChildren(std::string* out, uintptr_t item, const MenuItemView& view, int depth) {
+    const size_t count = childCount(view);
+    if (count == SIZE_MAX || count > kMenuMaxChildren) return false;
+    out->push_back('[');
+    bool first = true;
+    for (size_t i = 0; i < count; ++i) {
+        uintptr_t child = 0;
+        MenuItemView childView;
+        if (!childAt(item, view, i, &child, &childView)) return false;
+        const bool visible = childView.flags[4] != 0;
+        const std::u16string caption = readCaption(childView.caption);
+        if (!visible || caption.empty() || caption == u"+") continue;
+        if (!first) out->push_back(',');
+        first = false;
+        char head[32];
+        std::snprintf(head, sizeof(head), "{\"i\":%zu,\"t\":", i);
+        out->append(head);
+        appendJsonString(out, caption);
+        char flags[64];
+        std::snprintf(flags, sizeof(flags), ",\"c\":%d,\"e\":%d,\"r\":%d",
+                      childView.flags[1] != 0 ? 1 : 0, childView.flags[2] != 0 ? 1 : 0,
+                      (childView.flags[3] != 0 || childView.group > 0) ? 1 : 0);
+        out->append(flags);
+        if (childCount(childView) > 0 && depth + 1 < kMenuMaxDepth) {
+            out->append(",\"s\":");
+            if (!appendMenuChildren(out, child, childView, depth + 1)) return false;
+        }
+        out->push_back('}');
+    }
+    out->push_back(']');
+    return true;
+}
+
+// Builds the engine menu form off-screen to learn the root item, then removes
+// the form in the same GL frame. Returns null when the engine showed its own
+// form instead (hook unavailable) or has no menu; *noMenu tells them apart.
+void* captureMenuRoot(void* scene, void* handle, bool* noMenu) {
+    *noMenu = false;
+    if (!attachMenu(scene) || gMenu.gameMenuButton == nullptr) return nullptr;
+    const bool hooked = installMenuFormHook(handle);
+    gCapturedMenu = nullptr;
+    gCapturedForm = nullptr;
+    gMenuCapture = hooked;
+    gMenu.releaseUp(gMenu.gameMenuButton);
+    gMenuCapture = false;
+    if (gCapturedForm != nullptr && gPopUIForm != nullptr) {
+        gPopUIForm(scene, gCapturedForm, 0 /* eLeaveAniNone */);
+    }
+    void* root = gCapturedMenu;
+    gCapturedMenu = nullptr;
+    gCapturedForm = nullptr;
+    // The button only builds a form when the menu has children.
+    if (root == nullptr && hooked && gMenuHookSeen) *noMenu = true;
+    return root;
+}
+
+bool resolveScene(void** scene, void** handle) {
+    GetScene getScene = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        *handle = gGame.handle;
+        getScene = gGame.getScene;
+    }
+    if (getScene == nullptr || !resolveMenuApi(*handle)) return false;
+    *scene = getScene();
+    return *scene != nullptr;
+}
+
+// Returns the JSON tree, "" when the game has no menu, or null when the
+// engine opened its own menu form (or nothing could be read).
+jstring menuTreeJson(JNIEnv* env) {
+    void* scene = nullptr;
+    void* handle = nullptr;
+    if (!resolveScene(&scene, &handle)) return nullptr;
+    bool noMenu = false;
+    void* root = captureMenuRoot(scene, handle, &noMenu);
+    if (root == nullptr) return noMenu ? env->NewStringUTF("") : nullptr;
+    MenuItemView view;
+    if (!readMenuItem(reinterpret_cast<uintptr_t>(root), &view)) return nullptr;
+    std::string json;
+    json.reserve(2048);
+    if (!appendMenuChildren(&json, reinterpret_cast<uintptr_t>(root), view, 0)) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "menu tree layout check failed");
+        gMenuRoot = nullptr;
+        return nullptr;
+    }
+    gMenuRoot = root;
+    return env->NewStringUTF(json.c_str());
+}
+
+// Clicks the item at raw child indices from the root read by the last tree
+// call. 1 = clicked, 0 = the item rejected it, -1 = not available.
+int clickMenuItem(JNIEnv* env, jintArray path) {
+    if (gMenuRoot == nullptr || path == nullptr) return -1;
+    const jsize depth = env->GetArrayLength(path);
+    if (depth <= 0 || depth > kMenuMaxDepth) return -1;
+    jint indices[kMenuMaxDepth];
+    env->GetIntArrayRegion(path, 0, depth, indices);
+    uintptr_t item = reinterpret_cast<uintptr_t>(gMenuRoot);
+    MenuItemView view;
+    if (!readMenuItem(item, &view)) return -1;
+    for (jsize level = 0; level < depth; ++level) {
+        uintptr_t child = 0;
+        MenuItemView childView;
+        if (indices[level] < 0 || !childAt(item, view, static_cast<size_t>(indices[level]), &child, &childView)) {
+            return -1;
+        }
+        item = child;
+        view = childView;
+    }
+    if (view.owner == 0) return -1;
+    uintptr_t vtable = 0;
+    uintptr_t funcCall = 0;
+    if (!readWord(view.owner, &vtable) || !readWord(vtable + 2 * sizeof(void*), &funcCall) || funcCall == 0) {
+        return -1;
+    }
+    auto call = reinterpret_cast<TjsFuncCall>(funcCall);
+    auto* owner = reinterpret_cast<void*>(view.owner);
+    int32_t result = call(owner, 0, u"fireClick", nullptr, nullptr, 0, nullptr, owner);
+    __android_log_print(ANDROID_LOG_INFO, kTag, "menu item fireClick result=%d", result);
+    return result >= 0 ? 1 : 0;
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -844,6 +1136,16 @@ Java_bridge_NativeBridge_krMenuCommand(JNIEnv*, jclass, jint command) {
     return runMenuCommand(command);
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_bridge_NativeBridge_krMenuTree(JNIEnv* env, jclass) {
+    return menuTreeJson(env);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_bridge_NativeBridge_krMenuClick(JNIEnv* env, jclass, jintArray path) {
+    return clickMenuItem(env, path);
+}
+
 // JNI_OnLoad is invoked when libkrkr_bridge.so is loaded via System.loadLibrary("krkr_bridge")
 // in Kirikiroid134/139 (KirikiroidLauncherBaseActivity.onLoadNativeLibraries). This must only
 // happen in the :kirikiri2 process, where the engine module's classes are visible to the
@@ -902,6 +1204,10 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
              reinterpret_cast<void*>(Java_bridge_NativeBridge_setAudioForeground)},
             {const_cast<char*>("krMenuCommand"), const_cast<char*>("(I)I"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_krMenuCommand)},
+            {const_cast<char*>("krMenuTree"), const_cast<char*>("()Ljava/lang/String;"),
+             reinterpret_cast<void*>(Java_bridge_NativeBridge_krMenuTree)},
+            {const_cast<char*>("krMenuClick"), const_cast<char*>("([I)I"),
+             reinterpret_cast<void*>(Java_bridge_NativeBridge_krMenuClick)},
     };
     if (env->RegisterNatives(bridge, methods, sizeof(methods) / sizeof(methods[0])) != JNI_OK) {
         env->ExceptionClear();

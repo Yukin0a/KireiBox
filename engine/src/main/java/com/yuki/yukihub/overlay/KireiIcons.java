@@ -18,6 +18,8 @@ final class KireiIcons {
     static final int SLIDERS = 5;
     static final int EXIT = 6;
     static final int BACK = 7;
+    static final int CHEVRON = 8;
+    static final int CHECK = 9;
 
     private static final Path PATH = new Path();
     private static final RectF RECT = new RectF();
@@ -103,6 +105,14 @@ final class KireiIcons {
             case BACK:
                 canvas.drawLine(left + u * 15, top + u * 5, left + u * 8, cy, paint);
                 canvas.drawLine(left + u * 8, cy, left + u * 15, top + u * 19, paint);
+                break;
+            case CHEVRON:
+                canvas.drawLine(left + u * 9, top + u * 6, left + u * 15, cy, paint);
+                canvas.drawLine(left + u * 15, cy, left + u * 9, top + u * 18, paint);
+                break;
+            case CHECK:
+                canvas.drawLine(left + u * 5, top + u * 12.5f, left + u * 10, top + u * 17.5f, paint);
+                canvas.drawLine(left + u * 10, top + u * 17.5f, left + u * 19.5f, top + u * 7, paint);
                 break;
             default:
                 break;

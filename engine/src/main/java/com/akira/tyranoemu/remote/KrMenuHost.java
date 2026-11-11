@@ -8,11 +8,14 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.SurfaceView;
 
+import com.yuki.yukihub.overlay.KireiGameMenuItem;
 import com.yuki.yukihub.overlay.KireiMenuCard;
 import com.yuki.yukihub.overlay.KireiMenuHost;
 import com.yuki.yukihub.overlay.KireiOverlay;
 
 import java.io.File;
+import java.util.List;
+import java.util.Locale;
 
 import bridge.NativeBridge;
 import org.tvp.kirikiri2.KR2Activity;
@@ -72,10 +75,12 @@ final class KrMenuHost implements KireiMenuHost {
 
     @Override
     public String subtitle() {
-        long minutes = (SystemClock.elapsedRealtime() - startedAt) / 60_000L;
-        if (minutes < 1) return "KRKR · 刚开始游玩";
-        if (minutes < 60) return "KRKR · 本次 " + minutes + " 分钟";
-        return "KRKR · 本次 " + (minutes / 60) + " 小时 " + (minutes % 60) + " 分钟";
+        long seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000L;
+        long hours = seconds / 3600L;
+        String time = hours > 0
+                ? String.format(Locale.ROOT, "%d:%02d:%02d", hours, (seconds / 60L) % 60L, seconds % 60L)
+                : String.format(Locale.ROOT, "%02d:%02d", seconds / 60L, seconds % 60L);
+        return "KRKR · 本次 " + time;
     }
 
     @Override
@@ -144,6 +149,48 @@ final class KrMenuHost implements KireiMenuHost {
             default:
                 break;
         }
+    }
+
+    @Override
+    public boolean hasGameMenu() {
+        return true;
+    }
+
+    @Override
+    public void loadGameMenu(GameMenuCallback callback) {
+        activity.runOnGLThread(() -> {
+            String json;
+            try {
+                json = NativeBridge.krMenuTree();
+            } catch (Throwable error) {
+                Log.w(TAG, "krMenuTree failed", error);
+                json = null;
+            }
+            List<KireiGameMenuItem> items = KireiGameMenuItem.parse(json);
+            activity.runOnUiThread(() -> {
+                if (!activity.isFinishing()) callback.onGameMenu(items);
+            });
+        });
+    }
+
+    @Override
+    public void clickGameMenuItem(KireiGameMenuItem item, Runnable done) {
+        int[] path = item.path.clone();
+        activity.runOnGLThread(() -> {
+            int result;
+            try {
+                result = NativeBridge.krMenuClick(path);
+            } catch (Throwable error) {
+                Log.w(TAG, "krMenuClick failed", error);
+                result = -1;
+            }
+            int finalResult = result;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing()) return;
+                if (finalResult < 0) toast("菜单项暂时无法执行");
+                done.run();
+            });
+        });
     }
 
     private void setMouseMode(boolean mouse) {
