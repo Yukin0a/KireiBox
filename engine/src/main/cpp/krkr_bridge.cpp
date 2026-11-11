@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <atomic>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -158,6 +159,7 @@ void hookedConsoleLogUtf16(const char16_t* text) {
     auto original = reinterpret_cast<ConsoleLogUtf16>(gByteHook.previous(gConsoleLogStub));
     if (original != nullptr) original(text);
     notifyConsoleLine(text);
+    gByteHook.popStack(__builtin_return_address(0));
 }
 
 bool installConsoleLogHook() {
@@ -534,6 +536,7 @@ int hookedOpen(const char* path, int flags, ...) {
     va_start(arguments, flags);
     const int result = hookOpenCommon(gOpenStub, path, flags, arguments);
     va_end(arguments);
+    gByteHook.popStack(__builtin_return_address(0));
     return result;
 }
 
@@ -542,7 +545,169 @@ int hookedOpen64(const char* path, int flags, ...) {
     va_start(arguments, flags);
     const int result = hookOpenCommon(gOpen64Stub, path, flags, arguments);
     va_end(arguments);
+    gByteHook.popStack(__builtin_return_address(0));
     return result;
+}
+
+// ---------------------------------------------------------------------------
+// In-game menu bridge. KireiBox draws its own floating menu, so the
+// Kirikiroid2 TVPGameMainMenu bar (exit / keyboard / mouse / window / game
+// menu) is hidden once the game runs, and the overlay drives the engine through
+// exported symbols. Everything here runs on the Cocos GL thread.
+// ---------------------------------------------------------------------------
+constexpr const char* kGameMenuVtableSymbol = "_ZTV15TVPGameMainMenu";
+constexpr size_t kSceneScanBytes = 0x1000;
+
+enum MenuCommand : int {
+    kMenuAttach = 0,
+    kMenuOpenGameMenu = 1,
+    kMenuExit = 2,
+    kMenuToggleMouse = 3,
+    kMenuQueryMouse = 4,
+};
+
+using NodeSetVisible = void (*)(void*, bool);
+using NodeOnExit = void (*)(void*);
+using NodeGetChildren = void* (*)(void*);
+using SeekWidgetByName = void* (*)(void*, const LegacyCowString&);
+using WidgetReleaseUp = void (*)(void*);
+using SceneAction = void (*)(void*);
+using SceneQuery = bool (*)(const void*);
+
+struct MenuApi {
+    bool resolved = false;
+    uintptr_t menuVptr = 0;
+    NodeSetVisible setVisible = nullptr;
+    NodeOnExit onExit = nullptr;
+    NodeGetChildren getChildren = nullptr;
+    SeekWidgetByName seekWidget = nullptr;
+    WidgetReleaseUp releaseUp = nullptr;
+    SceneAction toggleMouse = nullptr;
+    SceneQuery isMouseMode = nullptr;
+    void* menu = nullptr;
+    void* gameMenuButton = nullptr;
+    void* exitButton = nullptr;
+};
+
+MenuApi gMenu;
+
+uintptr_t untagPointer(uintptr_t value) {
+    // Heap pointers carry a top-byte tag on Android 11+; syscalls want it stripped.
+    return value & ((static_cast<uintptr_t>(1) << 56) - 1);
+}
+
+// Reads one word without faulting on garbage: the scene scan below looks at
+// arbitrary members, most of which are not pointers.
+bool readWord(uintptr_t address, uintptr_t* out) {
+    iovec local{out, sizeof(*out)};
+    iovec remote{reinterpret_cast<void*>(untagPointer(address)), sizeof(*out)};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(sizeof(*out));
+}
+
+bool resolveMenuApi(void* handle) {
+    if (gMenu.resolved) return true;
+    if (handle == nullptr) return false;
+    auto* vtable = static_cast<unsigned char*>(dlsym(handle, kGameMenuVtableSymbol));
+    gMenu.setVisible = reinterpret_cast<NodeSetVisible>(dlsym(handle, "_ZN7cocos2d4Node10setVisibleEb"));
+    gMenu.onExit = reinterpret_cast<NodeOnExit>(dlsym(handle, "_ZN7cocos2d4Node6onExitEv"));
+    gMenu.getChildren = reinterpret_cast<NodeGetChildren>(dlsym(handle, "_ZN7cocos2d4Node11getChildrenEv"));
+    gMenu.seekWidget = reinterpret_cast<SeekWidgetByName>(
+            dlsym(handle, "_ZN7cocos2d2ui6Helper16seekWidgetByNameEPNS0_6WidgetERKSs"));
+    gMenu.releaseUp = reinterpret_cast<WidgetReleaseUp>(dlsym(handle, "_ZN7cocos2d2ui6Widget14releaseUpEventEv"));
+    gMenu.toggleMouse = reinterpret_cast<SceneAction>(
+            dlsym(handle, "_ZN12TVPMainScene24toggleVirtualMouseCursorEv"));
+    gMenu.isMouseMode = reinterpret_cast<SceneQuery>(dlsym(handle, "_ZNK12TVPMainScene18isVirtualMouseModeEv"));
+    if (vtable == nullptr || gMenu.setVisible == nullptr || gMenu.onExit == nullptr
+            || gMenu.getChildren == nullptr || gMenu.seekWidget == nullptr || gMenu.releaseUp == nullptr
+            || gMenu.toggleMouse == nullptr || gMenu.isMouseMode == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag, "menu bridge symbols missing vtable=%p", vtable);
+        return false;
+    }
+    // Objects point two words into their vtable (offset-to-top, typeinfo).
+    gMenu.menuVptr = reinterpret_cast<uintptr_t>(vtable) + 2 * sizeof(void*);
+    gMenu.resolved = true;
+    return true;
+}
+
+// TVPMainScene::_gameMenu has no accessor; find the member whose object has
+// the TVPGameMainMenu vtable. Works for every bundled engine version.
+void* findGameMenu(void* scene) {
+    const uintptr_t base = reinterpret_cast<uintptr_t>(scene);
+    for (size_t offset = 0; offset < kSceneScanBytes; offset += sizeof(void*)) {
+        uintptr_t candidate = 0;
+        if (!readWord(base + offset, &candidate) || candidate == 0 || (candidate & 7u) != 0) continue;
+        uintptr_t vptr = 0;
+        if (!readWord(candidate, &vptr) || vptr != gMenu.menuVptr) continue;
+        __android_log_print(ANDROID_LOG_INFO, kTag, "native game menu found at scene+0x%zx", offset);
+        return reinterpret_cast<void*>(candidate);
+    }
+    return nullptr;
+}
+
+// The CSB root is the menu node's only child; the buttons live below it.
+void* findMenuButton(const char* name) {
+    if (gMenu.menu == nullptr) return nullptr;
+    auto* children = static_cast<void**>(gMenu.getChildren(gMenu.menu));
+    if (children == nullptr) return nullptr;
+    auto** begin = static_cast<void**>(children[0]);
+    auto** end = static_cast<void**>(children[1]);
+    if (begin == nullptr || end <= begin) return nullptr;
+    // Cached per button, so each name string is allocated once per process.
+    static_assert(sizeof(LegacyCowString) == sizeof(char*), "COW string must be one word");
+    auto* legacyName = new LegacyCowString(name);
+    if (legacyName->data == nullptr) return nullptr;
+    void* button = gMenu.seekWidget(begin[0], *legacyName);
+    __android_log_print(button != nullptr ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, kTag,
+                        "native menu button %s=%p", name, button);
+    return button;
+}
+
+bool attachMenu(void* scene) {
+    if (gMenu.menu != nullptr) return true;
+    void* menu = findGameMenu(scene);
+    if (menu == nullptr) return false;
+    gMenu.menu = menu;
+    // Hide the bar and pause its touch listeners (handler drag and background
+    // tap) recursively. It stays alive because the scene keeps calling into it
+    // (KEY_MENU toggles it, KEY_BACK checks isShrinked).
+    gMenu.setVisible(menu, false);
+    gMenu.onExit(menu);
+    gMenu.gameMenuButton = findMenuButton("btn_gamemenu");
+    gMenu.exitButton = findMenuButton("btn_exit");
+    __android_log_print(ANDROID_LOG_INFO, kTag, "native game menu hidden; KireiBox menu attached");
+    return true;
+}
+
+int runMenuCommand(int command) {
+    void* handle = nullptr;
+    GetScene getScene = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        handle = gGame.handle;
+        getScene = gGame.getScene;
+    }
+    if (getScene == nullptr || !resolveMenuApi(handle)) return -1;
+    void* scene = getScene();
+    if (scene == nullptr) return -1;
+    switch (command) {
+        case kMenuAttach:
+            return attachMenu(scene) ? 1 : 0;
+        case kMenuOpenGameMenu:
+        case kMenuExit: {
+            if (!attachMenu(scene)) return -1;
+            void* button = command == kMenuExit ? gMenu.exitButton : gMenu.gameMenuButton;
+            if (button == nullptr) return -1;
+            gMenu.releaseUp(button);
+            return 1;
+        }
+        case kMenuToggleMouse:
+            gMenu.toggleMouse(scene);
+            return gMenu.isMouseMode(scene) ? 1 : 0;
+        case kMenuQueryMouse:
+            return gMenu.isMouseMode(scene) ? 1 : 0;
+        default:
+            return -1;
+    }
 }
 
 }  // namespace
@@ -674,6 +839,11 @@ Java_bridge_NativeBridge_setAudioForeground(JNIEnv*, jclass, jboolean foreground
     return setAudioForegroundLocked(foreground == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_bridge_NativeBridge_krMenuCommand(JNIEnv*, jclass, jint command) {
+    return runMenuCommand(command);
+}
+
 // JNI_OnLoad is invoked when libkrkr_bridge.so is loaded via System.loadLibrary("krkr_bridge")
 // in Kirikiroid134/139 (KirikiroidLauncherBaseActivity.onLoadNativeLibraries). This must only
 // happen in the :kirikiri2 process, where the engine module's classes are visible to the
@@ -730,6 +900,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
              reinterpret_cast<void*>(Java_bridge_NativeBridge_write)},
             {const_cast<char*>("setAudioForeground"), const_cast<char*>("(Z)Z"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_setAudioForeground)},
+            {const_cast<char*>("krMenuCommand"), const_cast<char*>("(I)I"),
+             reinterpret_cast<void*>(Java_bridge_NativeBridge_krMenuCommand)},
     };
     if (env->RegisterNatives(bridge, methods, sizeof(methods) / sizeof(methods[0])) != JNI_OK) {
         env->ExceptionClear();

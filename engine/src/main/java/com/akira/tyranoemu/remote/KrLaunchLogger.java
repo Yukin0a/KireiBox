@@ -148,7 +148,10 @@ public final class KrLaunchLogger {
             );
             EVENTS.addLast(event);
             while (EVENTS.size() > MAX_LINES) EVENTS.removeFirst();
-            text = allText();
+            // Console lines now reach Java for the whole session (the ByteHook
+            // proxy pops its frame), so only build the joined text when a
+            // launch-screen listener is still attached.
+            text = LISTENERS.isEmpty() ? "" : allText();
         }
         for (Listener listener : LISTENERS) {
             try { listener.onEvent(event, text); } catch (Throwable ignored) { }

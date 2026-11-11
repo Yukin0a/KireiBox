@@ -16,6 +16,7 @@ public:
                                   const char* callerPathName, const char* symbol, void* replacement,
                                   void* callback, void* callbackArg);
     using Previous = void* (*)(void* stub);
+    using PopStack = void (*)(void* returnAddress);
 
     bool load(const char* tag) {
         if (ready_) return true;
@@ -28,6 +29,8 @@ public:
         hookSingle_ = reinterpret_cast<HookSingle>(dlsym(handle_, "bytehook_hook_single"));
         hookPartial_ = reinterpret_cast<HookPartial>(dlsym(handle_, "bytehook_hook_partial"));
         previous_ = reinterpret_cast<Previous>(dlsym(handle_, "bytehook_get_prev_func"));
+        // Optional: absent from very old ByteHook builds, required in automatic mode.
+        popStack_ = reinterpret_cast<PopStack>(dlsym(handle_, "bytehook_pop_stack"));
         if (init_ == nullptr || hookSingle_ == nullptr || hookPartial_ == nullptr || previous_ == nullptr) {
             __android_log_print(ANDROID_LOG_ERROR, tag, "ByteHook API incomplete: %s", dlerror());
             return false;
@@ -59,11 +62,20 @@ public:
 
     void* previous(void* stub) const { return ready_ && stub != nullptr ? previous_(stub) : nullptr; }
 
+    // In MODE_AUTOMATIC every proxy must pop its frame before returning
+    // (BYTEHOOK_POP_STACK). Without it ByteHook treats the next call on the
+    // same thread as recursion and bypasses the proxy, so only the first call
+    // per thread is ever seen. Pass __builtin_return_address(0) of the proxy.
+    void popStack(void* returnAddress) const {
+        if (ready_ && popStack_ != nullptr) popStack_(returnAddress);
+    }
+
 private:
     void* handle_ = nullptr;
     Init init_ = nullptr;
     HookSingle hookSingle_ = nullptr;
     HookPartial hookPartial_ = nullptr;
     Previous previous_ = nullptr;
+    PopStack popStack_ = nullptr;
     bool ready_ = false;
 };

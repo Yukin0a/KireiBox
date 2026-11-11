@@ -68,6 +68,20 @@ public final class NativeBridge {
     /** Pauses/resumes the captured KRKR AAudio stream. Must be called on the engine GL thread. */
     public static native boolean setAudioForeground(boolean foreground);
 
+    /** Hides the Kirikiroid2 menu bar so the KireiBox overlay replaces it. Returns 1 once hidden. */
+    public static final int KR_MENU_ATTACH = 0;
+    /** Opens the game's own menu tree (kag.menu) through the hidden native button. */
+    public static final int KR_MENU_GAME_MENU = 1;
+    /** Asks the game to close its window, which runs the game's own exit confirmation. */
+    public static final int KR_MENU_EXIT = 2;
+    /** Toggles touch / virtual mouse mode; returns 1 in mouse mode, 0 in touch mode. */
+    public static final int KR_MENU_TOGGLE_MOUSE = 3;
+    /** Returns 1 in mouse mode, 0 in touch mode. */
+    public static final int KR_MENU_QUERY_MOUSE = 4;
+
+    /** Runs one KR_MENU_* command. Must be called on the engine GL thread; -1 means unavailable. */
+    public static native int krMenuCommand(int command);
+
     /** Called by the native TVPMainScene update hook after doStartup has returned. */
     private static void onKrkrGameReady() {
         Runnable listener = krkrGameReadyListener;

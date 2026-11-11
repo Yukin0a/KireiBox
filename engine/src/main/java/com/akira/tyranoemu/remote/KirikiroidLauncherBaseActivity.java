@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -28,6 +29,7 @@ import java.io.File;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import bridge.NativeBridge;
+import com.yuki.yukihub.overlay.KireiOverlay;
 import com.yuki.yukihub.engine.EngineStorageProbe;
 import org.tvp.kirikiri2.KR2Activity;
 
@@ -74,6 +76,8 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
     private String pendingGamePath;
     private boolean pendingMaps;
     private LaunchMaskState launchMaskState = LaunchMaskState.LAUNCHING;
+    private KireiOverlay menuOverlay;
+    private KrMenuHost menuHost;
 
     private enum LaunchMaskState {
         LAUNCHING,
@@ -176,6 +180,11 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         KrLaunchLogger.addListener(launchLogListener);
         stage.setProgressTarget(KrLaunchLogger.Stage.SELECT_ENGINE.progress);
         this.mFrameLayout.addView(launchMask);
+        // The shared KireiBox in-game menu replaces the Kirikiroid2 menu bar; its button
+        // appears once the launch screen is gone.
+        menuHost = new KrMenuHost(this);
+        menuOverlay = KireiOverlay.attach(this, this.mFrameLayout, menuHost, darkLaunch);
+        menuHost.bind(menuOverlay);
         NativeBridge.setKrkrGameReadyListener(this::onGameReadySignal);
         NativeBridge.setKrkrDialogListener(new NativeBridge.KrkrDialogListener() {
             @Override
@@ -393,6 +402,7 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
                 if (mask != null) mask.setVisibility(View.GONE);
                 if (launchStage != null) launchStage.stopAnimations();
                 KrLaunchLogger.removeListener(launchLogListener);
+                if (menuHost != null && !destroyed) menuHost.attachToGame();
             }).start();
         };
         if (launchStage != null) launchStage.playExit(dissolve); else dissolve.run();
@@ -662,6 +672,13 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        // Back closes the in-game menu before the game sees it.
+        if (menuOverlay != null && menuOverlay.handleKey(event)) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) doSetSystemUiVisibility();
@@ -681,6 +698,9 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
             launchLogView = null;
             if (launchStage != null) launchStage.stopAnimations();
             launchStage = null;
+            if (menuOverlay != null) menuOverlay.detach();
+            menuOverlay = null;
+            menuHost = null;
             KrLaunchLogger.removeListener(launchLogListener);
             launchLogListener = null;
             NativeBridge.setKrkrGameReadyListener(null);
