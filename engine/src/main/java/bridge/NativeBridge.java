@@ -96,7 +96,7 @@ public final class NativeBridge {
     public static native int krMenuClick(int[] path);
 
     /**
-     * Switches super resolution; tier 0 = clear, 1 = sharp. Any thread. The result replaces the
+     * Switches super resolution; tier 0 = clear, 1 = high. Any thread. The result replaces the
      * game picture inside the engine's own draw, from the next frame on. False: the GL hooks it
      * needs could not be installed.
      */

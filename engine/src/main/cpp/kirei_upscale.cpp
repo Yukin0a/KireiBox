@@ -195,6 +195,56 @@ void main() {
 }
 )";
 
+// High tier: game pixels -> screen size with an EWA (elliptical weighted average) Lanczos filter, the
+// sharper variant mpv calls ewa_lanczossharp: every source pixel within a radius of 3.24 adds in
+// by its true 2-D distance (an 8x8 window, 64 reads against EASU's 12), weighted by a windowed
+// jinc whose table comes from the CPU. That keeps fine texture EASU smooths over, and diagonal
+// lines stay round instead of following the pixel grid. Anti-ringing pulls each result most of
+// the way back into the range of its four nearest pixels, so no halos appear around lines.
+constexpr const char* kEwa = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uSrc;
+uniform vec2 uRatio;          // game pixels per screen pixel (at most 1 here)
+uniform bool uFlip;
+uniform float uWeights[65];   // windowed jinc over distance 0 .. kRadius
+out vec4 outColor;
+const float kRadius = 3.2383154841662362;
+float weight(float r) {
+    float x = r * (64.0 / kRadius);
+    int i = int(x);
+    return mix(uWeights[i], uWeights[min(i + 1, 64)], x - float(i));
+}
+void main() {
+    ivec2 last = textureSize(uSrc, 0) - 1;
+    vec2 frag = gl_FragCoord.xy;
+    if (uFlip) frag.y = float(textureSize(uSrc, 0).y) / uRatio.y - frag.y;
+    vec2 pp = frag * uRatio - 0.5;
+    vec2 base = floor(pp);
+    vec3 sum = vec3(0.0);
+    float wsum = 0.0;
+    vec3 lo = vec3(1.0);
+    vec3 hi = vec3(0.0);
+    for (int dy = -3; dy <= 4; ++dy) {
+        for (int dx = -3; dx <= 4; ++dx) {
+            vec2 at = base + vec2(float(dx), float(dy));
+            float r = length(at - pp);
+            if (r >= kRadius) continue;
+            vec3 c = texelFetch(uSrc, clamp(ivec2(at), ivec2(0), last), 0).rgb;
+            float w = weight(r);
+            sum += c * w;
+            wsum += w;
+            if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) {
+                lo = min(lo, c);
+                hi = max(hi, c);
+            }
+        }
+    }
+    vec3 color = sum / wsum;
+    color = mix(color, clamp(color, lo, hi), 0.8);
+    outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+}
+)";
+
 // Display texture -> screen, one texel per pixel (rows already in screen order).
 constexpr const char* kBlit = R"(#version 300 es
 precision highp float;
@@ -225,6 +275,9 @@ GLuint gDiff = 0;
 GLuint gEasu = 0;
 GLint gEasuRatio = -1;
 GLint gEasuFlip = -1;
+GLuint gEwa = 0;
+GLint gEwaRatio = -1;
+GLint gEwaFlip = -1;
 GLuint gRcas = 0;
 GLint gRcasStrength = -1;
 GLint gRcasLimit = -1;
@@ -375,6 +428,32 @@ bool hasExtension(const char* name) {
     return false;
 }
 
+// jinc(x) = 2 J1(pi x) / (pi x), with J1 from its power series (exact enough below pi x = 12).
+double jinc(double x) {
+    const double px = 3.14159265358979323846 * x;
+    if (px < 1e-8) return 1.0;
+    const double half = px / 2.0;
+    double term = half;  // k = 0: (px/2)^1 / (0! 1!)
+    double j1 = term;
+    for (int k = 1; k < 40; ++k) {
+        term *= -half * half / (static_cast<double>(k) * static_cast<double>(k + 1));
+        j1 += term;
+    }
+    return 2.0 * j1 / px;
+}
+
+// mpv's ewa_lanczossharp: jinc blurred by 0.98125 (sharper), windowed by a jinc stretched so its
+// first zero falls on the radius (3.2383, the third zero of jinc).
+void ewaWeights(float* out) {
+    constexpr double kRadius = 3.2383154841662362;
+    constexpr double kBlur = 0.9812505644269356;
+    constexpr double kFirstZero = 1.2196698912665045;
+    for (int i = 0; i <= 64; ++i) {
+        const double r = kRadius * i / 64.0;
+        out[i] = i == 64 ? 0.0f : static_cast<float>(jinc(r / kBlur) * jinc(r * kFirstZero / kRadius));
+    }
+}
+
 bool initialize() {
     if (gAvailable >= 0) return gAvailable == 1;
     gAvailable = 0;
@@ -389,9 +468,10 @@ bool initialize() {
     gCopy = link(kCopy);
     gDiff = link(kDiff);
     gEasu = link(kEasu);
+    gEwa = link(kEwa);
     gRcas = link(kRcas);
     gBlit = link(kBlit);
-    if (gCopy == 0 || gDiff == 0 || gEasu == 0 || gRcas == 0 || gBlit == 0) return false;
+    if (gCopy == 0 || gDiff == 0 || gEasu == 0 || gEwa == 0 || gRcas == 0 || gBlit == 0) return false;
     glUseProgram(gCopy);
     glUniform1i(glGetUniformLocation(gCopy, "uSrc"), 0);
     glUseProgram(gDiff);
@@ -401,6 +481,13 @@ bool initialize() {
     glUniform1i(glGetUniformLocation(gEasu, "uSrc"), 0);
     gEasuRatio = glGetUniformLocation(gEasu, "uRatio");
     gEasuFlip = glGetUniformLocation(gEasu, "uFlip");
+    glUseProgram(gEwa);
+    glUniform1i(glGetUniformLocation(gEwa, "uSrc"), 0);
+    gEwaRatio = glGetUniformLocation(gEwa, "uRatio");
+    gEwaFlip = glGetUniformLocation(gEwa, "uFlip");
+    float weights[65];
+    ewaWeights(weights);
+    glUniform1fv(glGetUniformLocation(gEwa, "uWeights"), 65, weights);
     glUseProgram(gRcas);
     glUniform1i(glGetUniformLocation(gRcas, "uSrc"), 0);
     gRcasStrength = glGetUniformLocation(gRcas, "uStrength");
@@ -629,17 +716,21 @@ bool prepare(const Frame& frame, const Placement& place) {
             const int slot = gTimerNext;
             const bool timing = gTimer && !gTimerPending[slot];
             if (timing) glBeginQuery(kTimeElapsed, gTimerQueries[slot]);
-            glUseProgram(gEasu);
+            const float ratioX = static_cast<float>(w) / static_cast<float>(place.width);
+            const float ratioY = static_cast<float>(h) / static_cast<float>(place.height);
+            // The EWA window assumes an upscale; a picture shown smaller than the game uses EASU.
+            const bool ewa = tier == kTierHigh && ratioX <= 1.0f && ratioY <= 1.0f;
+            glUseProgram(ewa ? gEwa : gEasu);
             glBindTexture(GL_TEXTURE_2D, gInput[current].texture);
-            glUniform2f(gEasuRatio, static_cast<float>(w) / static_cast<float>(place.width),
-                        static_cast<float>(h) / static_cast<float>(place.height));
-            glUniform1i(gEasuFlip, frame.flipY ? 0 : 1);
+            glUniform2f(ewa ? gEwaRatio : gEasuRatio, ratioX, ratioY);
+            glUniform1i(ewa ? gEwaFlip : gEasuFlip, frame.flipY ? 0 : 1);
             draw(gUp.fbo, place.width, place.height);
-            // RCAS lobe: strength scales it, the limit caps it (FSR uses 0.1875).
+            // RCAS lobe: strength scales it, the limit caps it (FSR uses 0.1875). EWA is already
+            // sharp, so it only gets a touch.
             glUseProgram(gRcas);
             glBindTexture(GL_TEXTURE_2D, gUp.texture);
-            glUniform1f(gRcasStrength, tier == kTierSharp ? 1.0f : 0.7f);
-            glUniform1f(gRcasLimit, tier == kTierSharp ? 0.25f : 0.1875f);
+            glUniform1f(gRcasStrength, ewa ? 0.3f : 0.7f);
+            glUniform1f(gRcasLimit, 0.1875f);
             draw(gDisplay.fbo, place.width, place.height);
             if (timing) {
                 glEndQuery(kTimeElapsed);
@@ -705,9 +796,9 @@ void noteBindFramebuffer(unsigned int target, unsigned int framebuffer) {
 }
 
 void setMode(bool enabled, int size) {
-    gTier.store(size == kTierSharp ? kTierSharp : kTierClear);
+    gTier.store(size == kTierHigh ? kTierHigh : kTierClear);
     gEnabled.store(enabled);
-    __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", size == kTierSharp ? "sharp" : "clear");
+    __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", size == kTierHigh ? "high" : "clear");
 }
 
 bool enabled() {
@@ -786,7 +877,7 @@ void drawOverGame() {
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
-    gCopy = gDiff = gEasu = gRcas = gBlit = 0;
+    gCopy = gDiff = gEasu = gEwa = gRcas = gBlit = 0;
     gVao = gSampler = 0;
     for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
     gTimerQueries[0] = gTimerQueries[1] = 0;

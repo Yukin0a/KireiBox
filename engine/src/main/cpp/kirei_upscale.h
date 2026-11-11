@@ -1,8 +1,8 @@
 #pragma once
 
 // KireiBox super resolution: the game's own frame texture (its native pixels) is rebuilt straight
-// at the size the picture has on screen with an edge-adaptive upscale after FSR 1 EASU, sharpened
-// after FSR 1 RCAS, and drawn pixel for pixel over the picture right after the engine's own draw
+// at the size the picture has on screen (edge-adaptive upscale after FSR 1 EASU, or an EWA Lanczos
+// filter for the high tier), sharpened after FSR 1 RCAS, and drawn pixel for pixel over the picture right after the engine's own draw
 // call of it. Everything the engine draws afterwards (virtual mouse cursor, native menus, its own
 // UI) lands on top as usual, and frames the engine presents itself (TVPDrawSceneOnce) carry it too.
 //
@@ -13,7 +13,7 @@ namespace kirei_upscale {
 
 enum Tier : int {
     kTierClear = 0,  // edge-adaptive upscale + light sharpening
-    kTierSharp = 1,  // edge-adaptive upscale + stronger sharpening
+    kTierHigh = 1,   // EWA Lanczos (64 taps) + anti-ringing + a touch of sharpening; more GPU
 };
 
 /** The game picture as the engine holds it. */

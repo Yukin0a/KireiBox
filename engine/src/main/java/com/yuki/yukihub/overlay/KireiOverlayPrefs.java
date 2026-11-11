@@ -5,11 +5,12 @@ import android.content.SharedPreferences;
 
 /** Remembered in-game menu settings. Button position and super resolution are per game. */
 final class KireiOverlayPrefs {
-    /** Super resolution looks; the index is the native tier (0 = clear, 1 = sharp). */
-    static final String[] UPSCALE_TIERS = {"清晰", "锐利"};
+    /** Super resolution quality; the index is the native tier (0 = clear, 1 = high). */
+    static final String[] UPSCALE_TIERS = {"清晰", "高清"};
     static final String[] UPSCALE_TIER_NOTES = {
-            "清晰：按游戏原始像素直接放大到屏幕实际分辨率，沿边缘方向插值，线条平滑不发虚，轻度锐化。",
-            "锐利：同样的放大，锐化更强，文字和线稿更利落；画面噪点多的游戏可能略显生硬。",
+            "清晰：按游戏原始像素直接放大到屏幕实际分辨率，沿边缘方向插值，线条平滑不发虚，耗电很低。",
+            "高清：每个点参考周围 64 个原始像素做圆形加权放大，保留更多细节、斜线更圆润，不加重锐化；"
+                    + "画面变化时 GPU 占用约为清晰的 4～5 倍，静止画面不额外耗电。",
     };
     static final int DEFAULT_TIER = 0;
 

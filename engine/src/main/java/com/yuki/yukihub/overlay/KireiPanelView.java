@@ -28,7 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The card-table panel: a header with the game, live CPU / memory and play time, a 3×2 grid of
+ * The card-table panel: a header with the game, live CPU / GPU / memory and play time, a 3×2 grid of
  * cards, and pages that open inside the same panel (super resolution, menu settings and the
  * game's own menu).
  *
@@ -317,8 +317,9 @@ final class KireiPanelView extends View {
         if (page == PAGE_MAIN) invalidate();
     }
 
-    void setStats(int cpuPercent, long rssMb) {
-        cpuText = cpuPercent < 0 ? "CPU --" : "CPU " + cpuPercent + "%";
+    void setStats(int cpuPercent, int gpuPercent, long rssMb) {
+        cpuText = (cpuPercent < 0 ? "CPU --" : "CPU " + cpuPercent + "%")
+                + (gpuPercent < 0 ? "" : "  GPU " + gpuPercent + "%");
         memText = rssMb < 0 ? "内存 --" : "内存 " + rssMb + " MB";
         if (page == PAGE_MAIN) invalidate();
     }
@@ -556,7 +557,7 @@ final class KireiPanelView extends View {
         float mid = top + HEADER * u / 2f;
         statPaint.setColor(palette.faintText);
         float statRight = w - PAD * u;
-        float statWidth = Math.max(statPaint.measureText("CPU 100%"), statPaint.measureText(memText));
+        float statWidth = Math.max(statPaint.measureText(cpuText.contains("GPU") ? "CPU 100%  GPU 100%" : "CPU 100%"), statPaint.measureText(memText));
         canvas.drawText(cpuText, statRight, mid - 3 * u, statPaint);
         canvas.drawText(memText, statRight, mid + 13 * u, statPaint);
 
