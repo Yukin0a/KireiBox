@@ -25,6 +25,10 @@ final class KireiOverlayPalette {
     final int text;
     final int subText;
     final int faintText;
+    /** Live stats in the header: fine, high, critical. */
+    final int statOk;
+    final int statWarn;
+    final int statHigh;
     final int icon;
     final int cardFill;
     final int cardStroke;
@@ -49,6 +53,9 @@ final class KireiOverlayPalette {
             text = 0xFFF2F2F5;
             subText = 0xFFA4A4AE;
             faintText = 0xFF7C7C86;
+            statOk = 0xFFFFFFFF;
+            statWarn = 0xFFF5C451;
+            statHigh = 0xFFF07A7A;
             icon = 0xFFE4E4EA;
             cardFill = 0x14FFFFFF;
             cardStroke = 0x14FFFFFF;
@@ -69,6 +76,9 @@ final class KireiOverlayPalette {
             text = 0xFF18181D;
             subText = 0xFF6A6A74;
             faintText = 0xFF8E8E98;
+            statOk = 0xFF18181D;
+            statWarn = 0xFFB7791F;
+            statHigh = 0xFFD33A3A;
             icon = 0xFF2A2A31;
             cardFill = 0x0D000000;
             cardStroke = 0x0F000000;

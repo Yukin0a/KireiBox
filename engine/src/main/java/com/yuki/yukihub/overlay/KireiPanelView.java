@@ -28,7 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The card-table panel: a header with the game, live CPU / GPU / memory and play time, a 3×2 grid of
+ * The card-table panel: a header with the game, live CPU / memory and play time, a 3×2 grid of
  * cards, and pages that open inside the same panel (super resolution, menu settings and the
  * game's own menu).
  *
@@ -45,8 +45,6 @@ final class KireiPanelView extends View {
 
     interface Listener {
         void onCardTap(KireiMenuCard card);
-
-        void onCardLongPress(KireiMenuCard card);
 
         void onUpscaleSwitch(boolean enabled);
 
@@ -77,7 +75,6 @@ final class KireiPanelView extends View {
     private static final float MENU_SEP_H = 11f;
     private static final float RADIUS = 20f;
 
-    private static final long LONG_PRESS_MS = 420L;
     private static final int TARGET_NONE = -1;
     private static final int TARGET_BACK = 100;
     private static final int TARGET_SWITCH = 101;
@@ -122,6 +119,8 @@ final class KireiPanelView extends View {
     private String subtitle = "";
     private String cpuText = "CPU --";
     private String memText = "内存 --";
+    private int cpuLevel;
+    private int memLevel;
     private Bitmap cover;
     private Bitmap blur;
     private BitmapShader blurShader;
@@ -157,9 +156,7 @@ final class KireiPanelView extends View {
     private float downY;
     private float downScroll;
     private boolean scrolling;
-    private boolean longPressFired;
     private VelocityTracker velocity;
-    private final Runnable longPress = this::fireLongPress;
 
     KireiPanelView(Context context, Listener listener) {
         super(context);
@@ -317,11 +314,27 @@ final class KireiPanelView extends View {
         if (page == PAGE_MAIN) invalidate();
     }
 
-    void setStats(int cpuPercent, int gpuPercent, long rssMb) {
-        cpuText = (cpuPercent < 0 ? "CPU --" : "CPU " + cpuPercent + "%")
-                + (gpuPercent < 0 ? "" : "  GPU " + gpuPercent + "%");
+    /**
+     * CPU: under 50% fine, under 80% high, above that critical. Memory: share of the device's
+     * RAM (under 25% / under 40% / above); 1 GB / 2 GB when the total is unknown.
+     */
+    void setStats(int cpuPercent, long rssMb, long totalMb) {
+        cpuText = cpuPercent < 0 ? "CPU --" : "CPU " + cpuPercent + "%";
         memText = rssMb < 0 ? "内存 --" : "内存 " + rssMb + " MB";
+        cpuLevel = cpuPercent < 50 ? 0 : cpuPercent < 80 ? 1 : 2;
+        if (rssMb < 0) {
+            memLevel = 0;
+        } else if (totalMb > 0) {
+            double share = (double) rssMb / totalMb;
+            memLevel = share < 0.25 ? 0 : share < 0.40 ? 1 : 2;
+        } else {
+            memLevel = rssMb < 1024 ? 0 : rssMb < 2048 ? 1 : 2;
+        }
         if (page == PAGE_MAIN) invalidate();
+    }
+
+    private int statColor(int level) {
+        return level == 2 ? palette.statHigh : level == 1 ? palette.statWarn : palette.statOk;
     }
 
     void setCards(KireiMenuCard[] cards) {
@@ -555,10 +568,11 @@ final class KireiPanelView extends View {
         }
 
         float mid = top + HEADER * u / 2f;
-        statPaint.setColor(palette.faintText);
         float statRight = w - PAD * u;
-        float statWidth = Math.max(statPaint.measureText(cpuText.contains("GPU") ? "CPU 100%  GPU 100%" : "CPU 100%"), statPaint.measureText(memText));
+        float statWidth = Math.max(statPaint.measureText("CPU 100%"), statPaint.measureText(memText));
+        statPaint.setColor(statColor(cpuLevel));
         canvas.drawText(cpuText, statRight, mid - 3 * u, statPaint);
+        statPaint.setColor(statColor(memLevel));
         canvas.drawText(memText, statRight, mid + 13 * u, statPaint);
 
         float textLeft = left + coverW + 12 * u;
@@ -879,7 +893,6 @@ final class KireiPanelView extends View {
         downY = y;
         downScroll = menuScroll;
         scrolling = false;
-        longPressFired = false;
         if (!scroller.isFinished()) {
             // A tap that stops a fling only stops it.
             scroller.forceFinished(true);
@@ -888,9 +901,6 @@ final class KireiPanelView extends View {
             return;
         }
         pressedTarget = hitTest(x, y);
-        if (pressedTarget >= 0 && pressedTarget < cards.length && page == PAGE_MAIN) {
-            handler.postDelayed(longPress, LONG_PRESS_MS);
-        }
         invalidate();
     }
 
@@ -928,10 +938,9 @@ final class KireiPanelView extends View {
             return;
         }
         int target = pressedTarget;
-        handler.removeCallbacks(longPress);
         pressedTarget = TARGET_NONE;
         invalidate();
-        if (target == TARGET_NONE || longPressFired) return;
+        if (target == TARGET_NONE) return;
         if (page == PAGE_MAIN && target >= 0 && target < cards.length) {
             listener.onCardTap(cards[target]);
         } else if (target == TARGET_BACK) {
@@ -972,20 +981,10 @@ final class KireiPanelView extends View {
     }
 
     void cancelPress() {
-        handler.removeCallbacks(longPress);
         if (pressedTarget != TARGET_NONE) {
             pressedTarget = TARGET_NONE;
             invalidate();
         }
-    }
-
-    private void fireLongPress() {
-        int target = pressedTarget;
-        if (page != PAGE_MAIN || target < 0 || target >= cards.length) return;
-        longPressFired = true;
-        pressedTarget = TARGET_NONE;
-        invalidate();
-        listener.onCardLongPress(cards[target]);
     }
 
     boolean contains(float x, float y) {

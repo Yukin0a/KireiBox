@@ -825,18 +825,8 @@ public final class KireiOverlay {
         public void onCardTap(KireiMenuCard card) {
             switch (card.id) {
                 case UPSCALE:
-                    setUpscale(!prefs.upscaleEnabled(), prefs.upscaleTier());
-                    if (prefs.upscaleEnabled()) {
-                        String tier = KireiOverlayPrefs.UPSCALE_TIERS[prefs.upscaleTier()];
-                        if (!prefs.upscaleHintShown()) {
-                            prefs.markUpscaleHintShown();
-                            showToast("超分辨率已开启（" + tier + "）· 长按可调整档位");
-                        } else {
-                            showToast("超分辨率已开启（" + tier + "）");
-                        }
-                    } else {
-                        showToast("超分辨率已关闭");
-                    }
+                    panel.setUpscaleGpuMs(host.upscaleGpuMs());
+                    panel.showPage(KireiPanelView.PAGE_UPSCALE, true);
                     break;
                 case SETTINGS:
                     panel.showPage(KireiPanelView.PAGE_SETTINGS, true);
@@ -853,14 +843,6 @@ public final class KireiOverlay {
                     if (card.closesPanel) close();
                     host.onCardTapped(card);
                     break;
-            }
-        }
-
-        @Override
-        public void onCardLongPress(KireiMenuCard card) {
-            if (card.id == KireiMenuCard.Id.UPSCALE) {
-                panel.setUpscaleGpuMs(host.upscaleGpuMs());
-                panel.showPage(KireiPanelView.PAGE_UPSCALE, true);
             }
         }
 
