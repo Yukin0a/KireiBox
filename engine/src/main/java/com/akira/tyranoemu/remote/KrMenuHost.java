@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 
 import bridge.NativeBridge;
+import org.cocos2dx.lib.Cocos2dxRenderer;
 import org.tvp.kirikiri2.KR2Activity;
 
 /**
@@ -37,6 +38,26 @@ final class KrMenuHost implements KireiMenuHost {
     private Bitmap cover;
     private boolean coverLoaded;
     private int attachAttempts;
+    private volatile boolean upscaleUnsupported;
+    /** Super resolution pass after every engine frame (GL thread). */
+    private final Cocos2dxRenderer.FrameHook upscaleHook = new Cocos2dxRenderer.FrameHook() {
+        @Override
+        public void onContextCreated() {
+            NativeBridge.krUpscaleContextCreated();
+        }
+
+        @Override
+        public void afterFrame() {
+            if (upscaleUnsupported) return;
+            if (NativeBridge.krUpscaleFrame() == 0) {
+                upscaleUnsupported = true;
+                Cocos2dxRenderer.setFrameHook(null);
+                activity.runOnUiThread(() -> {
+                    if (overlay != null) overlay.upscaleUnavailable("这台设备的图形驱动不支持超分辨率（需要 OpenGL ES 3）");
+                });
+            }
+        }
+    };
 
     KrMenuHost(KirikiroidLauncherBaseActivity activity) {
         this.activity = activity;
@@ -149,6 +170,23 @@ final class KrMenuHost implements KireiMenuHost {
             default:
                 break;
         }
+    }
+
+    @Override
+    public void onUpscaleChanged(boolean enabled, int tier) {
+        if (upscaleUnsupported) return;
+        try {
+            NativeBridge.krUpscaleSet(enabled, tier);
+        } catch (Throwable error) {
+            Log.w(TAG, "krUpscaleSet failed", error);
+            return;
+        }
+        Cocos2dxRenderer.setFrameHook(enabled ? upscaleHook : null);
+    }
+
+    /** Leaving the game: no pass may outlive this activity. */
+    void release() {
+        Cocos2dxRenderer.setFrameHook(null);
     }
 
     @Override

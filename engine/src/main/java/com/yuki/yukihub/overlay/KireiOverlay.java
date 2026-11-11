@@ -81,7 +81,6 @@ public final class KireiOverlay {
     private ValueAnimator fabMove;
     private ValueAnimator fabFade;
     private int blurRequest;
-    private boolean upscaleNoticeShown;
     private HandlerThread blurThread;
     private Handler blurWorker;
     private final Runnable tuckRunnable = () -> setTucked(true);
@@ -182,8 +181,16 @@ public final class KireiOverlay {
         snapFab();
         fadeFab(1f, 200L);
         scheduleTuck();
+        // Super resolution is remembered per game and comes back on with it.
+        if (prefs.upscaleEnabled()) host.onUpscaleChanged(true, prefs.upscaleTier());
         // Learn the letterbox early, while the first scene (usually a bright logo) is up.
         handler.postDelayed(() -> captureSurface(null), 600L);
+    }
+
+    /** The host cannot run super resolution here: switch it off and say why. */
+    public void upscaleUnavailable(String reason) {
+        setUpscale(false, prefs.upscaleTier());
+        showToast(reason);
     }
 
     public boolean isOpen() {
@@ -251,7 +258,13 @@ public final class KireiOverlay {
         float x = right ? fabX - gap - panelW : fabX + fabSize() + gap;
         x = clamp(x, safeLeft + margin(), layer.getWidth() - safeRight - margin() - panelW);
         float y = clamp(fabCenterY() - panelH / 2f, safeTop + margin(), layer.getHeight() - safeBottom - margin() - panelH);
+        // Exact size up front, so the first frame never draws into a stale, smaller box.
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        params.width = (int) Math.ceil(panelW);
+        params.height = (int) Math.ceil(Math.max(availH, panel.mainHeight()));
+        panel.setLayoutParams(params);
         panel.setTranslationX(0f);
+        panel.setTranslationY(0f);
         panel.setX(x);
         panel.setY(y);
         revealPanel();
@@ -261,21 +274,25 @@ public final class KireiOverlay {
         handler.postDelayed(clockTick, 1000L - SystemClock.elapsedRealtime() % 1000L);
     }
 
+    /**
+     * Fades and scales the panel in from the button side. No slide and no temporary hardware
+     * layer: some vendor renderers leave the strip a sliding layer newly covers undrawn.
+     */
     private void revealPanel() {
-        float shift = (right ? 10f : -10f) * dp;
-        float targetX = panel.getX();
         panel.animate().cancel();
         panel.setVisibility(View.VISIBLE);
         panel.setPivotX(right ? panel.panelWidth() : 0f);
         panel.setPivotY(panel.currentHeight() / 2f);
         panel.setAlpha(0f);
-        panel.setScaleX(0.96f);
-        panel.setScaleY(0.96f);
-        panel.setX(targetX + shift);
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).x(targetX)
+        panel.setScaleX(0.95f);
+        panel.setScaleY(0.95f);
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .setDuration(150L)
                 .setInterpolator(EASE_OUT)
-                .withLayer()
+                .withEndAction(() -> {
+                    panel.invalidate();
+                    layer.invalidate();
+                })
                 .start();
     }
 
@@ -290,7 +307,7 @@ public final class KireiOverlay {
         panel.animate().cancel();
         if (panel.getVisibility() == View.VISIBLE) {
             panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110L)
-                    .setInterpolator(EASE).withLayer()
+                    .setInterpolator(EASE)
                     .withEndAction(() -> {
                         if (open) return;
                         panel.setVisibility(View.GONE);
@@ -644,13 +661,15 @@ public final class KireiOverlay {
                 case UPSCALE:
                     setUpscale(!prefs.upscaleEnabled(), prefs.upscaleTier());
                     if (prefs.upscaleEnabled()) {
-                        if (!upscaleNoticeShown) {
-                            upscaleNoticeShown = true;
-                            showToast("超分辨率预览版：画面处理还没有接入，目前只保存设置");
-                        } else if (!prefs.upscaleHintShown()) {
+                        String tier = KireiOverlayPrefs.UPSCALE_TIERS[prefs.upscaleTier()];
+                        if (!prefs.upscaleHintShown()) {
                             prefs.markUpscaleHintShown();
-                            showToast("长按超分辨率可以调整档位");
+                            showToast("超分辨率已开启（" + tier + "）· 长按可调整档位");
+                        } else {
+                            showToast("超分辨率已开启（" + tier + "）");
                         }
+                    } else {
+                        showToast("超分辨率已关闭");
                     }
                     break;
                 case SETTINGS:

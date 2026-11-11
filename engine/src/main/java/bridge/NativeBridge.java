@@ -95,6 +95,18 @@ public final class NativeBridge {
      */
     public static native int krMenuClick(int[] path);
 
+    /** Switches super resolution; tiers as in KireiOverlayPrefs. Any thread. */
+    public static native void krUpscaleSet(boolean enabled, int tier);
+
+    /**
+     * Runs the super resolution pass over the frame the engine just drew (GL thread, before the
+     * swap). 1 = done or nothing to do, 0 = the device has no OpenGL ES 3.
+     */
+    public static native int krUpscaleFrame();
+
+    /** GL thread: a new GL context replaced the old one. */
+    public static native void krUpscaleContextCreated();
+
     /** Called by the native TVPMainScene update hook after doStartup has returned. */
     private static void onKrkrGameReady() {
         Runnable listener = krkrGameReadyListener;

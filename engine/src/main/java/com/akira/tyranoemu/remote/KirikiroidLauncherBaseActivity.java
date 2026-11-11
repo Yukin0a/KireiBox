@@ -698,6 +698,7 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
             launchLogView = null;
             if (launchStage != null) launchStage.stopAnimations();
             launchStage = null;
+            if (menuHost != null) menuHost.release();
             if (menuOverlay != null) menuOverlay.detach();
             menuOverlay = null;
             menuHost = null;

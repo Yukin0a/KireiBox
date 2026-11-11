@@ -7,10 +7,10 @@ import android.content.SharedPreferences;
 final class KireiOverlayPrefs {
     static final String[] UPSCALE_TIERS = {"锐化", "标准", "动画", "高画质"};
     static final String[] UPSCALE_TIER_NOTES = {
-            "最省电，只做轻度锐化",
-            "动态画面默认，耗电低",
-            "立绘和线条更清晰",
-            "画质最高，只用于静止画面",
+            "锐化：只做自适应锐化，几乎不增加耗电。",
+            "标准：双三次放大加轻度锐化，耗电低。",
+            "动画：边缘自适应放大，立绘和线条更干净。",
+            "高画质：边缘自适应放大加强锐化，画面最清晰，耗电稍高。",
     };
     static final int DEFAULT_TIER = 1;
 

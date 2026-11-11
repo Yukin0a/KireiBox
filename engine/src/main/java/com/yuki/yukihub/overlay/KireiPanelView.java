@@ -198,7 +198,8 @@ final class KireiPanelView extends View {
     void fit(float maxW, float maxH) {
         maxHeight = maxH;
         float heightDp = maxH / dp;
-        float cap = Math.max(1f, Math.min(1.3f, heightDp / 380f));
+        // 0.9 of the design size on phones; tablets grow a little.
+        float cap = Math.max(0.9f, Math.min(1.2f, heightDp / 420f));
         float s3 = Math.min(cap, Math.min(maxH * 0.94f / (mainHeightUnits(3) * dp), maxW / (widthUnits(3) * dp)));
         int newColumns = 3;
         float s = s3;
@@ -279,7 +280,7 @@ final class KireiPanelView extends View {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (animatedHeight < 0f) animatedHeight = contentHeight();
         float height = Math.max(maxHeightOrScreen(), mainHeight());
-        setMeasuredDimension(Math.round(panelWidth()), Math.round(height));
+        setMeasuredDimension((int) Math.ceil(panelWidth()), (int) Math.ceil(height));
     }
 
     // ---- state ---------------------------------------------------------------------------------
@@ -797,7 +798,8 @@ final class KireiPanelView extends View {
         if (upscaleNote == null || upscaleNoteTier != upscaleTier) {
             upscaleNoteTier = upscaleTier;
             upscaleNote = note(KireiOverlayPrefs.UPSCALE_TIER_NOTES[upscaleTier]
-                    + "，只对这个游戏生效。\n预览版：画面处理还没有接入，开关和档位目前只会保存，画面不会变化。");
+                    + "\n按游戏原生分辨率重建画面后再放大，只对这个游戏生效，切换立即生效。"
+                    + "游戏分辨率接近屏幕时只做锐化。");
         }
         return upscaleNote;
     }

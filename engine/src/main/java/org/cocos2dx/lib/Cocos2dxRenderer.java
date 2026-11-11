@@ -14,6 +14,18 @@ public class Cocos2dxRenderer implements GLSurfaceView.Renderer {
         void onFrameRendered();
     }
 
+    /** Runs on the GL thread around each frame, e.g. a post-processing pass before the swap. */
+    public interface FrameHook {
+        /** A new GL context was created (also after the app returns from the background). */
+        void onContextCreated();
+
+        /** The engine finished drawing a frame; the swap follows. */
+        void afterFrame();
+    }
+
+    private static volatile FrameHook sFrameHook;
+    private static volatile boolean sContextNotified;
+
     private static volatile long sAnimationInterval = 16666666L;
     /** 下一帧的绝对截止时间（System.nanoTime 基准） */
     private long mNextFrameDeadline;
@@ -52,6 +64,11 @@ public class Cocos2dxRenderer implements GLSurfaceView.Renderer {
     private static native void nativeInsertText(String text);
     private static native void nativeDeleteBackward();
     private static native String nativeGetContentText();
+
+    /** Installs or (with null) removes the frame hook. */
+    public static void setFrameHook(FrameHook hook) {
+        sFrameHook = hook;
+    }
 
     public static void setAnimationInterval(float interval) {
         sAnimationInterval = (long) (interval * 1000000000.0f);
@@ -115,6 +132,7 @@ public class Cocos2dxRenderer implements GLSurfaceView.Renderer {
         }
 
         nativeInit(mScreenWidth, mScreenHeight);
+        sContextNotified = false;
         mNextFrameDeadline = System.nanoTime() + sAnimationInterval;
         // 跨 EGL 生命周期兜底：60fps + eglSwapInterval 成功场景下 onDrawFrame 不进入 if 块，
         // Thread.interrupted() 永不被调用；此处消费可能残留的中断标志，避免跨 EGL 重建透传。
@@ -175,6 +193,14 @@ public class Cocos2dxRenderer implements GLSurfaceView.Renderer {
         }
 
         nativeRender();
+        FrameHook hook = sFrameHook;
+        if (hook != null) {
+            if (!sContextNotified) {
+                sContextNotified = true;
+                hook.onContextCreated();
+            }
+            hook.afterFrame();
+        }
         if (mListener != null) mListener.onFrameRendered();
     }
 }
