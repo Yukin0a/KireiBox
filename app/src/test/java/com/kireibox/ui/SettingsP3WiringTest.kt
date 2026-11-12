@@ -19,13 +19,25 @@ class SettingsP3WiringTest {
     private val all: String by lazy { UiSourceFiles.all() }
 
     @Test
-    fun rootPageLeadsWithTheOverviewCardThenTheBentoBoard() {
-        // The overview card comes first, then the bento board of categories (SettingsBento.kt).
+    fun rootPageLeadsWithTheOverviewCardThenFourGroupsInOrder() {
+        // P3: each root group is its own composable, called in order after the overview card and
+        // declared in the same order (their titles follow each other through the file).
         val file = UiSourceFiles.file("SettingsRootPage.kt")
         val root = slice(file, "internal fun SettingsRootPage(", "\n@Composable")
         val overview = root.indexOf("SettingsOverviewCard(")
         assertTrue("overview card missing", overview >= 0)
-        assertTrue("the board follows the overview card", root.indexOf("SettingsBentoBoard(", overview) > overview)
+        var previous = overview
+        listOf("SettingsPersonalGroup(", "SettingsGamesGroup(", "SettingsSystemGroup(", "SettingsAboutGroup(").forEach { call ->
+            val at = root.indexOf(call, previous)
+            assertTrue("$call must follow the previous group", at > previous)
+            previous = at
+        }
+        previous = file.indexOf("internal fun SettingsRootPage(")
+        listOf("title = \"个性化\"", "title = \"游戏\"", "title = \"系统\"", "title = \"关于\"").forEach { title ->
+            val at = file.indexOf(title, previous)
+            assertTrue("group $title must follow the previous group", at > previous)
+            previous = at
+        }
     }
 
     @Test

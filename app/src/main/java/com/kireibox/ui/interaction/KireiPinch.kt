@@ -2,7 +2,6 @@ package com.kireibox.ui.interaction
 
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,35 +9,28 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.dp
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiElevation
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.kireiE3Shadow
-import kotlin.math.ln
-import kotlin.math.roundToInt
 
-// 捏合缩放: pinch the shelf to choose how many covers fit a row. The grid follows the fingers as a
-// live zoom; on release it snaps to the nearest column count and the cards glide to their new places.
+// 捏合缩放: pinch the shelf to change how many covers fit a row, one level per pinch. The grid zooms
+// with the fingers toward the next level's card size; release past 40% to switch, and the new layout
+// takes over at exactly the size the old one reached.
 
 /**
  * Two-finger pinch on a scrolling container. One finger is left alone (the list scrolls); as soon as
@@ -74,10 +66,52 @@ internal fun Modifier.kireiPinch(
         }
     }
 
-/** Column steps for a pinch: spreading the fingers by 30% removes a column, pinching 30% adds one. */
-internal fun pinchColumnDelta(scale: Float): Int = -(ln(scale.coerceIn(.2f, 5f)) / ln(PINCH_STEP)).roundToInt()
+/**
+ * One pinch, one level (the photo-grid model of Google Photos / iOS Photos). Spreading the fingers
+ * heads for one column fewer, pinching for one more; [progress] is how far the cards have grown or
+ * shrunk toward their size at that level, where the grid's live [visualScale] stops (with a little
+ * rubber band past it). Release past [COMMIT] switches, otherwise it springs back. The label and the
+ * switch both read this one value, so what the pill says is what the shelf becomes.
+ */
+internal data class PinchMorph(
+    val columns: Int,
+    val target: Int,
+    val progress: Float,
+    val visualScale: Float,
+) {
+    val commit: Boolean get() = target != columns && progress >= COMMIT
 
-private const val PINCH_STEP = 1.3f
+    /** Card width at [target] over card width now: the zoom at which both layouts match. */
+    val ratio: Float get() = columns.toFloat() / target
+
+    companion object {
+        const val COMMIT = .4f
+        private const val RUBBER = .15f
+
+        fun of(
+            columns: Int,
+            scale: Float,
+            minColumns: Int,
+            maxColumns: Int,
+        ): PinchMorph {
+            val spreading = scale >= 1f
+            val target = if (spreading) (columns - 1).coerceAtLeast(minColumns) else (columns + 1).coerceAtMost(maxColumns)
+            if (target == columns) {
+                // Already at the end of the range: a short rubber band, nothing to switch to.
+                return PinchMorph(columns, columns, 0f, 1f + (scale - 1f) * RUBBER)
+            }
+            val ratio = columns.toFloat() / target
+            val progress = ((scale - 1f) / (ratio - 1f)).coerceIn(0f, 1f)
+            val visual =
+                when {
+                    spreading && scale > ratio -> ratio + (scale - ratio) * RUBBER
+                    !spreading && scale < ratio -> ratio - (ratio - scale) * RUBBER
+                    else -> scale
+                }
+            return PinchMorph(columns, target, progress, visual)
+        }
+    }
+}
 
 /** The user's column offset over the layout's own count, kept across launches. */
 internal object LibraryDensityStore {
@@ -103,57 +137,30 @@ internal object LibraryDensityStore {
 }
 
 /**
- * While pinching: a glass card showing the shelf to come — one mini column per column, filling in
- * or dropping out as the fingers move — and the count beneath. Spread = bigger covers, pinch = more.
+ * Small pill at the top while pinching: the current count, and once the release would switch,
+ * the count it switches to (accent) — the same [PinchMorph] the release reads.
  */
 @Composable
-internal fun PinchColumnsIndicator(
-    visible: Boolean,
-    columns: Int,
-    maxColumns: Int,
+internal fun PinchLevelPill(
+    morph: PinchMorph?,
     colors: KireiColors,
     modifier: Modifier = Modifier,
 ) {
-    val shown by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 140 else 220), label = "pinchIndicator")
+    val shown by animateFloatAsState(if (morph != null) 1f else 0f, tween(160), label = "pinchPill")
+    var last by remember { mutableStateOf(morph) }
+    if (morph != null) last = morph
+    val m = last ?: return
     if (shown == 0f) return
-    Column(
-        modifier
-            .graphicsLayer {
-                alpha = shown
-                val s = .9f + .1f * shown
-                scaleX = s
-                scaleY = s
-            }
-            .kireiE3Shadow(KireiShapes.xl, colors.isDark)
-            .background(colors.surfaceOverlay, KireiShapes.xl)
-            .border(KireiElevation.strokeWidth, colors.strokeStrong, KireiShapes.xl)
-            .padding(horizontal = KireiSpacing.lg, vertical = KireiSpacing.md),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Fixed-width stage: the mini columns share it, so fewer columns look wider (bigger covers).
-        Row(
-            Modifier.width(StageWidth).height(StageHeight),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            for (i in 0 until maxColumns) {
-                val on by animateFloatAsState(if (i < columns) 1f else 0f, spring(dampingRatio = .75f, stiffness = 420f), label = "pinchColumn")
-                if (on > .001f) {
-                    Box(
-                        Modifier.weight(on.coerceAtLeast(.001f)).fillMaxHeight().graphicsLayer { alpha = on }
-                            .background(colors.accent, KireiShapes.xs),
-                    )
-                }
-            }
-        }
-        Text(
-            "$columns 列",
-            color = colors.text,
-            style = AppleTypography.headlineMedium,
-            modifier = Modifier.padding(top = KireiSpacing.xs),
-        )
-        Text("张开放大封面 · 捏合显示更多", color = colors.secondary, style = AppleTypography.labelMedium)
-    }
+    val commit = morph?.commit == true
+    Text(
+        if (commit) "松手切换为 ${m.target} 列" else "${m.columns} 列",
+        color = if (commit) colors.onAccent else colors.text,
+        style = AppleTypography.labelLarge,
+        modifier =
+            modifier.graphicsLayer { alpha = shown }
+                .kireiE3Shadow(KireiShapes.full, colors.isDark)
+                .background(if (commit) colors.accent else colors.surfaceOverlay, KireiShapes.full)
+                .border(KireiElevation.strokeWidth, colors.strokeStrong, KireiShapes.full)
+                .padding(horizontal = KireiSpacing.md, vertical = KireiSpacing.xs),
+    )
 }
-
-private val StageWidth = 168.dp
-private val StageHeight = 56.dp

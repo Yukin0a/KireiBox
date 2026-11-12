@@ -4,6 +4,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +24,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.kireibox.data.UpdateUiState
 import com.kireibox.ui.KireiBackPolicy
 import com.kireibox.ui.KireiSettingsPage
+import com.kireibox.ui.KireiUiState
+import com.kireibox.ui.KireiViewModel
 import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiListGroup
 import com.kireibox.ui.common.KireiListRow
 import com.kireibox.ui.common.KireiListRowSpec
 import com.kireibox.ui.common.KireiRowTone
@@ -27,12 +35,14 @@ import com.kireibox.ui.common.KireiRowTrailing
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTileColor
 import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.library.coverAttentionCount
+import com.yuki.yukihub.BuildConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Settings root: large title, overview card, then the bento board of categories (SettingsBento.kt).
-// Every category tile has its own hue (spec §2.3), so no two tiles on the root look alike.
+// Settings root: large title, overview card, then 外观 / 封面 / 引擎 / 游戏目录与权限 / 关于.
+// Every category row has its own tile hue (spec §2.3), so no two rows on the root look alike.
 
 @Composable
 internal fun SettingsRootPage(context: SettingsPageContext) {
@@ -80,8 +90,91 @@ internal fun SettingsRootPage(context: SettingsPageContext) {
             ),
         )
         Spacer(Modifier.height(KireiSpacing.groupGap))
-        // 外观 / 封面 / 引擎 / 目录与权限 / 关于 / 检查更新 as a bento board (SettingsBento.kt).
-        SettingsBentoBoard(state, viewModel, rows)
+        SettingsPersonalGroup(state, rows)
+        SettingsGamesGroup(state, rows)
+        SettingsSystemGroup(rows)
+        SettingsAboutGroup(state, viewModel, rows)
+    }
+}
+
+/** Appearance owns both app-wide display and Home controls. */
+@Composable
+private fun SettingsPersonalGroup(
+    state: KireiUiState,
+    rows: SettingsCategoryRowContext,
+) {
+    KireiListGroup(rows.colors, SettingsGroupSpacing, title = "个性化") {
+        item {
+            SettingsCategoryRow(
+                KireiSettingsPage.APPEARANCE,
+                SettingsCategoryRowSpec(Icons.Rounded.Palette, "外观", null, KireiTileColor.PINK, value = state.settings?.themeMode?.displayName),
+                rows,
+            )
+        }
+    }
+}
+
+/** 游戏: cover management and global engine settings. Accounts live inside the cover page. */
+@Composable
+private fun SettingsGamesGroup(
+    state: KireiUiState,
+    rows: SettingsCategoryRowContext,
+) {
+    // Review + failed tasks: a failed automatic match still needs the user, so it lights the row.
+    val attention = state.coverAttentionCount
+    // No footer: the attention badge explains itself whenever it shows.
+    KireiListGroup(rows.colors, SettingsGroupSpacing, title = "游戏") {
+        item {
+            SettingsCategoryRow(
+                KireiSettingsPage.COVERS,
+                SettingsCategoryRowSpec(
+                    Icons.Rounded.CollectionsBookmark,
+                    "封面",
+                    if (attention > 0) "$attention 个封面待处理" else null,
+                    KireiTileColor.TEAL,
+                    badgeCount = attention,
+                ),
+                rows,
+            )
+        }
+        item {
+            SettingsCategoryRow(KireiSettingsPage.ENGINES, SettingsCategoryRowSpec(Icons.Rounded.Gamepad, "全局引擎设置", null, KireiTileColor.ORANGE), rows)
+        }
+    }
+}
+
+/** 系统: 游戏目录与权限 (scan roots, grants, auto refresh). */
+@Composable
+private fun SettingsSystemGroup(rows: SettingsCategoryRowContext) {
+    KireiListGroup(rows.colors, SettingsGroupSpacing, title = "系统") {
+        item {
+            SettingsCategoryRow(
+                KireiSettingsPage.LIBRARY,
+                SettingsCategoryRowSpec(Icons.Rounded.Folder, "游戏目录与权限", null, KireiTileColor.GREEN),
+                rows,
+            )
+        }
+    }
+}
+
+/** 关于: 关于 KireiBox and the manual 检查更新 command (the current version as its subtitle). */
+@Composable
+private fun SettingsAboutGroup(
+    state: KireiUiState,
+    viewModel: KireiViewModel,
+    rows: SettingsCategoryRowContext,
+) {
+    KireiListGroup(rows.colors, SettingsGroupSpacing, title = "关于") {
+        item {
+            SettingsCategoryRow(KireiSettingsPage.ABOUT, SettingsCategoryRowSpec(Icons.Rounded.Info, "关于 KireiBox", null, KireiTileColor.GRAY), rows)
+        }
+        item {
+            KireiListRow(
+                updateRowSpec(state.updateState, KireiTileColor.INDIGO, "当前版本 ${BuildConfig.VERSION_NAME}").withCategoryMetrics(resolveSettingsCategoryRowMetrics(rows.orientation)),
+                rows.colors,
+                onClick = { viewModel.updates.checkForUpdates(manual = true) },
+            )
+        }
     }
 }
 

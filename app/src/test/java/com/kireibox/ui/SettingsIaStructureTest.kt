@@ -79,13 +79,13 @@ class SettingsIaStructureTest {
     @Test
     fun theRootPersonalGroupHoldsAppearanceAndHomeOnly() {
         val root = UiSourceFiles.file("SettingsRootPage.kt")
-        val board = UiSourceFiles.file("SettingsBento.kt")
-        // The board opens exactly these category pages, in this order; 首页 settings live inside 外观.
+        val personal = functionBody(root, "SettingsPersonalGroup")
         assertEquals(
-            listOf("APPEARANCE", "COVERS", "ENGINES", "LIBRARY", "ABOUT"),
-            Regex("""BentoTileSpec\(\s*KireiSettingsPage\.([A-Z_]+),""").findAll(board).map { it.groupValues[1] }.toList(),
+            listOf("APPEARANCE"),
+            Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.([A-Z_]+),""").findAll(personal).map { it.groupValues[1] }.toList(),
         )
-        assertFalse("no inline setting on the root", Regex("""viewModel\.\w+::set""").containsMatchIn(root + board))
+        assertFalse("no inline setting on the root", Regex("""viewModel\.\w+::set""").containsMatchIn(root))
+        listOf("SettingsGamesGroup(", "SettingsSystemGroup(", "SettingsAboutGroup(").forEach { assertTrue(it, root.contains(it)) }
     }
 
     @Test

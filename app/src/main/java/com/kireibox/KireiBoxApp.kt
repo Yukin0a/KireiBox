@@ -5,15 +5,10 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -44,7 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.AccentChoice
 import com.kireibox.data.Game
@@ -356,56 +350,53 @@ fun KireiBoxApp(
                                         }
                                     else ->
                                         Box(Modifier.fillMaxSize()) {
-                                            // Tabs slide toward the side of the dock they live on, with a soft
-                                            // zoom: the page you leave sinks back, the new one rises to meet you.
+                                            // The new tab fades in on top while the old one stays fully opaque under
+                                            // it until covered: no moment where both are half-transparent over the
+                                            // bare background (the flash between the dark home and the light pages).
                                             AnimatedContent(
                                                 targetState = state.tab,
                                                 transitionSpec = {
                                                     if (reducedMotion) {
                                                         fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                                     } else {
-                                                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                                        (
-                                                            fadeIn(tween(240, delayMillis = 40)) +
-                                                                scaleIn(spring(dampingRatio = .85f, stiffness = 300f), initialScale = .965f) +
-                                                                slideInHorizontally(spring(dampingRatio = .9f, stiffness = 320f, visibilityThreshold = IntOffset.VisibilityThreshold)) {
-                                                                    direction * it / 12
-                                                                }
-                                                        ) togetherWith (
-                                                            fadeOut(tween(150)) +
-                                                                scaleOut(tween(200), targetScale = .975f) +
-                                                                slideOutHorizontally(tween(200)) { -direction * it / 16 }
+                                                        ContentTransform(
+                                                            targetContentEnter = fadeIn(tween(TAB_FADE_MS)),
+                                                            initialContentExit = fadeOut(tween(0, delayMillis = TAB_FADE_MS)),
+                                                            targetContentZIndex = 1f,
                                                         )
                                                     }
                                                 },
                                                 label = "mainNavigation"
                                             ) { tab ->
-                                                when (tab) {
-                                                    KireiTab.HOME ->
-                                                        HomePage(
-                                                            state = state, colors = colors, haze = haze, viewModel = viewModel,
-                                                            actions = stageActions, layoutMode = layoutMode, safeDrawingPadding = safeDrawingPadding,
-                                                            bottomContentPadding = responsiveDockContentPadding,
-                                                            navigationBottom = navigationBottom,
-                                                            statusBarBottomDp = statusBarBottomDp,
-                                                            displayCutout = displayCutout,
-                                                            adaptiveMetrics = adaptiveMetrics,
-                                                            windowClass = windowClass,
-                                                            currentSpotlightPage = homeSpotlightPage,
-                                                            onSpotlightPageChanged = viewModel::setHomeSpotlightPage,
-                                                            onOpenOverview = openPlayTimeOverview,
-                                                        )
-                                                    KireiTab.GAMES ->
-                                                        LibraryPage(
-                                                            state, colors, haze, viewModel, stageActions, removingGameId, layoutMode,
-                                                            safeDrawingPadding, libraryDockContentPadding, adaptiveMetrics, windowClass
-                                                        ) { removeGame = it }
-                                                    KireiTab.SETTINGS ->
-                                                        SettingsPage(
-                                                            state, colors, haze, viewModel, stageActions, layoutMode,
-                                                            safeDrawingPadding, responsiveDockContentPadding, adaptiveMetrics,
-                                                            onOpenPlayTimeOverview = openPlayTimeOverview,
-                                                        )
+                                                // Opaque page: the incoming tab fully covers the outgoing one while it fades in.
+                                                Box(Modifier.fillMaxSize().background(colors.background)) {
+                                                    when (tab) {
+                                                        KireiTab.HOME ->
+                                                            HomePage(
+                                                                state = state, colors = colors, haze = haze, viewModel = viewModel,
+                                                                actions = stageActions, layoutMode = layoutMode, safeDrawingPadding = safeDrawingPadding,
+                                                                bottomContentPadding = responsiveDockContentPadding,
+                                                                navigationBottom = navigationBottom,
+                                                                statusBarBottomDp = statusBarBottomDp,
+                                                                displayCutout = displayCutout,
+                                                                adaptiveMetrics = adaptiveMetrics,
+                                                                windowClass = windowClass,
+                                                                currentSpotlightPage = homeSpotlightPage,
+                                                                onSpotlightPageChanged = viewModel::setHomeSpotlightPage,
+                                                                onOpenOverview = openPlayTimeOverview,
+                                                            )
+                                                        KireiTab.GAMES ->
+                                                            LibraryPage(
+                                                                state, colors, haze, viewModel, stageActions, removingGameId, layoutMode,
+                                                                safeDrawingPadding, libraryDockContentPadding, adaptiveMetrics, windowClass
+                                                            ) { removeGame = it }
+                                                        KireiTab.SETTINGS ->
+                                                            SettingsPage(
+                                                                state, colors, haze, viewModel, stageActions, layoutMode,
+                                                                safeDrawingPadding, responsiveDockContentPadding, adaptiveMetrics,
+                                                                onOpenPlayTimeOverview = openPlayTimeOverview,
+                                                            )
+                                                    }
                                                 }
                                             }
                                         }
@@ -592,6 +583,9 @@ fun KireiBoxApp(
         }
     }
 }
+
+/** Tab switch: the incoming page's fade-in; the outgoing page is removed when it ends. */
+private const val TAB_FADE_MS = 200
 
 /**
  * The single construction site of the app palette: maps the resolved theme ([LocalAppleColors],

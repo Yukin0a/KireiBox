@@ -194,8 +194,8 @@ internal fun ImmersivePlayButton(
 }
 
 /**
- * The play button's face, red / black / white / gray: frosted glass made of the blurred cover (gray
- * when there is none) under a near-black tint, a white hairline and an outer red ring. The fill is
+ * The play button's face, black / white / gray: frosted glass made of the blurred cover (gray
+ * when there is none) under a near-black tint, a white hairline and a soft gray outer ring. The fill is
  * a rounded rect drawn as vector paths (no layer clip), so a tilted card keeps a clean edge.
  */
 private fun DrawScope.drawFrostedPlayFace(
@@ -224,18 +224,19 @@ private fun DrawScope.drawFrostedPlayFace(
         drawRect(PlayTint)
     }
     drawRoundRect(PlayHairline, cornerRadius = radius, style = Stroke(stroke))
+    // A second, soft gray ring just outside: separates the dark disc from a dark cover.
     val ring = stroke * 2.2f
     drawRoundRect(
-        PlayRed,
+        PlayOuterRing,
         topLeft = Offset(-ring, -ring),
         size = Size(size.width + ring * 2f, size.height + ring * 2f),
         cornerRadius = CornerRadius(size.height / 2f + ring),
-        style = Stroke(stroke * 2f),
+        style = Stroke(stroke * 1.5f),
     )
 }
 
 private const val FROST_SIZE_PX = 96
-private val PlayRed = Color(0xFFE5383B)
+private val PlayOuterRing = Color(0x99B8B8BE)
 private val PlayTint = Color(0xB3121214)
 private val PlayFallbackGray = Color(0xFF55555B)
 private val PlayHairline = Color.White.copy(alpha = .55f)

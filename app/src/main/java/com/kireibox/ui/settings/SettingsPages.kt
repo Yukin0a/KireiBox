@@ -1,14 +1,13 @@
 package com.kireibox.ui.settings
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
@@ -66,15 +65,15 @@ internal fun SettingsPage(
                     } else {
                         -1
                     }
-                // The new page glides in on a spring; the old one sinks back a little as it leaves.
-                (
-                    fadeIn(tween(220)) +
-                        slideInHorizontally(spring(dampingRatio = .86f, stiffness = 340f, visibilityThreshold = IntOffset.VisibilityThreshold)) { width ->
-                            direction * (width / 6)
-                        }
-                ) togetherWith (
-                    fadeOut(tween(160)) + scaleOut(tween(220), targetScale = .96f) +
-                        slideOutHorizontally(tween(220)) { width -> -direction * (width / 14) }
+                // The new page glides in over the old one, which fades out under it: same background, no flash.
+                ContentTransform(
+                    targetContentEnter =
+                        fadeIn(tween(180)) +
+                            slideInHorizontally(spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = IntOffset.VisibilityThreshold)) { width ->
+                                direction * (width / 8)
+                            },
+                    initialContentExit = fadeOut(tween(90)),
+                    targetContentZIndex = 1f,
                 )
             }
         },
