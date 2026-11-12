@@ -11,6 +11,7 @@ object HomeGalleryGeometryPolicy {
         when (renderKind) {
             HomeRenderKind.IMMERSIVE_PORTRAIT,
             HomeRenderKind.COMPONENTS_PORTRAIT,
+            HomeRenderKind.SHELF,
             -> HomeOrientation.PORTRAIT
             HomeRenderKind.IMMERSIVE_LANDSCAPE,
             HomeRenderKind.COMPONENTS_LANDSCAPE,

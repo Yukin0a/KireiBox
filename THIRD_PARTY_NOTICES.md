@@ -38,6 +38,15 @@ Projects consulted or used for the in-game menu and the super resolution (超分
 | Kirikiroid2 source | [zeas2/Kirikiroid2](https://github.com/zeas2/Kirikiroid2) | Combined work, see upstream | Used in code as an interface reference: `GameMainMenu.cpp`, `InGameMenuForm.cpp`, `MenuItemIntf.h`, `MenuItemImpl.h`, `MainScene.cpp` and the TJS2 headers describe the engine's menu, window layer and object layouts that `engine/src/main/cpp/krkr_bridge.cpp` reads from the bundled engine binaries. No upstream code copied |
 | Kirikiroid2Yuri source | [YuriSizuku/Kirikiroid2Yuri](https://github.com/YuriSizuku/Kirikiroid2Yuri) | Combined work, see upstream | Interface reference only: `MainScene.cpp` (`TVPDrawSceneOnce`, virtual mouse cursor node, `TVPWindowLayer`) and `android/AndroidUtils.cpp` (`TVPForceSwapBuffer`) show which frames the engine presents itself and in what order it draws the game picture and cursor; `krkr_bridge.cpp` hooks those GL/EGL calls accordingly. No upstream code copied |
 
+## Home shelf references
+
+Projects consulted for the 书架1 / 书架2 home (`app/src/main/java/com/kireibox/ui/home/Shelf*.kt`). Nothing listed here was copied into this repository.
+
+| Project | Upstream | License | How KireiBox uses it |
+| --- | --- | --- | --- |
+| AndroidX Palette | [androidx/palette](https://developer.android.com/jetpack/androidx/releases/palette) | Apache-2.0 | Reference only: the idea of six target swatches (vibrant / muted × dark / normal / light) with saturation and lightness targets. `ShelfPalette.kt` is KireiBox's own bucketing and scoring; the library is not a dependency and no source is copied |
+| Japanese bunko spine and obi conventions (電撃文庫, MF文庫J, 新潮文庫, 岩波文庫) | Printed books, observed | — | Reference only for the label layout (publisher mark, vertical title, catalogue number, obi band). No artwork, logos or text from these imprints are used |
+
 ## Native binary inventory
 
 The following SHA-256 values identify every committed prebuilt `.so` file. Sizes are decimal bytes.

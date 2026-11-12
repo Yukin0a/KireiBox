@@ -15,6 +15,9 @@ enum class HomeRenderKind {
     IMMERSIVE_LANDSCAPE,
     COMPONENTS_PORTRAIT,
     COMPONENTS_LANDSCAPE,
+
+    /** 书架1 / 书架2: one Canvas scene that adapts to either orientation. */
+    SHELF,
 }
 
 enum class HomeContentDensity {
@@ -275,6 +278,7 @@ object HomePresentationPolicy {
                     HomeOrientation.PORTRAIT -> HomeRenderKind.COMPONENTS_PORTRAIT
                     HomeOrientation.LANDSCAPE -> HomeRenderKind.COMPONENTS_LANDSCAPE
                 }
+            HomePresentationMode.SHELF_LAYERED, HomePresentationMode.SHELF_REFINED -> HomeRenderKind.SHELF
         }
     }
 

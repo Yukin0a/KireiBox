@@ -51,6 +51,7 @@ import com.kireibox.data.DashboardLayout
 import com.kireibox.data.DashboardLayouts
 import com.kireibox.data.DashboardProfile
 import com.kireibox.data.DashboardWidgetType
+import com.kireibox.data.HomePresentationMode
 import com.kireibox.data.ImmersiveGallerySettings
 import com.kireibox.data.MotionMode
 import com.kireibox.data.SpotlightSource
@@ -112,7 +113,22 @@ internal fun HomePage(
                 sizeClass = windowClass.homeSizeClass(),
             )
         val profile = ResponsiveLayoutPolicy.dashboardPresentation(layoutMode, maxHeight.value).profile
-        if (kind == HomeRenderKind.IMMERSIVE_PORTRAIT || kind == HomeRenderKind.IMMERSIVE_LANDSCAPE) {
+        if (kind == HomeRenderKind.SHELF) {
+            ShelfHome(
+                games = LibraryOverviewPolicy.sorted(state.games, LibraryOverviewSort.RECENT),
+                variant =
+                    if (state.settings?.homePresentationMode == HomePresentationMode.SHELF_REFINED) {
+                        ShelfVariant.REFINED
+                    } else {
+                        ShelfVariant.LAYERED
+                    },
+                colors = colors,
+                actions = actions,
+                safeDrawingPadding = safeDrawingPadding,
+                bottomContentPadding = bottomContentPadding,
+                reducedMotion = LocalResolvedMotionMode.current == MotionMode.REDUCED,
+            )
+        } else if (kind == HomeRenderKind.IMMERSIVE_PORTRAIT || kind == HomeRenderKind.IMMERSIVE_LANDSCAPE) {
             ImmersiveHome(
                 games = LibraryOverviewPolicy.sorted(state.games, LibraryOverviewSort.RECENT),
                 colors = colors,
