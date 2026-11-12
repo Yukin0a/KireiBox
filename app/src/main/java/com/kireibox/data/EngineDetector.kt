@@ -4,7 +4,7 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.util.Locale
 
-/** Feature detector for KireiBox's four supported visual-novel engines. */
+/** Feature detector for KireiBox's built-in visual-novel engines. */
 object EngineDetector {
     private const val TAG = "EngineDetector"
 
@@ -70,6 +70,8 @@ object EngineDetector {
         val electronWrapper =
             features.hasResourcesDir &&
                 (features.hasAppAsar || features.hasPackageJson || features.hasElectronPak)
+        val siglusRuntime = features.hasScenePck || (features.hasLocalizedScene && features.hasGameexe)
+        val fvpRuntime = features.hasHcb
         val artemisRuntime =
             (features.hasSystemIni && features.hasFirstIet) ||
                 features.hasRootPfs || features.hasAnyPfsFile
@@ -85,6 +87,9 @@ object EngineDetector {
                     if ((features.hasSystemIni && features.hasFirstIet) || features.hasRootPfs) 95 else 90,
                     "[游戏目录]",
                 )
+            siglusRuntime ->
+                score(result, EngineType.SIGLUS, if (features.hasGameexe) 95 else 85, "[游戏目录]")
+            fvpRuntime -> score(result, EngineType.FVP, if (features.hasFvpArchive) 96 else 88, "[游戏目录]")
             firstXp3 != null || features.hasStartupTjs || features.hasConfigTjs || krkrExes.isNotEmpty() -> {
                 val entry = krkrExes.firstOrNull() ?: firstXp3
                 score(result, EngineType.KIRIKIRI, if (entry != null) 95 else 80, entry ?: "[游戏目录]")
@@ -122,6 +127,11 @@ object EngineDetector {
         var hasFirstIet = false
         var hasRootPfs = false
         var hasAnyPfsFile = false
+        var hasScenePck = false
+        var hasLocalizedScene = false
+        var hasGameexe = false
+        var hasHcb = false
+        var hasFvpArchive = false
         var hasOnsScript = false
         var hasOnsArchive = false
         var hasAppAsar = false
@@ -175,6 +185,15 @@ object EngineDetector {
             if (relative == "system/first.iet" || relative.endsWith("/system/first.iet")) state.hasFirstIet = true
             if (lower == "root.pfs") state.hasRootPfs = true
             if (lower.endsWith(".pfs")) state.hasAnyPfsFile = true
+            if (level == 1) {
+                // SiglusEngine: Scene.pck + Gameexe.dat; translation patches may rename both
+                // (scene.chs / Gameexe.chs). FVP: the .hcb script and its .bin archives.
+                if (lower == "scene.pck") state.hasScenePck = true
+                if (lower in SIGLUS_LOCALIZED_SCENES) state.hasLocalizedScene = true
+                if (lower.startsWith("gameexe") && !lower.endsWith(".ini")) state.hasGameexe = true
+                if (lower.endsWith(".hcb")) state.hasHcb = true
+                if (lower in FVP_ARCHIVES) state.hasFvpArchive = true
+            }
             if (lower in ONS_SCRIPTS) state.hasOnsScript = true
             if (lower.endsWith(".nsa") || lower.endsWith(".sar") || lower.endsWith(".ns2")) state.hasOnsArchive = true
             if (lower == "app.asar" || relative.endsWith("/app.asar")) state.hasAppAsar = true
@@ -235,5 +254,7 @@ object EngineDetector {
     }
 
     private val FEATURE_DIRECTORIES = setOf("resources", "app", "tyrano", "data", "scenario", "system")
+    private val SIGLUS_LOCALIZED_SCENES = setOf("scene.chs", "scene.cht", "scene.chj")
+    private val FVP_ARCHIVES = setOf("graph.bin", "graph_bg.bin", "graph_bs.bin", "voice.bin", "bgm.bin", "se.bin")
     private val ONS_SCRIPTS = setOf("0.txt", "00.txt", "nscr_sec.dat", "nscript.dat", "onscript.nt2", "onscript.nt3")
 }

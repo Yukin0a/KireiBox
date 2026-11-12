@@ -211,6 +211,8 @@ internal fun LibraryPage(
                 EngineType.ONS,
                 EngineType.TYRANO,
                 EngineType.ARTEMIS,
+                EngineType.SIGLUS,
+                EngineType.FVP,
                 EngineType.ANDROID_APP,
             )
         }

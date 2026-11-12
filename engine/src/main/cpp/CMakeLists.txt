@@ -12,3 +12,7 @@ target_link_libraries(krkr_bridge ${log-lib} ${dl-lib} EGL GLESv3)
 # Super resolution for ONScripter and Artemis (separate processes, no KRKR bridge there).
 add_library(kirei_screen_sr SHARED kirei_screen_sr.cpp kirei_upscale.cpp)
 target_link_libraries(kirei_screen_sr ${log-lib} ${dl-lib} EGL GLESv3)
+
+# SiglusEngine (siglus_rs) and FVP (rfvp): dlopens the engine library and forwards its C ABI.
+add_library(kirei_vn_bridge SHARED kirei_vn_bridge.cpp)
+target_link_libraries(kirei_vn_bridge ${log-lib} ${dl-lib} android)

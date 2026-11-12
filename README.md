@@ -5,7 +5,7 @@
 <h1 align="center">KireiBox</h1>
 
 <p align="center">
-  一款整合 KRKR、ONScripter、Tyrano 与 Artemis 等多种视觉小说引擎，兼顾美观界面与本地游戏管理的 Android 启动器
+  一款整合 KRKR、ONScripter、Tyrano、Artemis、SiglusEngine 与 FVP 等多种视觉小说引擎，兼顾美观界面与本地游戏管理的 Android 启动器
 </p>
 
 <p align="center">
@@ -75,6 +75,8 @@
 | ONScripter | `0.txt`、`nscript.dat`、`onscript.nt*`、`.nsa`、`.sar` | 使用内置 ONScripter 引擎启动 |
 | Tyrano | `index.html` 及 Tyrano / Electron 目录特征 | 使用内置 Tyrano 引擎启动 |
 | Artemis | `system.ini`、`system/first.iet`、`.pfs` | 使用内置 Artemis 引擎启动 |
+| SiglusEngine | `Scene.pck` + `Gameexe.dat`；汉化补丁改名的 `scene.chs` + `Gameexe.chs` | 使用内置 Siglus 引擎（[siglus_rs](https://github.com/xmoezzz/siglus_rs)）启动；补丁放在根目录、原版数据在子目录（如 `StartData/GameData/data`）时自动叠加 |
+| FVP（Favorite） | 根目录 `.hcb` 脚本 + `graph.bin`、`voice.bin` 等资源包 | 使用内置 FVP 引擎（[rfvp](https://github.com/xmoezzz/rfvp)）启动，按脚本内容自动区分 Shift-JIS / GBK 汉化 |
 | PC（手动添加） | 添加游戏「Winlator 外置启动」选择游戏目录，自动选择启动程序 exe | 外置 Winlator（winlator-cn），首次使用需先创建容器 |
 | Android 应用 | 应用包名与 Activity | 通过手动添加的应用条目启动 |
 

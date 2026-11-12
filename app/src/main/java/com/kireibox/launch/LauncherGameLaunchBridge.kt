@@ -24,6 +24,8 @@ import java.util.Locale
  * 游戏启动桥接：数据库准备、SAF 校验、模拟器分发。
  */
 object LauncherGameLaunchBridge {
+    private val FOLDER_LAUNCH_ENGINES = setOf(EngineType.ARTEMIS, EngineType.TYRANO, EngineType.SIGLUS, EngineType.FVP)
+
     private const val APP_PREFS = "yukihub_prefs"
     private const val KEY_KR_ENGINE_VERSION = "kr_engine_version"
     private const val MIN_RECORDED_PLAY_MS = 3_000L
@@ -419,13 +421,15 @@ object LauncherGameLaunchBridge {
             EngineType.ONS -> "internal.ons"
             EngineType.TYRANO -> "internal.tyrano"
             EngineType.ARTEMIS -> ArtemisVersion.fromStored(game.emulatorPackage).emulatorPackage
+            EngineType.SIGLUS -> VnEngineLauncher.PACKAGE_SIGLUS
+            EngineType.FVP -> VnEngineLauncher.PACKAGE_FVP
             EngineType.ANDROID_APP -> game.emulatorPackage?.trim().orEmpty()
             else -> ""
         }
     }
 
     private fun resolveLaunchTarget(game: Game): String? {
-        if (game.engine == EngineType.ARTEMIS || game.engine == EngineType.TYRANO) return "[游戏目录]"
+        if (game.engine in FOLDER_LAUNCH_ENGINES) return "[游戏目录]"
         return game.launchTarget
     }
 
@@ -479,6 +483,7 @@ object LauncherGameLaunchBridge {
                 intent?.let { LaunchScreenExtras.attach(context, it, game) }
                 return startActivitySafely(context, intent)
             }
+            VnEngineLauncher.engineFor(pkg)?.let { engine -> return startVnEngine(context, game, engine, sessionId) }
             if (game.engine == EngineType.ANDROID_APP) {
                 return if (EmulatorLauncher.launchAndroidApp(context, pkg, launchTarget)) {
                     null
@@ -490,6 +495,20 @@ object LauncherGameLaunchBridge {
         } catch (error: Throwable) {
             error.message?.takeIf(String::isNotBlank) ?: "启动引擎时发生未知错误"
         }
+    }
+
+    /** SiglusEngine / FVP: the Rust engines take the game folder as it is. */
+    private fun startVnEngine(
+        context: Context,
+        game: Game,
+        engine: EngineType,
+        sessionId: Long
+    ): String? {
+        val intent =
+            VnEngineLauncher.buildIntent(context, engine, game.rootUri)
+                .withPlaySession(sessionId, game.id)
+        LaunchScreenExtras.attach(context, intent, game)
+        return startActivitySafely(context, intent)
     }
 
     private fun startActivitySafely(

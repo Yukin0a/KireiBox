@@ -5,6 +5,8 @@ enum class EngineType(val displayName: String) {
     ONS("ONScripter"),
     TYRANO("Tyrano"),
     ARTEMIS("Artemis"),
+    SIGLUS("Siglus"),
+    FVP("FVP"),
     ANDROID_APP("Android 应用"),
     WINDOWS("PC"),
     UNKNOWN("Unknown"),

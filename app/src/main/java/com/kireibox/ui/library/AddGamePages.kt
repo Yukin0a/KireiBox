@@ -430,6 +430,8 @@ internal fun addGameEngineLabel(engine: EngineType): String =
         EngineType.ONS -> "ONScripter"
         EngineType.TYRANO -> "Tyrano"
         EngineType.ARTEMIS -> "Artemis"
+        EngineType.SIGLUS -> "SiglusEngine"
+        EngineType.FVP -> "FVP（Favorite）"
         EngineType.ANDROID_APP -> "Android 应用"
         EngineType.WINDOWS -> "Winlator 外置启动"
         EngineType.UNKNOWN -> "未识别"
@@ -441,6 +443,8 @@ internal fun addGameEngineShortLabel(engine: EngineType): String =
         EngineType.ONS -> "ONS"
         EngineType.TYRANO -> "Tyrano"
         EngineType.ARTEMIS -> "Artemis"
+        EngineType.SIGLUS -> "Siglus"
+        EngineType.FVP -> "FVP"
         EngineType.ANDROID_APP -> "Android"
         EngineType.WINDOWS -> "PC"
         EngineType.UNKNOWN -> "未识别"
@@ -452,6 +456,8 @@ internal fun addGameEngineTile(engine: EngineType): KireiTileColor =
         EngineType.ONS -> KireiTileColor.ORANGE
         EngineType.TYRANO -> KireiTileColor.PURPLE
         EngineType.ARTEMIS -> KireiTileColor.INDIGO
+        EngineType.SIGLUS -> KireiTileColor.TEAL
+        EngineType.FVP -> KireiTileColor.GREEN
         EngineType.WINDOWS -> KireiTileColor.BLUE
         else -> KireiTileColor.GRAY
     }

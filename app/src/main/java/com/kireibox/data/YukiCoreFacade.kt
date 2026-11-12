@@ -151,6 +151,8 @@ class YukiCoreFacade(context: Context) {
             "ONS" -> "internal.ons"
             "TYRANO" -> "internal.tyrano"
             "ARTEMIS" -> "internal.artemis"
+            "SIGLUS" -> "internal.siglus"
+            "FVP" -> "internal.fvp"
             else -> ""
         }
 }

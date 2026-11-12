@@ -29,6 +29,8 @@ internal object CoverTaskSchedulingPolicy {
             EngineType.ONS,
             EngineType.TYRANO,
             EngineType.ARTEMIS,
+            EngineType.SIGLUS,
+            EngineType.FVP,
         )
 
     private fun supportsAutomaticCover(game: Game): Boolean = game.engine in SUPPORTED_ENGINES || ExternalShortcutIdentity.isExternalShortcut(game)

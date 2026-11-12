@@ -1,0 +1,201 @@
+KireiBox changes to siglus_rs (MPL-2.0) at d34d98021bec19ce4c9fa533df507f37079454bd, applied by
+tools/build_vn_engines.sh. Modified files stay under MPL-2.0; this patch is their source form.
+- Translation patches that rename Scene.pck / Gameexe.dat (scene.chs, Gameexe.chs): fallback names
+  and host overrides SIGLUS_SCENE_FILE / SIGLUS_GAMEEXE_FILE; renamed binary Gameexe counts as .dat.
+- SIGLUS_APPEND_DIRS: host-given Select.ini-style append dirs (layer a patch folder over the data).
+- Gameexe lookups in audio / title / tonecurve / pcmch prefer the startup (append-aware) Gameexe.
+- Fonts are also searched in dat/ and in the append dirs.
+- WGPU_BACKEND is honored on Android (a single backend instead of all).
+
+diff --git a/crates/siglus_scene_vm/src/audio/engine.rs b/crates/siglus_scene_vm/src/audio/engine.rs
+index 52f672a..8b0e6d1 100644
+--- a/crates/siglus_scene_vm/src/audio/engine.rs
++++ b/crates/siglus_scene_vm/src/audio/engine.rs
+@@ -1177,6 +1177,10 @@ fn load_gameexe_decode_options(project_dir: &Path) -> Result<GameexeDecodeOption
+ }
+ 
+ fn find_gameexe_path(project_dir: &Path) -> Option<PathBuf> {
++    // The Gameexe the startup path uses (Select.ini / host append first, renamed patch files).
++    if let Ok(path) = crate::resource::find_initial_gameexe_path(project_dir) {
++        return Some(path);
++    }
+     const CANDIDATES: &[&str] = &[
+         "Gameexe.dat",
+         "Gameexe.ini",
+diff --git a/crates/siglus_scene_vm/src/render/mod.rs b/crates/siglus_scene_vm/src/render/mod.rs
+index 19afa97..876af3c 100644
+--- a/crates/siglus_scene_vm/src/render/mod.rs
++++ b/crates/siglus_scene_vm/src/render/mod.rs
+@@ -483,8 +483,10 @@ impl Renderer {
+         height: u32,
+         scale_factor: f32,
+     ) -> Result<Self> {
++        // WGPU_BACKEND lets the host pin one backend: creating a surface for every backend
++        // connects the Android window to Vulkan first, and a later GL fallback then fails.
+         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+-            backends: wgpu::Backends::all(),
++            backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all()),
+             ..wgpu::InstanceDescriptor::new_without_display_handle()
+         });
+         let surface = instance
+diff --git a/crates/siglus_scene_vm/src/resource.rs b/crates/siglus_scene_vm/src/resource.rs
+index beb9e10..b08f2c9 100644
+--- a/crates/siglus_scene_vm/src/resource.rs
++++ b/crates/siglus_scene_vm/src/resource.rs
+@@ -716,10 +716,11 @@ fn resolve_project_exe_key(project_dir: &Path) -> Option<[u8; 16]> {
+             return cache_project_exe_key(project_dir, configured_key);
+         }
+     };
+-    if !game_path
++    // Renamed binary Gameexe files (Gameexe.chs ...) count as .dat; only .ini is plain text.
++    if game_path
+         .extension()
+         .and_then(|ext| ext.to_str())
+-        .is_some_and(|ext| ext.eq_ignore_ascii_case("dat"))
++        .is_none_or(|ext| ext.eq_ignore_ascii_case("ini"))
+     {
+         // Plain-text Gameexe.ini does not provide the encrypted resource pair
+         // required by the resource-only cracker. Keep the configured behavior.
+@@ -976,15 +977,35 @@ pub(crate) fn initial_select_ini_append(project_dir: &Path) -> SelectIniAppendEn
+ /// "\\Scene.pck"`; it does not scan later append entries when a scene name is
+ /// missing.  Keeping the active append explicit is important because save/load
+ /// and return-to-menu can legitimately switch Scene.pck.
++/// Host override for the scene archive / Gameexe file names (e.g. a translation patch that ships
++/// `scene.chs` + `Gameexe.chs` next to the original). Set by the KireiBox Android host.
++fn host_file_override(var: &str) -> Option<String> {
++    std::env::var(var).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
++}
++
++/// Renamed archives some translation patches ship instead of `Scene.pck` / `Gameexe.dat`.
++const LOCALIZED_SCENE_NAMES: &[&str] = &["Scene.chs", "Scene.cht"];
++const LOCALIZED_GAMEEXE_NAMES: &[&str] = &["Gameexe.chs", "Gameexe.cht"];
++
+ pub fn find_scene_pck_path_for_append(project_dir: &Path, append_dir: &str) -> Result<PathBuf> {
+     let mut base = project_dir.to_path_buf();
+     if !append_dir.is_empty() {
+         base = base.join(append_dir);
+     }
++    if let Some(name) = host_file_override("SIGLUS_SCENE_FILE") {
++        if let Some(path) = resolve_windows_case_insensitive_file(&base.join(&name))? {
++            return Ok(path);
++        }
++    }
+     let candidate = base.join("Scene.pck");
+     if let Some(path) = resolve_windows_case_insensitive_file(&candidate)? {
+         return Ok(path);
+     }
++    for name in LOCALIZED_SCENE_NAMES {
++        if let Some(path) = resolve_windows_case_insensitive_file(&base.join(name))? {
++            return Ok(path);
++        }
++    }
+ 
+     // Historical extracted layouts used by this port sometimes place the root
+     // Scene.pck under Data/. Preserve that compatibility only for the empty
+@@ -1041,7 +1062,12 @@ pub fn find_initial_gameexe_path(project_dir: &Path) -> Result<PathBuf> {
+     if !append.dir.is_empty() {
+         base = base.join(&append.dir);
+     }
+-    for name in GAMEEXE_CANDIDATES {
++    if let Some(name) = host_file_override("SIGLUS_GAMEEXE_FILE") {
++        if let Some(path) = resolve_windows_case_insensitive_file(&base.join(&name))? {
++            return Ok(path);
++        }
++    }
++    for name in GAMEEXE_CANDIDATES.iter().chain(LOCALIZED_GAMEEXE_NAMES.iter()) {
+         let candidate = base.join(name);
+         if let Some(path) = resolve_windows_case_insensitive_file(&candidate)? {
+             return Ok(path);
+@@ -1506,6 +1532,21 @@ pub(crate) fn find_emote_psb_candidates(project_dir: &Path) -> Result<Vec<PathBu
+ }
+ 
+ fn parse_select_ini_append_entries(project_dir: &Path) -> Vec<SelectIniAppendEntry> {
++    // Host override in place of Select.ini: '|'-separated append dirs, first = active. Lets a
++    // host layer a translation patch folder (absolute path) over the original game data, the
++    // way Select.ini appends do, without writing into the user's game folder.
++    if let Some(list) = host_file_override("SIGLUS_APPEND_DIRS") {
++        let entries: Vec<SelectIniAppendEntry> = list
++            .split('|')
++            .map(|dir| SelectIniAppendEntry {
++                dir: dir.trim().to_owned(),
++                name: String::new(),
++            })
++            .collect();
++        if !entries.is_empty() {
++            return entries;
++        }
++    }
+     let candidates = [
+         project_dir.join("Select.ini"),
+         project_dir.join("select.ini"),
+diff --git a/crates/siglus_scene_vm/src/runtime/forms/pcmch.rs b/crates/siglus_scene_vm/src/runtime/forms/pcmch.rs
+index dbfb9d3..0aa479f 100644
+--- a/crates/siglus_scene_vm/src/runtime/forms/pcmch.rs
++++ b/crates/siglus_scene_vm/src/runtime/forms/pcmch.rs
+@@ -139,6 +139,10 @@ fn resolve_subdir_path(
+ }
+ 
+ fn find_gameexe_path(project_dir: &Path) -> Option<PathBuf> {
++    // The Gameexe the startup path uses (Select.ini / host append first, renamed patch files).
++    if let Ok(path) = crate::resource::find_initial_gameexe_path(project_dir) {
++        return Some(path);
++    }
+     const CANDIDATES: &[&str] = &[
+         "Gameexe.dat",
+         "Gameexe.ini",
+diff --git a/crates/siglus_scene_vm/src/runtime/game_title.rs b/crates/siglus_scene_vm/src/runtime/game_title.rs
+index ecb2dff..56ed112 100644
+--- a/crates/siglus_scene_vm/src/runtime/game_title.rs
++++ b/crates/siglus_scene_vm/src/runtime/game_title.rs
+@@ -91,6 +91,10 @@ fn load_gameexe_config(project_dir: &Path) -> Option<GameexeConfig> {
+ }
+ 
+ fn find_gameexe_path(project_dir: &Path) -> Option<std::path::PathBuf> {
++    // The Gameexe the startup path uses (Select.ini / host append first, renamed patch files).
++    if let Ok(path) = crate::resource::find_initial_gameexe_path(project_dir) {
++        return Some(path);
++    }
+     for name in GAMEEXE_CANDIDATES {
+         let p = project_dir.join(name);
+         if let Some(path) = crate::resource::resolve_game_file(&p).ok().flatten() {
+diff --git a/crates/siglus_scene_vm/src/runtime/tonecurve.rs b/crates/siglus_scene_vm/src/runtime/tonecurve.rs
+index b3abd3d..90523c5 100644
+--- a/crates/siglus_scene_vm/src/runtime/tonecurve.rs
++++ b/crates/siglus_scene_vm/src/runtime/tonecurve.rs
+@@ -121,6 +121,10 @@ fn load_gameexe_config(project_dir: &Path) -> Option<GameexeConfig> {
+ }
+ 
+ fn find_gameexe_path(project_dir: &Path) -> Option<PathBuf> {
++    // The Gameexe the startup path uses (Select.ini / host append first, renamed patch files).
++    if let Ok(path) = crate::resource::find_initial_gameexe_path(project_dir) {
++        return Some(path);
++    }
+     const CANDIDATES: &[&str] = &[
+         "Gameexe.dat",
+         "Gameexe.ini",
+diff --git a/crates/siglus_scene_vm/src/text_render.rs b/crates/siglus_scene_vm/src/text_render.rs
+index acbaf68..5e45aa3 100644
+--- a/crates/siglus_scene_vm/src/text_render.rs
++++ b/crates/siglus_scene_vm/src/text_render.rs
+@@ -2344,7 +2344,20 @@ fn font_path_priority(path: &Path) -> (u8, u8, String) {
+ }
+ 
+ fn project_font_dirs(project_dir: &Path) -> Vec<PathBuf> {
+-    let mut dirs = vec![project_dir.join("font"), project_dir.join("fonts")];
++    let mut dirs = Vec::new();
++    // Layered patch folders (host SIGLUS_APPEND_DIRS) first, then the game itself. Games and
++    // translation patches ship their private fonts in dat/, next to the other data files.
++    if let Ok(list) = std::env::var("SIGLUS_APPEND_DIRS") {
++        for entry in list.split('|').map(str::trim).filter(|e| !e.is_empty()) {
++            let base = project_dir.join(entry);
++            dirs.push(base.join("font"));
++            dirs.push(base.join("fonts"));
++            dirs.push(base.join("dat"));
++        }
++    }
++    dirs.push(project_dir.join("font"));
++    dirs.push(project_dir.join("fonts"));
++    dirs.push(project_dir.join("dat"));
+     if let Ok(exe) = std::env::current_exe()
+         && let Some(exe_dir) = exe.parent()
+     {

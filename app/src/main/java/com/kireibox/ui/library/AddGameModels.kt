@@ -98,9 +98,16 @@ internal object AddGamePolicy {
 
     /** Engines the user can pick by hand for a folder. */
     val FOLDER_ENGINES: List<EngineType> =
-        listOf(EngineType.KIRIKIRI, EngineType.ONS, EngineType.TYRANO, EngineType.ARTEMIS)
+        listOf(
+            EngineType.KIRIKIRI,
+            EngineType.ONS,
+            EngineType.TYRANO,
+            EngineType.ARTEMIS,
+            EngineType.SIGLUS,
+            EngineType.FVP,
+        )
 
-    /** Engines the review pages offer: the four folder engines and Winlator. */
+    /** Engines the review pages offer: the folder engines and Winlator. */
     val REVIEW_ENGINES: List<EngineType> = FOLDER_ENGINES + EngineType.WINDOWS
 
     /**
