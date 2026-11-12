@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.kireibox.data.EngineType
+import com.kireibox.data.VnGlobalSettings
 import com.yuki.engine.vn.FvpActivity
 import com.yuki.engine.vn.SiglusActivity
+import com.yuki.engine.vn.VnGameActivity
 import java.io.File
 
 /** Intents and save folders for the Rust-hosted engines: SiglusEngine (siglus_rs) and FVP (rfvp). */
@@ -24,8 +26,20 @@ object VnEngineLauncher {
         val root = gameDirectory(rootUri)
         check(root != null && File(root).isDirectory) { "找不到游戏目录" }
         val activity = if (engine == EngineType.SIGLUS) SiglusActivity::class.java else FvpActivity::class.java
-        Log.i(TAG, "internal ${engine.name} root=$root")
+        val settings = VnGlobalSettings.load(context, engine)
+        Log.i(TAG, "internal ${engine.name} root=$root backend=${settings.backend}")
         return Intent(context, activity).apply {
+            putExtra("orientation", LauncherEngineOptions.orientation(context))
+            if (settings.backend != VnGlobalSettings.BACKEND_AUTO) putExtra(VnGameActivity.EXTRA_BACKEND, settings.backend)
+            putExtra(VnGameActivity.EXTRA_KEEP_SCREEN_ON, settings.keepScreenOn)
+            putExtra(VnGameActivity.EXTRA_FILL_CUTOUT, settings.fillCutout)
+            if (engine == EngineType.FVP) {
+                putExtra(FvpActivity.EXTRA_NLS, settings.encoding)
+                putExtra(FvpActivity.EXTRA_HIDPI_TEXT, settings.hidpiText)
+                putExtra(FvpActivity.EXTRA_SYSTEM_FONT, settings.systemFont)
+            } else {
+                putExtra(SiglusActivity.EXTRA_PREFER_ORIGINAL, settings.sceneMode == VnGlobalSettings.SCENE_ORIGINAL)
+            }
             putExtra("path", root)
             putExtra("gamePath", root)
             putExtra("rootUri", rootUri)

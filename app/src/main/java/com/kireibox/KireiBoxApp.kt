@@ -4,8 +4,17 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.AccentChoice
 import com.kireibox.data.Game
@@ -331,9 +341,28 @@ fun KireiBoxApp(
                                     }
                                 else ->
                                     Box(Modifier.fillMaxSize()) {
-                                        Crossfade(
+                                        // Tabs slide toward the side of the dock they live on, with a soft
+                                        // zoom: the page you leave sinks back, the new one rises to meet you.
+                                        AnimatedContent(
                                             targetState = state.tab,
-                                            animationSpec = tween(if (reducedMotion) 0 else 190),
+                                            transitionSpec = {
+                                                if (reducedMotion) {
+                                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                                } else {
+                                                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                                    (
+                                                        fadeIn(tween(240, delayMillis = 40)) +
+                                                            scaleIn(spring(dampingRatio = .85f, stiffness = 300f), initialScale = .965f) +
+                                                            slideInHorizontally(spring(dampingRatio = .9f, stiffness = 320f, visibilityThreshold = IntOffset.VisibilityThreshold)) {
+                                                                direction * it / 12
+                                                            }
+                                                    ) togetherWith (
+                                                        fadeOut(tween(150)) +
+                                                            scaleOut(tween(200), targetScale = .975f) +
+                                                            slideOutHorizontally(tween(200)) { -direction * it / 16 }
+                                                    )
+                                                }
+                                            },
                                             label = "mainNavigation"
                                         ) { tab ->
                                             when (tab) {

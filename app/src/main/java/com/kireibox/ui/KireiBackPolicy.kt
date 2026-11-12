@@ -45,6 +45,8 @@ object KireiBackPolicy {
             KireiSettingsPage.ONS,
             KireiSettingsPage.ARTEMIS,
             KireiSettingsPage.TYRANO,
+            KireiSettingsPage.SIGLUS,
+            KireiSettingsPage.FVP,
             KireiSettingsPage.WINLATOR -> KireiSettingsPage.ENGINES
         }
 
@@ -65,6 +67,8 @@ object KireiBackPolicy {
             KireiSettingsPage.ONS,
             KireiSettingsPage.ARTEMIS,
             KireiSettingsPage.TYRANO,
+            KireiSettingsPage.SIGLUS,
+            KireiSettingsPage.FVP,
             KireiSettingsPage.WINLATOR -> 2
             else -> 1
         }

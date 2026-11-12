@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.kireibox.data.EngineType
 import com.kireibox.data.OnsGlobalSettings
+import com.kireibox.data.VnGlobalSettings
 import com.kireibox.launch.LauncherEngineOptions
 import com.kireibox.ui.KireiSettingsPage
 import com.kireibox.ui.KireiUiState
@@ -23,7 +24,7 @@ import com.kireibox.ui.library.addGameEngineTile
 import com.kireibox.ui.library.libraryEngineIcon
 import kotlin.math.roundToInt
 
-// 全局引擎设置: the list of the engines, and the global defaults of ONS, Artemis and Tyrano
+// 全局引擎设置: the list of the engines, and the global defaults of ONS, Artemis, Tyrano, Siglus and FVP
 // (KRKR's page is SettingsKrkrPages.kt). A single game's own options stay in its sheet.
 
 /** The engine pages in the order the list shows them. */
@@ -33,6 +34,8 @@ private val EnginePages =
         KireiSettingsPage.ONS to EngineType.ONS,
         KireiSettingsPage.ARTEMIS to EngineType.ARTEMIS,
         KireiSettingsPage.TYRANO to EngineType.TYRANO,
+        KireiSettingsPage.SIGLUS to EngineType.SIGLUS,
+        KireiSettingsPage.FVP to EngineType.FVP,
         KireiSettingsPage.WINLATOR to EngineType.WINDOWS,
     )
 
@@ -181,3 +184,85 @@ internal fun TyranoSettingsPage(
         item { SwitchRow("独立存档目录", state.settings?.tyranoScopedSaveDir != false, colors, viewModel.settings::setTyranoScopedSaveDir) }
     }
 }
+
+/**
+ * Siglus / FVP global defaults. Both are Rust engines drawn through wgpu, so they share the
+ * renderer and window rows; FVP adds its text options, Siglus the translation-patch choice.
+ */
+@Composable
+internal fun VnEngineSettingsPage(
+    engine: EngineType,
+    colors: KireiColors,
+) {
+    val context = LocalContext.current
+    var settings by remember(engine) { mutableStateOf(VnGlobalSettings.load(context, engine)) }
+    val update: (VnGlobalSettings) -> Unit = {
+        settings = it
+        VnGlobalSettings.save(context, engine, it)
+    }
+    KireiListGroup(colors, SettingsGroupSpacing, title = "显示") {
+        item { EngineOrientationRow(colors) }
+        item { SwitchRow("保持屏幕常亮", settings.keepScreenOn, colors) { update(settings.copy(keepScreenOn = it)) } }
+        item { SwitchRow("铺满刘海区域", settings.fillCutout, colors) { update(settings.copy(fillCutout = it)) } }
+    }
+    KireiListGroup(
+        colors,
+        SettingsGroupSpacing,
+        title = "渲染",
+        footer = "自动：有 Vulkan 1.1 硬件时用 Vulkan，否则用 OpenGL ES；Vulkan 打不开时会自动退回 OpenGL ES。",
+    ) {
+        item {
+            SettingsSegmentedRow(
+                SettingsSegmentedRowSpec("渲染后端", VnGlobalSettings.BACKENDS.map { KireiSegment(it, vnBackendLabel(it)) }, settings.backend),
+                colors,
+            ) { update(settings.copy(backend = it)) }
+        }
+    }
+    if (engine == EngineType.FVP) {
+        KireiListGroup(
+            colors,
+            SettingsGroupSpacing,
+            title = "文本",
+            footer = "自动：按 .hcb 脚本的字节区分日文原版（Shift-JIS）与中文汉化（GBK）。",
+        ) {
+            item {
+                SettingsSegmentedRow(
+                    SettingsSegmentedRowSpec("文本编码", VnGlobalSettings.ENCODINGS.map { KireiSegment(it, vnEncodingLabel(it)) }, settings.encoding),
+                    colors,
+                ) { update(settings.copy(encoding = it)) }
+            }
+            item { SwitchRow("高清文本", settings.hidpiText, colors) { update(settings.copy(hidpiText = it)) } }
+            item { SwitchRow("系统字体补字", settings.systemFont, colors) { update(settings.copy(systemFont = it)) } }
+        }
+    } else {
+        KireiListGroup(
+            colors,
+            SettingsGroupSpacing,
+            title = "剧本",
+            footer = "汉化补丁与原版 Scene.pck 放在同一目录时，自动会运行汉化的 scene.chs / cht。",
+        ) {
+            item {
+                SettingsSegmentedRow(
+                    SettingsSegmentedRowSpec("优先运行", VnGlobalSettings.SCENE_MODES.map { KireiSegment(it, vnSceneLabel(it)) }, settings.sceneMode),
+                    colors,
+                ) { update(settings.copy(sceneMode = it)) }
+            }
+        }
+    }
+}
+
+private fun vnBackendLabel(value: String): String =
+    when (value) {
+        VnGlobalSettings.BACKEND_VULKAN -> "Vulkan"
+        VnGlobalSettings.BACKEND_GL -> "OpenGL ES"
+        else -> "自动"
+    }
+
+private fun vnEncodingLabel(value: String): String =
+    when (value) {
+        "sjis" -> "Shift-JIS"
+        "gbk" -> "GBK"
+        else -> "自动"
+    }
+
+private fun vnSceneLabel(value: String): String = if (value == VnGlobalSettings.SCENE_ORIGINAL) "原版" else "汉化"

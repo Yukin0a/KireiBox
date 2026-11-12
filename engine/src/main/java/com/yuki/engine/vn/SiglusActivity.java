@@ -18,6 +18,11 @@ import java.util.Locale;
 public final class SiglusActivity extends VnGameActivity {
     /** Optional: which scene file of a translation patch to run (e.g. "scene.chj"). */
     public static final String EXTRA_SCENE = "siglus_scene";
+    /**
+     * When a translation patch was copied next to the original Scene.pck: true runs the original,
+     * false (default) runs the patch's scene.chs/cht/chj.
+     */
+    public static final String EXTRA_PREFER_ORIGINAL = "siglus_prefer_original";
     private static final String TAG = "KireiSiglus";
     private static final String[] SCENE_NAMES = {"scene.pck"};
     private static final String[] LOCALIZED_SCENES = {"scene.chs", "scene.cht", "scene.chj"};
@@ -45,11 +50,12 @@ public final class SiglusActivity extends VnGameActivity {
             Os.unsetenv("SIGLUS_APPEND_DIRS");
             Os.unsetenv("SIGLUS_SCENE_FILE");
             String scene = findChild(root, SCENE_NAMES);
-            if (scene != null) return root.getAbsolutePath();
             String requested = getIntent().getStringExtra(EXTRA_SCENE);
             String localized = requested != null && new File(root, requested).isFile()
                     ? requested
                     : findChild(root, LOCALIZED_SCENES);
+            boolean preferOriginal = getIntent().getBooleanExtra(EXTRA_PREFER_ORIGINAL, false);
+            if (scene != null && (localized == null || preferOriginal)) return root.getAbsolutePath();
             if (localized == null) return null;
             Os.setenv("SIGLUS_SCENE_FILE", localized, true);
             File data = findOriginalData(root, 0);

@@ -5,9 +5,12 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,13 +47,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -63,7 +72,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kireibox.data.MotionDecisionInputs
@@ -78,6 +86,7 @@ import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.launch
 
 // Shared shell widgets: glass controls, dock, notices and settings rows.
 
@@ -164,6 +173,11 @@ internal fun KireiMainDock(
     val metrics = spec.metrics
     val reducedTransparency = spec.reducedTransparency
     val rect = resolveDockRenderRect(metrics.dockRect)
+    val haptics = rememberKireiHaptics()
+    val selectTab: (KireiTab) -> Unit = { next ->
+        if (next != tab) haptics.tick()
+        onSelectTab(next)
+    }
     val presentation =
         resolveDockPresentation(
             rect.w,
@@ -201,14 +215,14 @@ internal fun KireiMainDock(
                     horizontalArrangement = Arrangement.spacedBy(presentation.slotGapDp.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DockButton(DockTabSpec.HOME, tab == KireiTab.HOME, colors, presentation) { onSelectTab(KireiTab.HOME) }
-                    DockButton(DockTabSpec.GAMES, tab == KireiTab.GAMES, colors, presentation) { onSelectTab(KireiTab.GAMES) }
+                    DockButton(DockTabSpec.HOME, tab == KireiTab.HOME, colors, presentation) { selectTab(KireiTab.HOME) }
+                    DockButton(DockTabSpec.GAMES, tab == KireiTab.GAMES, colors, presentation) { selectTab(KireiTab.GAMES) }
                     DockButton(
                         DockTabSpec.SETTINGS.copy(badgeCount = spec.settingsBadgeCount),
                         tab == KireiTab.SETTINGS,
                         colors,
                         presentation,
-                    ) { onSelectTab(KireiTab.SETTINGS) }
+                    ) { selectTab(KireiTab.SETTINGS) }
                 }
             }
         }
@@ -232,7 +246,11 @@ internal data class DockTabSpec(
     }
 }
 
-/** Accent-container capsule that slides between dock slots (instant under reduced motion). */
+/**
+ * Accent-container capsule that flows between dock slots like a drop of liquid: the edge facing the
+ * new tab races ahead on a stiff spring while the far edge follows on a softer one, so the capsule
+ * stretches, thins a little, then gathers itself under the new tab. Instant under reduced motion.
+ */
 @Composable
 private fun BoxScope.DockSelectionCapsule(
     selectedIndex: Int,
@@ -242,19 +260,56 @@ private fun BoxScope.DockSelectionCapsule(
 ) {
     if (selectedIndex < 0) return
     val reducedMotion = LocalResolvedMotionMode.current == MotionMode.REDUCED
-    val slot =
-        animateFloatAsState(
-            targetValue = selectedIndex.toFloat(),
-            animationSpec = if (reducedMotion) snap() else AppleMotion.Spring.Emphasized,
-            label = "dockCapsule",
-        )
-    // Size never depends on the slot; the slide is read in the placement lambda (no recomposition).
+    val lead = remember { Animatable(selectedIndex.toFloat()) }
+    val trail = remember { Animatable(selectedIndex.toFloat()) }
+    LaunchedEffect(selectedIndex, reducedMotion) {
+        val target = selectedIndex.toFloat()
+        if (reducedMotion) {
+            lead.snapTo(target)
+            trail.snapTo(target)
+            return@LaunchedEffect
+        }
+        launch { lead.animateTo(target, spring(dampingRatio = .72f, stiffness = 620f)) }
+        launch { trail.animateTo(target, spring(dampingRatio = .86f, stiffness = 190f)) }
+    }
     val frame = DockSelectionCapsulePolicy.geometry(presentation, dockHeightDp, selectedIndex.toFloat())
+    val slotWidth = presentation.buttonWidthDp + presentation.slotGapDp
+    val glow = colors.accent
     Box(
         Modifier.align(Alignment.CenterStart)
-            .offset { IntOffset(DockSelectionCapsulePolicy.geometry(presentation, dockHeightDp, slot.value).xDp.dp.roundToPx(), 0) }
-            .size(frame.widthDp.dp, frame.heightDp.dp)
-            .background(colors.accentContainer, KireiShapes.full),
+            .fillMaxHeight()
+            .width(1.dp)
+            .drawBehind {
+                val a = DockSelectionCapsulePolicy.geometry(presentation, dockHeightDp, minOf(lead.value, trail.value))
+                val b = DockSelectionCapsulePolicy.geometry(presentation, dockHeightDp, maxOf(lead.value, trail.value))
+                val left = a.xDp.dp.toPx()
+                val right = (b.xDp + b.widthDp).dp.toPx()
+                // Stretch 0..1 over one slot of distance: the drop thins as it reaches.
+                val stretch = ((right - left) / frame.widthDp.dp.toPx() - 1f).coerceIn(0f, slotWidth / frame.widthDp)
+                val thin = 1f - .16f * (stretch / (slotWidth / frame.widthDp)).coerceIn(0f, 1f)
+                val height = frame.heightDp.dp.toPx() * thin
+                val top = (size.height - height) / 2f
+                val radius = androidx.compose.ui.geometry.CornerRadius(height / 2f)
+                drawRoundRect(
+                    colors.accentContainer,
+                    topLeft = Offset(left, top),
+                    size = Size(right - left, height),
+                    cornerRadius = radius,
+                )
+                // A faint accent rim on the leading edge while it moves.
+                if (stretch > .01f) {
+                    drawRoundRect(
+                        Brush.horizontalGradient(
+                            listOf(glow.copy(alpha = 0f), glow.copy(alpha = .22f * thin)),
+                            startX = if (lead.value >= trail.value) left else right,
+                            endX = if (lead.value >= trail.value) right else left,
+                        ),
+                        topLeft = Offset(left, top),
+                        size = Size(right - left, height),
+                        cornerRadius = radius,
+                    )
+                }
+            },
     )
 }
 
@@ -415,8 +470,10 @@ internal fun DockButton(
             lineHeight = presentation.labelHeightDp.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
+    // Selecting a tab makes its icon hop: up, a small squash on landing, settle.
+    val iconModifier = Modifier.size(presentation.iconSizeDp.dp).dockHop(rememberDockHop(selected, reducedMotion))
     val glyph: @Composable () -> Unit = {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(presentation.iconSizeDp.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = iconModifier)
     }
     Box(Modifier.width(presentation.buttonWidthDp.dp).heightIn(min = presentation.touchHeightDp.dp)) {
         // Selected state and tab role live on the clickable node itself, the one TalkBack focuses.
@@ -468,6 +525,42 @@ internal fun DockButton(
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
         )
     }
+}
+
+/** Progress 0..1 of the icon hop, started each time the tab becomes selected. */
+@Composable
+private fun rememberDockHop(
+    selected: Boolean,
+    reducedMotion: Boolean,
+): Animatable<Float, AnimationVector1D> {
+    val hop = remember { Animatable(0f) }
+    var wasSelected by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected && !wasSelected && !reducedMotion) {
+            hop.snapTo(0f)
+            hop.animateTo(1f, tween(520, easing = LinearEasing))
+        }
+        wasSelected = selected
+    }
+    return hop
+}
+
+/** Up, a squash on landing, settle: read in the layer only. */
+private fun Modifier.dockHop(hop: Animatable<Float, AnimationVector1D>): Modifier =
+    graphicsLayer {
+        val v = dockHopCurve(hop.value)
+        translationY = v * 5.dp.toPx()
+        val squash = if (v > 0f) v * .14f else 0f
+        scaleX = 1f + squash + (if (v < 0f) -v * .06f else 0f)
+        scaleY = 1f - squash + (if (v < 0f) -v * .1f else 0f)
+        rotationZ = if (v < 0f) v * -8f else 0f
+    }
+
+/** Hop shape over progress 0..1: up (negative) first, a squash on landing, settled at both ends. */
+internal fun dockHopCurve(p: Float): Float {
+    if (p <= 0f || p >= 1f) return 0f
+    val k = 2.2f * Math.PI.toFloat()
+    return (-kotlin.math.sin(k * p) * kotlin.math.exp(-3f * p) * 1.7f).coerceIn(-1f, 1f)
 }
 
 @Composable

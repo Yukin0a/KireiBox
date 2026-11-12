@@ -48,7 +48,8 @@ internal fun KireiEmptyState(
         verticalArrangement = Arrangement.spacedBy(KireiSpacing.xs),
     ) {
         if (illustration != null) {
-            Box(Modifier.padding(bottom = KireiSpacing.xs), contentAlignment = Alignment.Center) { illustration() }
+            // The illustration drifts gently, so an empty page still feels alive.
+            Box(Modifier.padding(bottom = KireiSpacing.xs).kireiFloat(kireiReducedMotion()), contentAlignment = Alignment.Center) { illustration() }
         }
         Text(spec.title, color = colors.text, style = AppleTypography.headlineMedium, textAlign = TextAlign.Center)
         spec.message?.let {

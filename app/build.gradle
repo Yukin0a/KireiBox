@@ -102,6 +102,18 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        // UI test build: named "Debug" and installed beside the released app and the real debug
+        // build, but compiled exactly like release (R8, no debuggable), because the debuggable
+        // build cannot hold 60 fps for the shell animations. Release signing when configured,
+        // otherwise the local debug key so it still installs on a test device.
+        uiDebug {
+            initWith release
+            applicationIdSuffix ".uidebug"
+            versionNameSuffix "-debug"
+            debuggable false
+            signingConfig releaseSigningConfigured ? signingConfigs.release : signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
     }
 
     compileOptions {

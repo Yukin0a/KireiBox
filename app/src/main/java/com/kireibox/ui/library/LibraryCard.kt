@@ -42,14 +42,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,14 +72,18 @@ import com.kireibox.ui.common.KireiElevation
 import com.kireibox.ui.common.KireiMenu
 import com.kireibox.ui.common.KireiMenuItem
 import com.kireibox.ui.common.KireiMenuItemSpec
+import com.kireibox.ui.common.KireiPressPoint
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSkeleton
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTokens
 import com.kireibox.ui.common.LocalNsfwBlurEnabled
+import com.kireibox.ui.common.kireiApplyTilt
+import com.kireibox.ui.common.kireiDrawPressGlint
 import com.kireibox.ui.common.kireiE2Shadow
 import com.kireibox.ui.common.kireiPressScale
 import com.kireibox.ui.common.kireiShadow
+import com.kireibox.ui.common.kireiTrackPress
 import com.kireibox.ui.common.onDanger
 import com.kireibox.ui.common.rememberCover
 import com.kireibox.ui.common.rememberPressProgress
@@ -123,6 +132,8 @@ internal fun libraryEngineIcon(engine: EngineType?): ImageVector =
         EngineType.ONS -> EngineIcons.Ons
         EngineType.TYRANO -> EngineIcons.Tyrano
         EngineType.ARTEMIS -> EngineIcons.Artemis
+        EngineType.SIGLUS -> EngineIcons.Siglus
+        EngineType.FVP -> EngineIcons.Fvp
         EngineType.ANDROID_APP -> Icons.Rounded.Android
         EngineType.WINDOWS -> Icons.Rounded.DesktopWindows
         else -> Icons.Rounded.Gamepad
@@ -147,6 +158,9 @@ internal fun GameCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val press = rememberPressProgress(interaction)
+    // The pressed card leans toward the finger and catches a glint of light there.
+    val pressPoint = remember { KireiPressPoint() }
+    val tilt = !editMode && !reducedMotion
     // Read in the layer scope below: the jiggle never recomposes the card. Reduced motion: no jiggle.
     val jiggle =
         if (editMode && !reducedMotion) {
@@ -175,6 +189,7 @@ internal fun GameCard(
                 scaleX = scale
                 scaleY = scale
             }
+            .then(if (tilt) Modifier.kireiTrackPress(pressPoint) else Modifier)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -192,7 +207,12 @@ internal fun GameCard(
         Box(
             Modifier.fillMaxWidth()
                 .aspectRatio(LibraryCardLayoutPolicy.coverAspectRatio(compact))
+                .graphicsLayer { if (tilt) kireiApplyTilt(pressPoint, press) }
                 .libraryCoverFrame(KireiShapes.lg, colors)
+                .drawWithContent {
+                    drawContent()
+                    if (tilt) kireiDrawPressGlint(pressPoint, press)
+                }
         ) {
             LibraryCardCover(
                 game = game,
@@ -275,29 +295,71 @@ private fun LibraryCardCover(
                     filterQuality = CoverDecodePolicy.filterQuality(role),
                 )
             hasCover && !gaveUp -> KireiSkeleton(colors, Modifier.fillMaxSize(), RectangleShape)
-            else -> LibraryCoverFallback(game.engine, Modifier.fillMaxSize())
+            else -> LibraryCoverFallback(game.engine, game.title, Modifier.fillMaxSize())
         }
     }
 }
 
-/** No cover: the engine's default gradient with its glyph centered; the engine name is the card's meta line. */
+/**
+ * No cover: a little poster made from what we know. The engine's gradient, a soft light from the
+ * top corner, the engine glyph large and cropped by the edge as a watermark, and the title's first
+ * character set big like a book spine initial. The engine name stays on the card's meta line.
+ */
 @Composable
 private fun LibraryCoverFallback(
     engine: EngineType?,
+    title: String?,
     modifier: Modifier,
 ) {
-    val brush =
-        remember(engine) {
-            val (start, end) = engineCoverColors(engine)
-            Brush.linearGradient(listOf(start, end))
-        }
-    Box(modifier.background(brush), contentAlignment = Alignment.Center) {
+    val (start, end) = remember(engine) { engineCoverColors(engine) }
+    val initial = remember(title) { title?.trim()?.firstOrNull { !it.isWhitespace() }?.uppercase().orEmpty() }
+    BoxWithConstraints(
+        modifier.drawBehind {
+            drawRect(Brush.linearGradient(listOf(start, end), start = Offset.Zero, end = Offset(size.width, size.height)))
+            drawRect(
+                Brush.radialGradient(
+                    listOf(KireiTokens.OnImage.ink.copy(alpha = .28f), KireiTokens.OnImage.ink.copy(alpha = 0f)),
+                    center = Offset(size.width * .15f, 0f),
+                    radius = size.maxDimension * .8f,
+                ),
+            )
+            // Hairline rings echo a record / spotlight: quiet texture instead of a flat fill.
+            val ring = KireiTokens.OnImage.ink.copy(alpha = .07f)
+            val center = Offset(size.width * 1.05f, size.height * 1.02f)
+            for (i in 1..4) {
+                drawCircle(ring, radius = size.minDimension * (.32f * i), center = center, style = Stroke(width = 1.2.dp.toPx()))
+            }
+        },
+    ) {
+        val glyphSize = maxWidth * .72f
         Icon(
             libraryEngineIcon(engine),
             contentDescription = null,
-            tint = KireiTokens.OnImage.ink.copy(alpha = FALLBACK_GLYPH_ALPHA),
-            modifier = Modifier.size(FALLBACK_GLYPH_SIZE),
+            tint = KireiTokens.OnImage.ink.copy(alpha = .16f),
+            modifier =
+                Modifier.size(glyphSize).align(Alignment.BottomEnd).graphicsLayer {
+                    translationX = glyphSize.toPx() * .22f
+                    translationY = glyphSize.toPx() * .14f
+                    rotationZ = -12f
+                },
         )
+        if (initial.isNotEmpty()) {
+            val fontSize = with(LocalDensity.current) { (maxWidth * .42f).toSp() }
+            Text(
+                initial,
+                color = KireiTokens.OnImage.ink.copy(alpha = .92f),
+                style = AppleTypography.headlineLarge.copy(fontSize = fontSize, lineHeight = fontSize, fontWeight = FontWeight.Black),
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = maxWidth * .1f, top = maxWidth * .08f),
+            )
+        } else {
+            Icon(
+                libraryEngineIcon(engine),
+                contentDescription = null,
+                tint = KireiTokens.OnImage.ink.copy(alpha = FALLBACK_GLYPH_ALPHA),
+                modifier = Modifier.size(FALLBACK_GLYPH_SIZE).align(Alignment.Center),
+            )
+        }
     }
 }
 

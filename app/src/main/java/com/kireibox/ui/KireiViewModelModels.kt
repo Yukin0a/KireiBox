@@ -81,12 +81,14 @@ enum class KireiSettingsPage {
     /** 来源账号: one card per cover-source account; a row of 封面与元数据 and a shortcut on the root (back returns to where it was opened). */
     COVER_ACCOUNTS,
 
-    /** 全局引擎设置: the list of the four engines' pages below. */
+    /** 全局引擎设置: the list of the engines' pages below. */
     ENGINES,
     KRKR,
     ONS,
     ARTEMIS,
     TYRANO,
+    SIGLUS,
+    FVP,
 
     /** PC 游戏（外置 Winlator）的全局默认：容器、图形、语言环境。 */
     WINLATOR,

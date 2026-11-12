@@ -1,9 +1,12 @@
 package com.kireibox.ui.settings
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -13,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import com.kireibox.data.EngineType
 import com.kireibox.data.MotionMode
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.KireiBackPolicy
@@ -61,8 +66,16 @@ internal fun SettingsPage(
                     } else {
                         -1
                     }
-                (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { width -> direction * (width / 10) }) togetherWith
-                    (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { width -> -direction * (width / 12) })
+                // The new page glides in on a spring; the old one sinks back a little as it leaves.
+                (
+                    fadeIn(tween(220)) +
+                        slideInHorizontally(spring(dampingRatio = .86f, stiffness = 340f, visibilityThreshold = IntOffset.VisibilityThreshold)) { width ->
+                            direction * (width / 6)
+                        }
+                ) togetherWith (
+                    fadeOut(tween(160)) + scaleOut(tween(220), targetScale = .96f) +
+                        slideOutHorizontally(tween(220)) { width -> -direction * (width / 14) }
+                )
             }
         },
         label = "settingsNavigation",
@@ -97,6 +110,8 @@ internal fun SettingsSubPage(
             KireiSettingsPage.ONS -> OnsSettingsPage(colors)
             KireiSettingsPage.ARTEMIS -> ArtemisSettingsPage(state, colors, viewModel)
             KireiSettingsPage.TYRANO -> TyranoSettingsPage(state, colors, viewModel)
+            KireiSettingsPage.SIGLUS -> VnEngineSettingsPage(EngineType.SIGLUS, colors)
+            KireiSettingsPage.FVP -> VnEngineSettingsPage(EngineType.FVP, colors)
             KireiSettingsPage.WINLATOR -> WinlatorSettingsPage(colors, viewModel)
             KireiSettingsPage.COVERS -> CoverSettings(context, scroll)
             KireiSettingsPage.COVER_ACCOUNTS -> CoverAccountSettings(state, colors, viewModel)
@@ -120,6 +135,8 @@ internal fun settingsPageTitle(page: KireiSettingsPage): String =
         KireiSettingsPage.ONS -> "ONS 引擎设置"
         KireiSettingsPage.ARTEMIS -> "Artemis 引擎设置"
         KireiSettingsPage.TYRANO -> "Tyrano 引擎设置"
+        KireiSettingsPage.SIGLUS -> "Siglus 引擎设置"
+        KireiSettingsPage.FVP -> "FVP 引擎设置"
         KireiSettingsPage.WINLATOR -> "Winlator 引擎设置"
         KireiSettingsPage.ABOUT -> "关于"
     }

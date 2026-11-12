@@ -50,6 +50,27 @@ internal object EngineIcons {
         )
     }
 
+    /** SiglusEngine: a key (the engine's best-known home), its bow ring cut out. */
+    val Siglus: ImageVector by lazy {
+        glyph(
+            "Siglus",
+            "M2.4 12a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0Z M5 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z " +
+                "M11.6 10.8H21.6V13.2H20.4V16H18V13.2H16.6V15H14.4V13.2H11.6Z",
+            PathFillType.EvenOdd,
+        )
+    }
+
+    /** FVP (Favorite): a heart with a four-point sparkle cut through it. */
+    val Fvp: ImageVector by lazy {
+        glyph(
+            "Fvp",
+            "M12 20.5L10.6 19.2C5.6 14.7 2.5 11.9 2.5 8.4C2.5 5.6 4.7 3.5 7.4 3.5C9 3.5 10.5 4.2 12 5.6" +
+                "C13.5 4.2 15 3.5 16.6 3.5C19.3 3.5 21.5 5.6 21.5 8.4C21.5 11.9 18.4 14.7 13.4 19.2Z " +
+                "M12 7.6L12.9 10.3L15.6 11.2L12.9 12.1L12 14.8L11.1 12.1L8.4 11.2L11.1 10.3Z",
+            PathFillType.EvenOdd,
+        )
+    }
+
     private fun glyph(
         name: String,
         pathData: String,

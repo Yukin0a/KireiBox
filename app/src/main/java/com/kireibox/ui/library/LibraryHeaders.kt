@@ -53,6 +53,7 @@ import com.kireibox.ui.common.KireiLargeTopBar
 import com.kireibox.ui.common.KireiMenu
 import com.kireibox.ui.common.KireiMenuItem
 import com.kireibox.ui.common.KireiMenuItemSpec
+import com.kireibox.ui.common.KireiRollingText
 import com.kireibox.ui.common.KireiSearchField
 import com.kireibox.ui.common.KireiSearchFieldOptions
 import com.kireibox.ui.common.KireiShapes
@@ -142,7 +143,11 @@ internal fun LibraryPortraitHeader(
             KireiLargeTitle("游戏库", colors)
             // An empty library has nothing to count, search, sort or filter: the empty state below says so.
             if (!model.libraryEmpty) {
-                Text("${model.visibleCount} 部游戏", color = colors.secondary, style = AppleTypography.bodyMedium, maxLines = 1)
+                // The count rolls like an odometer as filters and search narrow the shelf.
+                Row(Modifier.clearAndSetSemantics { contentDescription = "${model.visibleCount} 部游戏" }) {
+                    KireiRollingText(model.visibleCount.toString(), AppleTypography.bodyMedium, colors.secondary)
+                    Text(" 部游戏", color = colors.secondary, style = AppleTypography.bodyMedium, maxLines = 1)
+                }
             }
         }
         if (!model.libraryEmpty) {
@@ -264,13 +269,12 @@ private fun LibraryLandscapeTitle(model: LibraryHeaderModel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("游戏库", color = colors.text, style = AppleTypography.headlineMedium, maxLines = 1, modifier = Modifier.semantics { heading() })
         if (!model.libraryEmpty) {
-            Text(
-                "${model.visibleCount} 部",
-                color = colors.secondary,
-                style = AppleTypography.labelLarge,
-                maxLines = 1,
-                modifier = Modifier.padding(start = KireiSpacing.xs),
-            )
+            Row(
+                Modifier.padding(start = KireiSpacing.xs).clearAndSetSemantics { contentDescription = "${model.visibleCount} 部" },
+            ) {
+                KireiRollingText(model.visibleCount.toString(), AppleTypography.labelLarge, colors.secondary)
+                Text(" 部", color = colors.secondary, style = AppleTypography.labelLarge, maxLines = 1)
+            }
         }
     }
 }

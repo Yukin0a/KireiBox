@@ -70,7 +70,13 @@ object EngineDetector {
         val electronWrapper =
             features.hasResourcesDir &&
                 (features.hasAppAsar || features.hasPackageJson || features.hasElectronPak)
-        val siglusRuntime = features.hasScenePck || (features.hasLocalizedScene && features.hasGameexe)
+        // SiglusEngine: Scene.pck (+ Gameexe.dat), a translation patch's scene.chs over the
+        // original data, or the original layout spotted by its g00 image folder / launcher exe.
+        val siglusExe = features.hasSiglusExe
+        val siglusRuntime =
+            features.hasScenePck ||
+                (features.hasLocalizedScene && (features.hasGameexe || siglusExe || features.hasNestedSiglusData)) ||
+                (features.hasGameexe && (features.hasG00Dir || siglusExe))
         val fvpRuntime = features.hasHcb
         val artemisRuntime =
             (features.hasSystemIni && features.hasFirstIet) ||
@@ -88,7 +94,16 @@ object EngineDetector {
                     "[游戏目录]",
                 )
             siglusRuntime ->
-                score(result, EngineType.SIGLUS, if (features.hasGameexe) 95 else 85, "[游戏目录]")
+                score(
+                    result,
+                    EngineType.SIGLUS,
+                    when {
+                        features.hasScenePck && features.hasGameexe -> 97
+                        features.hasScenePck || features.hasLocalizedScene -> 92
+                        else -> 86
+                    },
+                    "[游戏目录]",
+                )
             fvpRuntime -> score(result, EngineType.FVP, if (features.hasFvpArchive) 96 else 88, "[游戏目录]")
             firstXp3 != null || features.hasStartupTjs || features.hasConfigTjs || krkrExes.isNotEmpty() -> {
                 val entry = krkrExes.firstOrNull() ?: firstXp3
@@ -132,6 +147,9 @@ object EngineDetector {
         var hasGameexe = false
         var hasHcb = false
         var hasFvpArchive = false
+        var hasG00Dir = false
+        var hasSiglusExe = false
+        var hasNestedSiglusData = false
         var hasOnsScript = false
         var hasOnsArchive = false
         var hasAppAsar = false
@@ -171,6 +189,9 @@ object EngineDetector {
                 if (lower == "tyrano") state.hasTyranoDir = true
                 if (lower == "data") state.hasDataDir = true
                 if (lower == "resources") state.hasResourcesDir = true
+                if (level == 1 && lower == "g00") state.hasG00Dir = true
+                // Translation patches keep the original Siglus data in StartData/GameData/data.
+                if (level == 1 && lower == "startdata") state.hasNestedSiglusData = true
                 if (level < maxLevel && lower in FEATURE_DIRECTORIES) {
                     collectFeatures(file, relative, originalRelative, level + 1, maxLevel, state, null)
                 }
@@ -193,6 +214,7 @@ object EngineDetector {
                 if (lower.startsWith("gameexe") && !lower.endsWith(".ini")) state.hasGameexe = true
                 if (lower.endsWith(".hcb")) state.hasHcb = true
                 if (lower in FVP_ARCHIVES) state.hasFvpArchive = true
+                if (lower.startsWith("siglusengine") && lower.endsWith(".exe")) state.hasSiglusExe = true
             }
             if (lower in ONS_SCRIPTS) state.hasOnsScript = true
             if (lower.endsWith(".nsa") || lower.endsWith(".sar") || lower.endsWith(".ns2")) state.hasOnsArchive = true
@@ -255,6 +277,10 @@ object EngineDetector {
 
     private val FEATURE_DIRECTORIES = setOf("resources", "app", "tyrano", "data", "scenario", "system")
     private val SIGLUS_LOCALIZED_SCENES = setOf("scene.chs", "scene.cht", "scene.chj")
-    private val FVP_ARCHIVES = setOf("graph.bin", "graph_bg.bin", "graph_bs.bin", "voice.bin", "bgm.bin", "se.bin")
+    private val FVP_ARCHIVES =
+        setOf(
+            "graph.bin", "graph_bg.bin", "graph_bs.bin", "graph_fc.bin", "graph_vis.bin",
+            "voice.bin", "bgm.bin", "se.bin", "movie.bin", "sysgraph.bin",
+        )
     private val ONS_SCRIPTS = setOf("0.txt", "00.txt", "nscr_sec.dat", "nscript.dat", "onscript.nt2", "onscript.nt3")
 }

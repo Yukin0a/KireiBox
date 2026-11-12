@@ -74,4 +74,37 @@ class FileStorageEngineDetectorTest {
         assertEquals(EngineType.FVP, result.engine)
         assertEquals(96, result.confidence)
     }
+
+    @Test fun gameexeWithG00FolderIsSiglus() {
+        val root = temporaryFolder.newFolder("Rewrite")
+        root.resolve("Gameexe.dat").writeBytes(byteArrayOf(0))
+        root.resolve("g00").mkdirs()
+        val result = EngineDetector.detect(StorageNodes.fromFile(root), 2)
+        assertEquals(EngineType.SIGLUS, result.engine)
+    }
+
+    @Test fun sceneChsOverStartDataIsSiglus() {
+        val root = temporaryFolder.newFolder("anemoi_chs")
+        root.resolve("scene.chs").writeBytes(byteArrayOf(0))
+        root.resolve("StartData/GameData/data/g00").mkdirs()
+        root.resolve("StartData/GameData/data/Gameexe.dat").writeBytes(byteArrayOf(0))
+        val result = EngineDetector.detect(StorageNodes.fromFile(root), 2)
+        assertEquals(EngineType.SIGLUS, result.engine)
+    }
+
+    @Test fun siglusDataFolderAloneIsNotSiglus() {
+        val root = temporaryFolder.newFolder("JustImages")
+        root.resolve("g00").mkdirs()
+        root.resolve("readme.txt").writeText("")
+        val result = EngineDetector.detect(StorageNodes.fromFile(root), 2)
+        assertEquals(EngineType.UNKNOWN, result.engine)
+    }
+
+    @Test fun hcbAloneIsFvp() {
+        val root = temporaryFolder.newFolder("Hoshimemo")
+        root.resolve("HoshiMemo_EH.hcb").writeBytes(byteArrayOf(0))
+        val result = EngineDetector.detect(StorageNodes.fromFile(root), 2)
+        assertEquals(EngineType.FVP, result.engine)
+        assertEquals(88, result.confidence)
+    }
 }

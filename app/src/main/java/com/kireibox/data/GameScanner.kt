@@ -5,7 +5,7 @@ import android.net.Uri
 import android.util.Log
 import java.util.Locale
 
-/** Bounded SAF scanner that emits only KireiBox's four directory-based engines. */
+/** Bounded SAF scanner that emits only KireiBox's directory-based engines. */
 object GameScanner {
     private const val TAG = "GameScanner"
     const val SCAN_ALL_LEVELS = -1
@@ -224,5 +224,7 @@ object GameScanner {
         setOf(
             "data", "system", "tyrano", "scenario", "resources", "app", "savedata", "save",
             "bgimage", "fgimage", "image", "sound", "bgm", "voice", "video", "movie", "font",
+            // SiglusEngine data folders; a translation patch's original data lives in StartData.
+            "g00", "koe", "mov", "startdata", "gamedata",
         )
 }

@@ -15,6 +15,10 @@ import java.util.Locale;
  */
 public final class FvpActivity extends VnGameActivity {
     public static final String EXTRA_NLS = "fvp_nls";
+    /** Render text at screen resolution (default true). */
+    public static final String EXTRA_HIDPI_TEXT = "fvp_hidpi_text";
+    /** Fall back to the system CJK font (default true). */
+    public static final String EXTRA_SYSTEM_FONT = "fvp_system_font";
     private static final String TAG = "KireiFvp";
     private static final int SAMPLE_BYTES = 4 << 20;
     private static final String SYSTEM_CJK_FONT = "/system/fonts/NotoSansCJK-Regular.ttc";
@@ -59,8 +63,10 @@ public final class FvpActivity extends VnGameActivity {
     @Override
     protected void onEngineCreated(long handle) {
         // Crisp text at screen resolution; the system CJK font covers glyphs the game font lacks.
-        String font = new File(SYSTEM_CJK_FONT).isFile() ? SYSTEM_CJK_FONT : null;
-        VnNative.nativeConfigureText(handle, true, true, font);
+        boolean hidpi = getIntent().getBooleanExtra(EXTRA_HIDPI_TEXT, true);
+        boolean systemFont = getIntent().getBooleanExtra(EXTRA_SYSTEM_FONT, true);
+        String font = systemFont && new File(SYSTEM_CJK_FONT).isFile() ? SYSTEM_CJK_FONT : null;
+        VnNative.nativeConfigureText(handle, hidpi, systemFont, font);
     }
 
     private static File findScript(File root) {

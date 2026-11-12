@@ -139,6 +139,12 @@ private object EngineCoverGradients {
     /** Artemis: mint teal → deep pine. */
     val Artemis = Color(0xFF3F9A8A) to Color(0xFF1C4943)
 
+    /** SiglusEngine: summer sky → deep harbour. */
+    val Siglus = Color(0xFF5AA2C4) to Color(0xFF1F4558)
+
+    /** FVP: honey gold → deep bronze. */
+    val Fvp = Color(0xFFC79B52) to Color(0xFF5C4424)
+
     /** Android apps and unknown engines: neutral graphite. */
     val Neutral = Color(0xFF5E5E68) to Color(0xFF26262C)
 }
@@ -150,6 +156,8 @@ internal fun engineCoverColors(engine: EngineType?): Pair<Color, Color> =
         EngineType.ONS -> EngineCoverGradients.Ons
         EngineType.TYRANO -> EngineCoverGradients.Tyrano
         EngineType.ARTEMIS -> EngineCoverGradients.Artemis
+        EngineType.SIGLUS -> EngineCoverGradients.Siglus
+        EngineType.FVP -> EngineCoverGradients.Fvp
         else -> EngineCoverGradients.Neutral
     }
 

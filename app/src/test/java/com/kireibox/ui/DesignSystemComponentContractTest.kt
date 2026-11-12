@@ -165,8 +165,9 @@ class DesignSystemComponentContractTest {
         assertTrue(dock.contains("Arrangement.spacedBy(presentation.slotGapDp.dp)"))
         val capsule = functionBody(all, "DockSelectionCapsule")
         assertTrue(capsule.contains("colors.accentContainer"))
-        assertTrue(capsule.contains("AppleMotion.Spring.Emphasized"))
-        assertTrue("instant under reduced motion", capsule.contains("if (reducedMotion) snap()"))
+        // Liquid capsule: the leading edge on a stiff spring, the trailing edge on a soft one.
+        assertTrue(capsule.contains("lead.animateTo(") && capsule.contains("trail.animateTo("))
+        assertTrue("instant under reduced motion", capsule.contains("if (reducedMotion) {") && capsule.contains("lead.snapTo(target)"))
         val button = functionBody(all, "DockButton")
         assertTrue("selected tab uses the filled icon", button.contains("if (selected) tabSpec.selectedIcon else tabSpec.icon"))
         assertTrue(button.contains("FontWeight.SemiBold"))

@@ -2,6 +2,7 @@ package com.yuki.engine.vn;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
@@ -41,6 +42,10 @@ public abstract class VnGameActivity extends Activity
     private static final long BACK_EXIT_WINDOW_MS = 2000L;
     /** "vulkan" or "gl" to force the renderer backend; default picks by device. */
     public static final String EXTRA_BACKEND = "vn_backend";
+    /** Keep the screen awake while playing (default true). */
+    public static final String EXTRA_KEEP_SCREEN_ON = "vn_keep_screen_on";
+    /** Draw under the punch hole / notch (default true). */
+    public static final String EXTRA_FILL_CUTOUT = "vn_fill_cutout";
     private static final int VULKAN_1_1 = 0x401000;
 
     private SurfaceView surfaceView;
@@ -87,9 +92,13 @@ public abstract class VnGameActivity extends Activity
         playSessionJournal = EnginePlaySessionJournal.attach(this, getIntent());
         gameRoot = firstNonEmpty(getIntent().getStringExtra("path"), getIntent().getStringExtra("gamePath"));
         if (gameRoot != null) gameRoot = gameRoot.replaceAll("/+$", "");
+        setRequestedOrientation(getIntent().getIntExtra("orientation", ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
         Window window = getWindow();
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (getIntent().getBooleanExtra(EXTRA_KEEP_SCREEN_ON, true)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && getIntent().getBooleanExtra(EXTRA_FILL_CUTOUT, true)) {
             WindowManager.LayoutParams lp = window.getAttributes();
             // Full-screen phones: draw under the punch hole / notch; the engine letterboxes itself
             // and centers the picture on the whole screen.

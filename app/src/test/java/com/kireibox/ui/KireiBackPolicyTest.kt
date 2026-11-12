@@ -45,6 +45,8 @@ class KireiBackPolicyTest {
                 KireiSettingsPage.ONS to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.ARTEMIS to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.TYRANO to KireiSettingsPage.ENGINES,
+                KireiSettingsPage.SIGLUS to KireiSettingsPage.ENGINES,
+                KireiSettingsPage.FVP to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.WINLATOR to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.ABOUT to KireiSettingsPage.ROOT,
             )

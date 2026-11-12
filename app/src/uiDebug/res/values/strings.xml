@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The UI test build (release-optimised, see app/build.gradle) sits beside the released
+         com.kireibox.app and the real debug build, so the launcher label says so. -->
+    <string name="app_name">KireiBox Debug</string>
+</resources>

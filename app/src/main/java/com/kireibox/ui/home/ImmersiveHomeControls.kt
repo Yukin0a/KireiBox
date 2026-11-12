@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -32,10 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -57,6 +63,11 @@ import com.kireibox.ui.common.AppleMotion
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiElevation
 import com.kireibox.ui.common.KireiShapes
+import com.kireibox.ui.common.kireiGlossSweep
+import com.kireibox.ui.common.kireiReducedMotion
+import com.kireibox.ui.common.rememberKireiBreath
+import com.kireibox.ui.common.rememberKireiHaptics
+import com.kireibox.ui.common.rememberPressProgress
 import com.kireibox.ui.library.LibraryOverviewPolicy
 import kotlin.math.ceil
 import kotlin.math.min
@@ -119,6 +130,13 @@ internal fun ImmersivePlayButton(
     val depth = fx.cardDepth.cardDepthScale()
     val parallaxPx = if (fx.gyroParallax && pose.ridesWithCard) IMMERSIVE_PARALLAX_CARD_DP * density.density else 0f
     val shadowPx = with(density) { KireiElevation.e2Shadow.toPx() }
+    val reducedMotion = kireiReducedMotion()
+    val haptics = rememberKireiHaptics()
+    // The button breathes: a soft accent halo swells and fades, and a ring ripples out from its edge,
+    // the quiet "press me" of 继续游戏. Read in the draw lambda only.
+    val breath = rememberKireiBreath(reducedMotion, periodMs = 2_600)
+    val interaction = remember { MutableInteractionSource() }
+    val press = rememberPressProgress(interaction)
     Box(
         Modifier.offset(pxDp(rect.x, density), pxDp(rect.y, density))
             .size(pxDp(rect.w, density), pxDp(rect.h, density))
@@ -131,14 +149,17 @@ internal fun ImmersivePlayButton(
                 translationX = parallax.x * parallaxPx
                 translationY = parallax.y * parallaxPx
                 alpha = pose.alpha
-            },
+            }
+            .playHalo(breath, palette, reducedMotion),
     ) {
         Box(
             Modifier.matchParentSize()
                 .graphicsLayer {
-                    val scale =
+                    val shown =
                         if (pose.ridesWithCard) ImmersivePlayButtonMotion.revealScale(reveal.value) * ImmersivePlayButtonMotion.presenceScale(pose.presence) else 1f
-                    scaleX = scale
+                    // Pressed: a squish, a touch wider than tall, like a soft key.
+                    val scale = shown * (1f - .08f * press)
+                    scaleX = scale * (1f + .03f * press)
                     scaleY = scale
                     shadowElevation = shadowPx
                     shape = KireiShapes.full
@@ -150,7 +171,18 @@ internal fun ImmersivePlayButton(
                 }
                 .background(Brush.linearGradient(listOf(palette.accentBright, palette.accent)), KireiShapes.full)
                 .border(pxDp(look.scale, density), palette.glassBorder, KireiShapes.full)
-                .clickable(enabled = pose.alpha >= 1f || !pose.ridesWithCard, role = Role.Button, onClick = onClick)
+                // The landscape pill never tilts, so it can carry the glossy sweep (a clip on a
+                // rotated layer would alias; the portrait disc stays unclipped).
+                .then(if (pose.ridesWithCard) Modifier else Modifier.clip(KireiShapes.full).kireiGlossSweep(reducedMotion, strength = .28f))
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = pose.alpha >= 1f || !pose.ridesWithCard,
+                    role = Role.Button,
+                ) {
+                    haptics.confirm()
+                    onClick()
+                }
                 .semantics { contentDescription = look.description }
                 .testTag("immersive-play"),
             contentAlignment = Alignment.Center,
@@ -168,6 +200,35 @@ internal fun ImmersivePlayButton(
         }
     }
 }
+
+/**
+ * The breathing halo of the play button: a soft accent glow that swells and fades and a ring that
+ * ripples out from the edge. Read in the draw lambda only; nothing under reduced motion.
+ */
+private fun Modifier.playHalo(
+    breath: State<Float>,
+    palette: ImmersivePalette,
+    reducedMotion: Boolean,
+): Modifier =
+    drawBehind {
+        if (reducedMotion) return@drawBehind
+        val b = breath.value
+        val spread = (3f + 5f * b).dp.toPx()
+        drawRoundRect(
+            palette.accent.copy(alpha = .06f + .10f * (1f - b)),
+            topLeft = Offset(-spread, -spread),
+            size = Size(size.width + spread * 2f, size.height + spread * 2f),
+            cornerRadius = CornerRadius(size.height / 2f + spread),
+        )
+        val ring = (2f + 11f * b).dp.toPx()
+        drawRoundRect(
+            palette.accentBright.copy(alpha = .38f * (1f - b)),
+            topLeft = Offset(-ring, -ring),
+            size = Size(size.width + ring * 2f, size.height + ring * 2f),
+            cornerRadius = CornerRadius(size.height / 2f + ring),
+            style = Stroke(width = 1.5.dp.toPx()),
+        )
+    }
 
 /** Same camera as the cards (ImmersiveHomeCards), so the button's tilt projects exactly like its card. */
 private const val IMMERSIVE_PLAY_CAMERA_DISTANCE = 12f

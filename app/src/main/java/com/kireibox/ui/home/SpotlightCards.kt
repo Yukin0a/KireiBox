@@ -111,7 +111,7 @@ internal fun HomeEmptySpotlight(
                     Icon(Icons.Rounded.CollectionsBookmark, null, tint = colors.accent, modifier = Modifier.size(48.dp))
                     Text("开始建立游戏库", color = colors.text, style = AppleTypography.headlineSmall, modifier = Modifier.padding(top = KireiSpacing.md))
                     Text(
-                        "选择目录后，YukiHub 会识别 KRKR、ONS、Tyrano 与 Artemis。",
+                        "选择目录后，YukiHub 会识别 KRKR、ONS、Tyrano、Artemis、Siglus 与 FVP。",
                         color = colors.secondary,
                         style = AppleTypography.bodyMedium,
                         modifier = Modifier.padding(top = KireiSpacing.xs),

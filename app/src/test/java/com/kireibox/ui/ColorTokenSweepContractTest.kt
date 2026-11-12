@@ -96,7 +96,7 @@ class ColorTokenSweepContractTest {
     fun onlyEngineCoverGradientsKeepLiteralColorsInPages() {
         val dashboard = UiSourceFiles.file("DashboardPages.kt")
         val literalLines = dashboard.lines().filter { it.contains("Color(0x") }
-        assertEquals("five engine gradients, two stops each", 5, literalLines.size)
+        assertEquals("seven engine gradients (KRKR, ONS, Tyrano, Artemis, Siglus, FVP, neutral), two stops each", 7, literalLines.size)
         assertTrue(literalLines.all { it.trimStart().startsWith("val ") && it.contains(") to Color(0x") })
         assertFalse("engine gradients are no longer purple", dashboard.contains("0xFF716BD8") || dashboard.contains("0xFF8B67C9"))
     }
