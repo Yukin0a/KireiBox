@@ -1,23 +1,32 @@
 package com.kireibox.ui.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -36,16 +45,23 @@ import com.kireibox.ui.KireiLibraryBackAction
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
 import com.kireibox.ui.common.AdaptiveUiMetrics
+import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiButtonStyle
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiDialog
 import com.kireibox.ui.common.KireiDialogAction
 import com.kireibox.ui.common.KireiDialogSpec
 import com.kireibox.ui.common.KireiLayoutMode
+import com.kireibox.ui.common.KireiShapes
+import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTopBarDefaults
 import com.kireibox.ui.common.LocalResolvedMotionMode
 import com.kireibox.ui.common.ResponsiveWindowClass
+import com.kireibox.ui.common.rememberKireiHaptics
 import com.kireibox.ui.home.toPx
+import com.kireibox.ui.interaction.LibraryDensityStore
+import com.kireibox.ui.interaction.kireiPinch
+import com.kireibox.ui.interaction.pinchColumnDelta
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
@@ -231,7 +247,34 @@ internal fun LibraryPage(
                 )
             }
         }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // 捏合缩放: the shelf's column count follows a pinch; the offset over the layout's count is remembered.
+    val context = LocalContext.current
+    var columnOffset by remember { mutableIntStateOf(LibraryDensityStore.load(context)) }
+    var pinchScale by remember { mutableFloatStateOf(1f) }
+    var pinchCentroid by remember { mutableStateOf(Offset.Zero) }
+    var pinching by remember { mutableStateOf(false) }
+    val baseColumns = adaptiveMetrics.libraryColumns
+    val columns = LibraryDensityStore.columns(baseColumns, columnOffset)
+    val previewColumns = LibraryDensityStore.columns(baseColumns, columnOffset + pinchColumnDelta(pinchScale))
+    val haptics = rememberKireiHaptics()
+    LaunchedEffect(previewColumns) { if (pinching) haptics.tick() }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().kireiPinch(
+            enabled = !editMode,
+            onPinch = { scale, centroid ->
+                pinching = true
+                pinchScale = scale
+                pinchCentroid = centroid
+            },
+            onPinchEnd = { scale ->
+                val next = (columns + pinchColumnDelta(scale)).coerceIn(LibraryDensityStore.MIN_COLUMNS, baseColumns + LibraryDensityStore.MAX_EXTRA)
+                columnOffset = next - baseColumns
+                LibraryDensityStore.save(context, columnOffset)
+                pinching = false
+                pinchScale = 1f
+            },
+        ),
+    ) {
         val libraryWindowWidth = maxWidth
         val libraryWindowHeight = maxHeight
         val compactLibraryCards =
@@ -317,14 +360,29 @@ internal fun LibraryPage(
         LibraryGameGrid(
             layout =
                 LibraryGridLayoutSpec(
-                    gridColumns = GridCells.Fixed(adaptiveMetrics.libraryColumns),
+                    gridColumns = GridCells.Fixed(columns),
                     gridState = gridState,
                     adaptiveMetrics = adaptiveMetrics,
                     bottomContentPadding = bottomContentPadding,
                     contentTopDp = if (landscape) landscapeGridTopDp else safeDrawingTop.value,
                     contentLeft = contentLeft,
                     contentRight = contentRight,
-                    modifier = Modifier.fillMaxSize().then(if (barHaze != null) Modifier.hazeSource(barHaze) else Modifier),
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .graphicsLayer {
+                                // Live zoom under the fingers, damped so it previews rather than distorts.
+                                if (pinching) {
+                                    val z = 1f + (pinchScale.coerceIn(.6f, 1.6f) - 1f) * .45f
+                                    scaleX = z
+                                    scaleY = z
+                                    transformOrigin =
+                                        TransformOrigin(
+                                            (pinchCentroid.x / size.width).coerceIn(0f, 1f),
+                                            (pinchCentroid.y / size.height).coerceIn(0f, 1f),
+                                        )
+                                }
+                            }
+                            .then(if (barHaze != null) Modifier.hazeSource(barHaze) else Modifier),
                     header = portraitHeader.takeUnless { landscape },
                 ),
             model = gridModel,
@@ -382,6 +440,18 @@ internal fun LibraryPage(
                     ),
                 colors = colors,
                 onDismissRequest = { showDiscardCustomOrder = false },
+            )
+        }
+        if (pinching) {
+            // The column count the shelf will snap to, big and centered while pinching.
+            Text(
+                "$previewColumns 列",
+                color = colors.onAccent,
+                style = AppleTypography.headlineMedium,
+                modifier =
+                    Modifier.align(Alignment.Center)
+                        .background(colors.accent, KireiShapes.full)
+                        .padding(horizontal = KireiSpacing.lg, vertical = KireiSpacing.sm),
             )
         }
         if (showAddGame) {

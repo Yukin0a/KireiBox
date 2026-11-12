@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -52,6 +53,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +91,10 @@ import com.kireibox.ui.common.onDanger
 import com.kireibox.ui.common.rememberCover
 import com.kireibox.ui.common.rememberPressProgress
 import com.kireibox.ui.home.engineCoverColors
+import com.kireibox.ui.interaction.KireiPeekAction
+import com.kireibox.ui.interaction.KireiPeekRequest
+import com.kireibox.ui.interaction.LocalKireiPeek
+import com.kireibox.ui.interaction.kireiPeekGesture
 import com.kireibox.ui.settings.choiceLabel
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
@@ -139,6 +146,7 @@ internal fun libraryEngineIcon(engine: EngineType?): ImageVector =
         else -> Icons.Rounded.Gamepad
     }
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // edit, reorder, tilt and peek all live on the one card
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 internal fun GameCard(
@@ -154,8 +162,13 @@ internal fun GameCard(
     customSelectionActive: Boolean,
     onLongClick: () -> Unit,
     onEditClick: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    /** 按住浮起 actions; null keeps the old long-press (edit mode). */
+    peekActions: (() -> List<KireiPeekAction>)? = null,
 ) {
+    val peek = LocalKireiPeek.current
+    val usePeek = peek != null && peekActions != null && !editMode
+    var coverBounds by remember { mutableStateOf(Rect.Zero) }
     val interaction = remember { MutableInteractionSource() }
     val press = rememberPressProgress(interaction)
     // The pressed card leans toward the finger and catches a glint of light there.
@@ -185,11 +198,19 @@ internal fun GameCard(
             .graphicsLayer {
                 val scale = kireiPressScale(press) * (REMOVE_MIN_SCALE + (1f - REMOVE_MIN_SCALE) * removeProgress)
                 rotationZ = jiggle?.value ?: 0f
-                alpha = removeProgress
+                // While this card is lifted into the peek, a faint ghost stays on the shelf.
+                val lifted = peek?.request?.game?.id == game.id
+                alpha = removeProgress * (if (lifted) .18f else 1f)
                 scaleX = scale
                 scaleY = scale
             }
             .then(if (tilt) Modifier.kireiTrackPress(pressPoint) else Modifier)
+            .kireiPeekGesture(
+                enabled = usePeek,
+                onLift = { peek?.start(KireiPeekRequest(game, coverBounds, peekActions?.invoke().orEmpty())) },
+                onMove = { peek?.move(it) },
+                onRelease = { peek?.release(it) },
+            )
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -201,12 +222,13 @@ internal fun GameCard(
                         onEditClick()
                     }
                 },
-                onLongClick = onLongClick
+                onLongClick = if (usePeek) null else onLongClick,
             )
     ) {
         Box(
             Modifier.fillMaxWidth()
                 .aspectRatio(LibraryCardLayoutPolicy.coverAspectRatio(compact))
+                .onGloballyPositioned { coverBounds = it.boundsInRoot() }
                 .graphicsLayer { if (tilt) kireiApplyTilt(pressPoint, press) }
                 .libraryCoverFrame(KireiShapes.lg, colors)
                 .drawWithContent {
@@ -252,6 +274,17 @@ internal fun GameCard(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** The card's cover art (bitmap, skeleton or the poster fallback) for other surfaces: the peek, the quick launcher. */
+@Composable
+internal fun LibraryCoverArt(
+    game: Game,
+    colors: KireiColors,
+    modifier: Modifier = Modifier,
+    role: CoverImageRole = CoverImageRole.LIBRARY_CARD,
+) {
+    LibraryCardCover(game, colors, role, blurred = game.nsfw && LocalNsfwBlurEnabled.current, modifier = modifier)
 }
 
 /**

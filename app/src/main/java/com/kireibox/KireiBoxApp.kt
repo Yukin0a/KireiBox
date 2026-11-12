@@ -90,6 +90,14 @@ import com.kireibox.ui.home.HomePresentationPolicy
 import com.kireibox.ui.home.LocalImmersiveFx
 import com.kireibox.ui.home.immersiveDockKireiColors
 import com.kireibox.ui.home.rememberImmersiveFx
+import com.kireibox.ui.interaction.KireiCurtainOverlay
+import com.kireibox.ui.interaction.KireiPeekOverlay
+import com.kireibox.ui.interaction.KireiPeekState
+import com.kireibox.ui.interaction.KireiQuickLauncher
+import com.kireibox.ui.interaction.LocalKireiLaunch
+import com.kireibox.ui.interaction.LocalKireiPeek
+import com.kireibox.ui.interaction.kireiTrackLastTouch
+import com.kireibox.ui.interaction.rememberKireiCurtainState
 import com.kireibox.ui.legacyLayoutMode
 import com.kireibox.ui.library.AddGameHost
 import com.kireibox.ui.library.AndroidAppPickerPage
@@ -182,6 +190,14 @@ fun KireiBoxApp(
                     showLibraryOverview = true
                 }
                 val uiScope = rememberCoroutineScope()
+                // 幕启 / 按住浮起 / 随心启动: shell-wide interaction layers above every page.
+                val curtain = rememberKireiCurtainState(uiScope)
+                val peek = remember { KireiPeekState() }
+                var quickLauncherOpen by remember { mutableStateOf(false) }
+                val stageActions =
+                    remember(actions, curtain, reducedMotion) {
+                        actions.copy(launchGame = { game -> curtain.play(game, reducedMotion) { actions.launchGame(game) } })
+                    }
                 val rootBackHasPriorityScreen =
                     prompt == null &&
                         fileBrowserRequest == null &&
@@ -204,370 +220,389 @@ fun KireiBoxApp(
                         KireiBackDestination.EXIT -> Unit
                     }
                 }
-                Surface(Modifier.fillMaxSize(), color = colors.background) {
-                    val haze = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings?.reducedTransparency != true) remember { HazeState() } else null
-                    val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val safeDrawingPadding = WindowInsets.safeDrawing.asPaddingValues()
-                        val statusBarBottomDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                        val displayCutout = displayCutoutBoundsDp(LocalView.current, LocalDensity.current)
-                        val layoutDirection = LocalLayoutDirection.current
-                        val safeWidth =
-                            maxWidth - safeDrawingPadding.calculateLeftPadding(layoutDirection) -
-                                safeDrawingPadding.calculateRightPadding(layoutDirection)
-                        val safeHeight =
-                            maxHeight - safeDrawingPadding.calculateTopPadding() -
-                                safeDrawingPadding.calculateBottomPadding()
-                        val configuration = LocalConfiguration.current
-                        val windowClass =
-                            ResponsiveLayoutPolicy.resolveWindowClass(
-                                safeWidthDp = safeWidth.value,
-                                safeHeightDp = safeHeight.value,
-                                smallestScreenWidthDp = configuration.smallestScreenWidthDp,
-                                screenLayoutSize = configuration.screenLayout and Configuration.SCREENLAYOUT_SIZE_MASK,
-                            )
-                        // Keep legacy callers, such as the task center, on the compact branch for a
-                        // compact phone landscape. They must not infer Pad/WIDE from aspect alone.
-                        val layoutMode = windowClass.legacyLayoutMode()
-                        val adaptiveMetrics =
-                            resolveAdaptiveUiMetrics(
-                                windowWidthDp = maxWidth.value,
-                                windowHeightDp = maxHeight.value,
-                                safeLeftDp = safeDrawingPadding.calculateLeftPadding(layoutDirection).value,
-                                safeTopDp = safeDrawingPadding.calculateTopPadding().value,
-                                safeRightDp = safeDrawingPadding.calculateRightPadding(layoutDirection).value,
-                                safeBottomDp = safeDrawingPadding.calculateBottomPadding().value,
-                            )
-                        val responsiveDockContentPadding = adaptiveMetrics.bottomContentPaddingDp.dp
-                        val libraryDockContentPadding =
-                            resolveLibraryGridBottomContentPaddingDp(
-                                windowHeightDp = maxHeight.value,
-                                dockRect = adaptiveMetrics.dockRect,
-                                safeBottomDp = safeDrawingPadding.calculateBottomPadding().value,
-                            ).dp
-                        val editorGame = state.krkrEditorGame
-                        val winlatorEditorGame = state.winlatorEditorGame
-                        val coverSearch = state.coverSearch
-                        val xp3Picker = state.xp3Picker
-                        val androidAppPicker = state.androidAppPicker
-                        val externalShortcutPicker = state.externalShortcutPicker
-                        val addGame = state.addGame
-                        val showMainDock =
-                            fileBrowserRequest == null &&
-                                xp3Picker == null &&
-                                androidAppPicker == null &&
-                                externalShortcutPicker == null &&
-                                addGame == null &&
-                                editorGame == null &&
-                                winlatorEditorGame == null &&
-                                coverSearch == null
-                        Box(
-                            Modifier.fillMaxSize().then(if (haze != null) Modifier.hazeSource(haze) else Modifier)
-                        ) {
-                            when {
-                                fileBrowserRequest != null ->
-                                    BuiltinFileBrowserPage(
-                                        request = fileBrowserRequest,
-                                        colors = colors,
-                                        haze = haze,
-                                        onDismiss = onFileBrowserDismiss,
-                                        onUseSaf = onFileBrowserUseSaf,
-                                        onSelected = onFileBrowserSelected
-                                    )
-                                xp3Picker != null ->
-                                    Xp3PickerPage(
-                                        picker = xp3Picker,
-                                        colors = colors,
-                                        haze = haze,
-                                        onDismiss = viewModel.entries::dismissXp3Picker,
-                                        onSelected = viewModel.entries::selectXp3LaunchTarget,
-                                    )
-                                androidAppPicker != null ->
-                                    AndroidAppPickerPage(
-                                        picker = androidAppPicker,
-                                        colors = colors,
-                                        haze = haze,
-                                        onDismiss = viewModel.entries::dismissAndroidAppPicker,
-                                        onSelected = viewModel.entries::selectAndroidApp,
-                                    )
-                                externalShortcutPicker != null ->
-                                    ExternalShortcutPickerPage(
-                                        picker = externalShortcutPicker,
-                                        colors = colors,
-                                        haze = haze,
-                                        onDismiss = viewModel.entries::dismissExternalShortcutPicker,
-                                        onToggle = viewModel.entries::toggleExternalShortcutSelection,
-                                        onToggleAll = viewModel.entries::toggleAllExternalShortcuts,
-                                        onImport = viewModel.entries::importSelectedExternalShortcuts,
-                                    )
-                                addGame != null ->
-                                    AddGameHost(
-                                        state = state,
-                                        colors = colors,
-                                        haze = haze,
-                                        viewModel = viewModel,
-                                        actions = actions,
-                                    )
-                                editorGame != null ->
-                                    Box(Modifier.fillMaxSize()) {
-                                        KrkrGameSettingsPage(
-                                            game = editorGame,
-                                            state = state,
+                CompositionLocalProvider(LocalKireiPeek provides peek, LocalKireiLaunch provides stageActions.launchGame) {
+                    Surface(Modifier.fillMaxSize(), color = colors.background) {
+                        val haze = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings?.reducedTransparency != true) remember { HazeState() } else null
+                        val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val safeDrawingPadding = WindowInsets.safeDrawing.asPaddingValues()
+                            val statusBarBottomDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                            val displayCutout = displayCutoutBoundsDp(LocalView.current, LocalDensity.current)
+                            val layoutDirection = LocalLayoutDirection.current
+                            val safeWidth =
+                                maxWidth - safeDrawingPadding.calculateLeftPadding(layoutDirection) -
+                                    safeDrawingPadding.calculateRightPadding(layoutDirection)
+                            val safeHeight =
+                                maxHeight - safeDrawingPadding.calculateTopPadding() -
+                                    safeDrawingPadding.calculateBottomPadding()
+                            val configuration = LocalConfiguration.current
+                            val windowClass =
+                                ResponsiveLayoutPolicy.resolveWindowClass(
+                                    safeWidthDp = safeWidth.value,
+                                    safeHeightDp = safeHeight.value,
+                                    smallestScreenWidthDp = configuration.smallestScreenWidthDp,
+                                    screenLayoutSize = configuration.screenLayout and Configuration.SCREENLAYOUT_SIZE_MASK,
+                                )
+                            // Keep legacy callers, such as the task center, on the compact branch for a
+                            // compact phone landscape. They must not infer Pad/WIDE from aspect alone.
+                            val layoutMode = windowClass.legacyLayoutMode()
+                            val adaptiveMetrics =
+                                resolveAdaptiveUiMetrics(
+                                    windowWidthDp = maxWidth.value,
+                                    windowHeightDp = maxHeight.value,
+                                    safeLeftDp = safeDrawingPadding.calculateLeftPadding(layoutDirection).value,
+                                    safeTopDp = safeDrawingPadding.calculateTopPadding().value,
+                                    safeRightDp = safeDrawingPadding.calculateRightPadding(layoutDirection).value,
+                                    safeBottomDp = safeDrawingPadding.calculateBottomPadding().value,
+                                )
+                            val responsiveDockContentPadding = adaptiveMetrics.bottomContentPaddingDp.dp
+                            val libraryDockContentPadding =
+                                resolveLibraryGridBottomContentPaddingDp(
+                                    windowHeightDp = maxHeight.value,
+                                    dockRect = adaptiveMetrics.dockRect,
+                                    safeBottomDp = safeDrawingPadding.calculateBottomPadding().value,
+                                ).dp
+                            val editorGame = state.krkrEditorGame
+                            val winlatorEditorGame = state.winlatorEditorGame
+                            val coverSearch = state.coverSearch
+                            val xp3Picker = state.xp3Picker
+                            val androidAppPicker = state.androidAppPicker
+                            val externalShortcutPicker = state.externalShortcutPicker
+                            val addGame = state.addGame
+                            val showMainDock =
+                                fileBrowserRequest == null &&
+                                    xp3Picker == null &&
+                                    androidAppPicker == null &&
+                                    externalShortcutPicker == null &&
+                                    addGame == null &&
+                                    editorGame == null &&
+                                    winlatorEditorGame == null &&
+                                    coverSearch == null
+                            Box(
+                                Modifier.fillMaxSize().then(if (haze != null) Modifier.hazeSource(haze) else Modifier).kireiTrackLastTouch(curtain)
+                            ) {
+                                when {
+                                    fileBrowserRequest != null ->
+                                        BuiltinFileBrowserPage(
+                                            request = fileBrowserRequest,
                                             colors = colors,
                                             haze = haze,
-                                            viewModel = viewModel
+                                            onDismiss = onFileBrowserDismiss,
+                                            onUseSaf = onFileBrowserUseSaf,
+                                            onSelected = onFileBrowserSelected
                                         )
-                                    }
-                                winlatorEditorGame != null ->
-                                    Box(Modifier.fillMaxSize()) {
-                                        WinlatorGameSettingsPage(
-                                            game = winlatorEditorGame,
-                                            state = state,
+                                    xp3Picker != null ->
+                                        Xp3PickerPage(
+                                            picker = xp3Picker,
                                             colors = colors,
                                             haze = haze,
-                                            viewModel = viewModel
+                                            onDismiss = viewModel.entries::dismissXp3Picker,
+                                            onSelected = viewModel.entries::selectXp3LaunchTarget,
                                         )
-                                    }
-                                coverSearch != null ->
-                                    Box(Modifier.fillMaxSize()) {
-                                        CoverPickerPage(
-                                            search = coverSearch,
+                                    androidAppPicker != null ->
+                                        AndroidAppPickerPage(
+                                            picker = androidAppPicker,
+                                            colors = colors,
+                                            haze = haze,
+                                            onDismiss = viewModel.entries::dismissAndroidAppPicker,
+                                            onSelected = viewModel.entries::selectAndroidApp,
+                                        )
+                                    externalShortcutPicker != null ->
+                                        ExternalShortcutPickerPage(
+                                            picker = externalShortcutPicker,
+                                            colors = colors,
+                                            haze = haze,
+                                            onDismiss = viewModel.entries::dismissExternalShortcutPicker,
+                                            onToggle = viewModel.entries::toggleExternalShortcutSelection,
+                                            onToggleAll = viewModel.entries::toggleAllExternalShortcuts,
+                                            onImport = viewModel.entries::importSelectedExternalShortcuts,
+                                        )
+                                    addGame != null ->
+                                        AddGameHost(
+                                            state = state,
                                             colors = colors,
                                             haze = haze,
                                             viewModel = viewModel,
-                                            actions = actions,
+                                            actions = stageActions,
                                         )
-                                    }
-                                else ->
-                                    Box(Modifier.fillMaxSize()) {
-                                        // Tabs slide toward the side of the dock they live on, with a soft
-                                        // zoom: the page you leave sinks back, the new one rises to meet you.
-                                        AnimatedContent(
-                                            targetState = state.tab,
-                                            transitionSpec = {
-                                                if (reducedMotion) {
-                                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                                } else {
-                                                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                                    (
-                                                        fadeIn(tween(240, delayMillis = 40)) +
-                                                            scaleIn(spring(dampingRatio = .85f, stiffness = 300f), initialScale = .965f) +
-                                                            slideInHorizontally(spring(dampingRatio = .9f, stiffness = 320f, visibilityThreshold = IntOffset.VisibilityThreshold)) {
-                                                                direction * it / 12
-                                                            }
-                                                    ) togetherWith (
-                                                        fadeOut(tween(150)) +
-                                                            scaleOut(tween(200), targetScale = .975f) +
-                                                            slideOutHorizontally(tween(200)) { -direction * it / 16 }
-                                                    )
+                                    editorGame != null ->
+                                        Box(Modifier.fillMaxSize()) {
+                                            KrkrGameSettingsPage(
+                                                game = editorGame,
+                                                state = state,
+                                                colors = colors,
+                                                haze = haze,
+                                                viewModel = viewModel
+                                            )
+                                        }
+                                    winlatorEditorGame != null ->
+                                        Box(Modifier.fillMaxSize()) {
+                                            WinlatorGameSettingsPage(
+                                                game = winlatorEditorGame,
+                                                state = state,
+                                                colors = colors,
+                                                haze = haze,
+                                                viewModel = viewModel
+                                            )
+                                        }
+                                    coverSearch != null ->
+                                        Box(Modifier.fillMaxSize()) {
+                                            CoverPickerPage(
+                                                search = coverSearch,
+                                                colors = colors,
+                                                haze = haze,
+                                                viewModel = viewModel,
+                                                actions = stageActions,
+                                            )
+                                        }
+                                    else ->
+                                        Box(Modifier.fillMaxSize()) {
+                                            // Tabs slide toward the side of the dock they live on, with a soft
+                                            // zoom: the page you leave sinks back, the new one rises to meet you.
+                                            AnimatedContent(
+                                                targetState = state.tab,
+                                                transitionSpec = {
+                                                    if (reducedMotion) {
+                                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                                    } else {
+                                                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                                        (
+                                                            fadeIn(tween(240, delayMillis = 40)) +
+                                                                scaleIn(spring(dampingRatio = .85f, stiffness = 300f), initialScale = .965f) +
+                                                                slideInHorizontally(spring(dampingRatio = .9f, stiffness = 320f, visibilityThreshold = IntOffset.VisibilityThreshold)) {
+                                                                    direction * it / 12
+                                                                }
+                                                        ) togetherWith (
+                                                            fadeOut(tween(150)) +
+                                                                scaleOut(tween(200), targetScale = .975f) +
+                                                                slideOutHorizontally(tween(200)) { -direction * it / 16 }
+                                                        )
+                                                    }
+                                                },
+                                                label = "mainNavigation"
+                                            ) { tab ->
+                                                when (tab) {
+                                                    KireiTab.HOME ->
+                                                        HomePage(
+                                                            state = state, colors = colors, haze = haze, viewModel = viewModel,
+                                                            actions = stageActions, layoutMode = layoutMode, safeDrawingPadding = safeDrawingPadding,
+                                                            bottomContentPadding = responsiveDockContentPadding,
+                                                            navigationBottom = navigationBottom,
+                                                            statusBarBottomDp = statusBarBottomDp,
+                                                            displayCutout = displayCutout,
+                                                            adaptiveMetrics = adaptiveMetrics,
+                                                            windowClass = windowClass,
+                                                            currentSpotlightPage = homeSpotlightPage,
+                                                            onSpotlightPageChanged = viewModel::setHomeSpotlightPage,
+                                                            onOpenOverview = openPlayTimeOverview,
+                                                        )
+                                                    KireiTab.GAMES ->
+                                                        LibraryPage(
+                                                            state, colors, haze, viewModel, stageActions, removingGameId, layoutMode,
+                                                            safeDrawingPadding, libraryDockContentPadding, adaptiveMetrics, windowClass
+                                                        ) { removeGame = it }
+                                                    KireiTab.SETTINGS ->
+                                                        SettingsPage(
+                                                            state, colors, haze, viewModel, stageActions, layoutMode,
+                                                            safeDrawingPadding, responsiveDockContentPadding, adaptiveMetrics,
+                                                            onOpenPlayTimeOverview = openPlayTimeOverview,
+                                                        )
                                                 }
-                                            },
-                                            label = "mainNavigation"
-                                        ) { tab ->
-                                            when (tab) {
-                                                KireiTab.HOME ->
-                                                    HomePage(
-                                                        state = state, colors = colors, haze = haze, viewModel = viewModel,
-                                                        actions = actions, layoutMode = layoutMode, safeDrawingPadding = safeDrawingPadding,
-                                                        bottomContentPadding = responsiveDockContentPadding,
-                                                        navigationBottom = navigationBottom,
-                                                        statusBarBottomDp = statusBarBottomDp,
-                                                        displayCutout = displayCutout,
-                                                        adaptiveMetrics = adaptiveMetrics,
-                                                        windowClass = windowClass,
-                                                        currentSpotlightPage = homeSpotlightPage,
-                                                        onSpotlightPageChanged = viewModel::setHomeSpotlightPage,
-                                                        onOpenOverview = openPlayTimeOverview,
-                                                    )
-                                                KireiTab.GAMES ->
-                                                    LibraryPage(
-                                                        state, colors, haze, viewModel, actions, removingGameId, layoutMode,
-                                                        safeDrawingPadding, libraryDockContentPadding, adaptiveMetrics, windowClass
-                                                    ) { removeGame = it }
-                                                KireiTab.SETTINGS ->
-                                                    SettingsPage(
-                                                        state, colors, haze, viewModel, actions, layoutMode,
-                                                        safeDrawingPadding, responsiveDockContentPadding, adaptiveMetrics,
-                                                        onOpenPlayTimeOverview = openPlayTimeOverview,
-                                                    )
                                             }
                                         }
-                                    }
+                                }
                             }
-                        }
-                        val immersiveHomeShown =
-                            state.tab == KireiTab.HOME &&
-                                (state.settings?.homePresentationMode ?: HomePresentationMode.IMMERSIVE) ==
-                                HomePresentationMode.IMMERSIVE
-                        if (showMainDock && !imeVisible &&
-                            HomePresentationPolicy.shouldShowGlobalDock(
-                                state.tab,
-                                state.settings?.homePresentationMode,
-                            )
-                        ) {
-                            KireiMainDock(
-                                spec =
-                                    MainDockSpec(
-                                        tab = state.tab,
-                                        // Covers needing attention (review or failed).
-                                        settingsBadgeCount = state.coverAttentionCount,
-                                        metrics = adaptiveMetrics,
-                                        reducedTransparency = state.settings?.reducedTransparency == true,
-                                    ),
-                                colors = if (immersiveHomeShown) immersiveDockKireiColors(colors) else colors,
-                                haze = haze,
-                                onSelectTab = viewModel.navigation::selectTab,
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            )
-                        }
-                        state.notice?.let { notice ->
-                            Notice(
-                                message = notice,
-                                tone = NoticeTonePolicy.resolve(notice, state.noticeTone),
-                                colors = colors,
-                                haze = haze,
-                                onDismiss = viewModel.navigation::clearNotice,
-                            )
-                        }
-                        when (state.winlatorGuide) {
-                            WinlatorGuideStage.NONE -> Unit
-                            WinlatorGuideStage.NOTICE ->
-                                WinlatorGuideNotice(
+                            val immersiveHomeShown =
+                                state.tab == KireiTab.HOME &&
+                                    (state.settings?.homePresentationMode ?: HomePresentationMode.IMMERSIVE) ==
+                                    HomePresentationMode.IMMERSIVE
+                            if (showMainDock && !imeVisible &&
+                                HomePresentationPolicy.shouldShowGlobalDock(
+                                    state.tab,
+                                    state.settings?.homePresentationMode,
+                                )
+                            ) {
+                                KireiMainDock(
+                                    spec =
+                                        MainDockSpec(
+                                            tab = state.tab,
+                                            // Covers needing attention (review or failed).
+                                            settingsBadgeCount = state.coverAttentionCount,
+                                            metrics = adaptiveMetrics,
+                                            reducedTransparency = state.settings?.reducedTransparency == true,
+                                        ),
+                                    colors = if (immersiveHomeShown) immersiveDockKireiColors(colors) else colors,
+                                    haze = haze,
+                                    onSelectTab = viewModel.navigation::selectTab,
+                                    onSwipeUp = { quickLauncherOpen = true },
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                            }
+                            state.notice?.let { notice ->
+                                Notice(
+                                    message = notice,
+                                    tone = NoticeTonePolicy.resolve(notice, state.noticeTone),
                                     colors = colors,
                                     haze = haze,
-                                    stacked = state.notice != null,
-                                    onOpen = viewModel.winlator::openGuide,
-                                    onDismiss = viewModel.winlator::dismissGuide,
+                                    onDismiss = viewModel.navigation::clearNotice,
                                 )
-                            WinlatorGuideStage.SHEET ->
-                                WinlatorGuideSheet(colors, onDone = viewModel.winlator::completeGuide, onDismiss = viewModel.winlator::dismissGuide)
-                        }
-                        state.undoRemoval?.let { undo ->
-                            UndoRemovalNotice(undo.game.title ?: "游戏", colors, haze, viewModel.mutations::undoLastRemoval, viewModel.mutations::dismissUndoRemoval)
-                        }
-                        state.undoScanRootRemoval?.let { undo ->
-                            UndoRemovalNotice(
-                                "目录和 ${undo.gameIds.size} 部游戏",
-                                colors,
-                                haze,
-                                viewModel.scanRoots::undoScanRootRemoval,
-                                viewModel.scanRoots::dismissUndoScanRootRemoval,
-                            )
-                        }
-                        state.selectedGame?.let { game ->
-                            GameActionSheet(
-                                game = game,
-                                state = state,
-                                colors = colors,
-                                viewModel = viewModel,
-                                actions = actions,
-                                onDismiss = viewModel.navigation::dismissSelectedGame,
-                                onRename = {
-                                    renameText = game.title.orEmpty()
-                                    renameGame = game
-                                    viewModel.navigation.dismissSelectedGame()
-                                },
-                                onRemove = {
-                                    removeGame = game
-                                    viewModel.navigation.dismissSelectedGame()
-                                }
-                            )
-                        }
-                        LaunchedEffect(showLibraryOverview) { if (showLibraryOverview) viewModel.playtime.loadAttention() }
-                        if (showLibraryOverview) {
-                            LibraryOverviewSheet(
-                                games = state.games,
-                                sort = libraryOverviewSort,
-                                playtimes = state.playtimeLibrary,
-                                cloud = state.cloudPlaytimes,
-                                blurCloudCovers = state.settings?.nsfwBlurEnabled != false,
-                                onCloud = {
-                                    showLibraryOverview = false
-                                    viewModel.navigation.openSettingsPage(KireiSettingsPage.COVERS)
-                                },
-                                colors = colors,
-                                onSortChange = { libraryOverviewSort = it },
-                                onDismiss = { showLibraryOverview = false },
-                                onGame = { game ->
-                                    showLibraryOverview = false
-                                    viewModel.navigation.selectedGame(game)
-                                }
-                            )
-                        }
-                        renameGame?.let { game ->
-                            RenameGameDialog(
-                                game = game,
-                                value = renameText,
-                                onValueChange = { renameText = it },
-                                colors = colors,
-                                onDismiss = { renameGame = null },
-                                onSave = {
-                                    viewModel.mutations.renameGame(game, renameText)
-                                    renameGame = null
-                                }
-                            )
-                        }
-                        removeGame?.let { game ->
-                            RemoveGameSheet(
-                                game = game,
-                                colors = colors,
-                                onDismiss = { removeGame = null },
-                                onConfirm = {
-                                    removeGame = null
-                                    removingGameId = game.id
-                                    uiScope.launch {
-                                        delay(if (reducedMotion) 100 else 180)
-                                        viewModel.mutations.removeFromLibrary(game)
-                                        removingGameId = null
+                            }
+                            when (state.winlatorGuide) {
+                                WinlatorGuideStage.NONE -> Unit
+                                WinlatorGuideStage.NOTICE ->
+                                    WinlatorGuideNotice(
+                                        colors = colors,
+                                        haze = haze,
+                                        stacked = state.notice != null,
+                                        onOpen = viewModel.winlator::openGuide,
+                                        onDismiss = viewModel.winlator::dismissGuide,
+                                    )
+                                WinlatorGuideStage.SHEET ->
+                                    WinlatorGuideSheet(colors, onDone = viewModel.winlator::completeGuide, onDismiss = viewModel.winlator::dismissGuide)
+                            }
+                            state.undoRemoval?.let { undo ->
+                                UndoRemovalNotice(undo.game.title ?: "游戏", colors, haze, viewModel.mutations::undoLastRemoval, viewModel.mutations::dismissUndoRemoval)
+                            }
+                            state.undoScanRootRemoval?.let { undo ->
+                                UndoRemovalNotice(
+                                    "目录和 ${undo.gameIds.size} 部游戏",
+                                    colors,
+                                    haze,
+                                    viewModel.scanRoots::undoScanRootRemoval,
+                                    viewModel.scanRoots::dismissUndoScanRootRemoval,
+                                )
+                            }
+                            state.selectedGame?.let { game ->
+                                GameActionSheet(
+                                    game = game,
+                                    state = state,
+                                    colors = colors,
+                                    viewModel = viewModel,
+                                    actions = stageActions,
+                                    onDismiss = viewModel.navigation::dismissSelectedGame,
+                                    onRename = {
+                                        renameText = game.title.orEmpty()
+                                        renameGame = game
+                                        viewModel.navigation.dismissSelectedGame()
+                                    },
+                                    onRemove = {
+                                        removeGame = game
+                                        viewModel.navigation.dismissSelectedGame()
                                     }
+                                )
+                            }
+                            LaunchedEffect(showLibraryOverview) { if (showLibraryOverview) viewModel.playtime.loadAttention() }
+                            if (showLibraryOverview) {
+                                LibraryOverviewSheet(
+                                    games = state.games,
+                                    sort = libraryOverviewSort,
+                                    playtimes = state.playtimeLibrary,
+                                    cloud = state.cloudPlaytimes,
+                                    blurCloudCovers = state.settings?.nsfwBlurEnabled != false,
+                                    onCloud = {
+                                        showLibraryOverview = false
+                                        viewModel.navigation.openSettingsPage(KireiSettingsPage.COVERS)
+                                    },
+                                    colors = colors,
+                                    onSortChange = { libraryOverviewSort = it },
+                                    onDismiss = { showLibraryOverview = false },
+                                    onGame = { game ->
+                                        showLibraryOverview = false
+                                        viewModel.navigation.selectedGame(game)
+                                    }
+                                )
+                            }
+                            renameGame?.let { game ->
+                                RenameGameDialog(
+                                    game = game,
+                                    value = renameText,
+                                    onValueChange = { renameText = it },
+                                    colors = colors,
+                                    onDismiss = { renameGame = null },
+                                    onSave = {
+                                        viewModel.mutations.renameGame(game, renameText)
+                                        renameGame = null
+                                    }
+                                )
+                            }
+                            removeGame?.let { game ->
+                                RemoveGameSheet(
+                                    game = game,
+                                    colors = colors,
+                                    onDismiss = { removeGame = null },
+                                    onConfirm = {
+                                        removeGame = null
+                                        removingGameId = game.id
+                                        uiScope.launch {
+                                            delay(if (reducedMotion) 100 else 180)
+                                            viewModel.mutations.removeFromLibrary(game)
+                                            removingGameId = null
+                                        }
+                                    }
+                                )
+                            }
+                            if (state.homeLoadState == HomeLoadState.INITIAL_LOADING &&
+                                state.games.isEmpty() &&
+                                prompt == null
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = colors.accent)
+                                }
+                            }
+                            val homeErrorPrompt =
+                                if (prompt == null &&
+                                    state.homeLoadState == HomeLoadState.RELOAD_FAILED &&
+                                    state.homeLoadError != null
+                                ) {
+                                    KireiPrompt(
+                                        title = "加载失败",
+                                        message = state.homeLoadError ?: "加载失败",
+                                        confirmLabel = "重试",
+                                        dismissLabel = "稍后",
+                                        onConfirm = viewModel.library::reload,
+                                        onDismiss = viewModel.navigation::dismissHomeLoadError,
+                                    )
+                                } else {
+                                    null
+                                }
+                            KireiPromptHost(
+                                prompt = prompt ?: homeErrorPrompt,
+                                colors = colors,
+                                haze = haze,
+                                reducedMotion = reducedMotion,
+                                onPromptDismiss = {
+                                    if (prompt != null) onPromptDismiss() else viewModel.navigation.dismissHomeLoadError()
                                 }
                             )
-                        }
-                        if (state.homeLoadState == HomeLoadState.INITIAL_LOADING &&
-                            state.games.isEmpty() &&
-                            prompt == null
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = colors.accent)
-                            }
-                        }
-                        val homeErrorPrompt =
-                            if (prompt == null &&
-                                state.homeLoadState == HomeLoadState.RELOAD_FAILED &&
-                                state.homeLoadError != null
-                            ) {
-                                KireiPrompt(
-                                    title = "加载失败",
-                                    message = state.homeLoadError ?: "加载失败",
-                                    confirmLabel = "重试",
-                                    dismissLabel = "稍后",
-                                    onConfirm = viewModel.library::reload,
-                                    onDismiss = viewModel.navigation::dismissHomeLoadError,
+                            KireiPeekOverlay(peek, colors)
+                            if (quickLauncherOpen) {
+                                KireiQuickLauncher(
+                                    games = state.games,
+                                    searchIndex = state.gameSearchIndex,
+                                    colors = colors,
+                                    haze = haze,
+                                    contentPadding = safeDrawingPadding,
+                                    onLaunch = { game ->
+                                        quickLauncherOpen = false
+                                        stageActions.launchGame(game)
+                                    },
+                                    onDismiss = { quickLauncherOpen = false },
                                 )
-                            } else {
-                                null
                             }
-                        KireiPromptHost(
-                            prompt = prompt ?: homeErrorPrompt,
-                            colors = colors,
-                            haze = haze,
-                            reducedMotion = reducedMotion,
-                            onPromptDismiss = {
-                                if (prompt != null) onPromptDismiss() else viewModel.navigation.dismissHomeLoadError()
-                            }
-                        )
-                        UpdatePromptHost(
-                            state = if (prompt == null && homeErrorPrompt == null) state.updateState else UpdateUiState.Idle,
-                            colors = colors,
-                            haze = haze,
-                            onDownload = viewModel.updates::downloadAvailableUpdate,
-                            onCancelDownload = viewModel.updates::cancelUpdateDownload,
-                            onInstall = actions.installUpdate,
-                            onDiscard = viewModel.updates::discardReadyUpdate,
-                            onIgnore = viewModel.updates::ignoreAvailableUpdate,
-                            onDismiss = viewModel.updates::dismissUpdateUi,
-                        )
+                            KireiCurtainOverlay(curtain)
+                            UpdatePromptHost(
+                                state = if (prompt == null && homeErrorPrompt == null) state.updateState else UpdateUiState.Idle,
+                                colors = colors,
+                                haze = haze,
+                                onDownload = viewModel.updates::downloadAvailableUpdate,
+                                onCancelDownload = viewModel.updates::cancelUpdateDownload,
+                                onInstall = actions.installUpdate,
+                                onDiscard = viewModel.updates::discardReadyUpdate,
+                                onIgnore = viewModel.updates::ignoreAvailableUpdate,
+                                onDismiss = viewModel.updates::dismissUpdateUi,
+                            )
+                        }
                     }
                 }
             }

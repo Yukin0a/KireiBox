@@ -25,7 +25,6 @@ import com.kireibox.ui.settings.coverAccountSummary
 import com.kireibox.ui.settings.coverRowsShown
 import com.kireibox.ui.settings.coverSourceBrandDrawableName
 import com.kireibox.ui.settings.krkrOptionLabel
-import com.kireibox.ui.settings.lastUpdateCheckLabel
 import com.kireibox.ui.settings.resolveSettingsCategoryRowMetrics
 import com.kireibox.ui.settings.settingsPageTitle
 import com.kireibox.ui.settings.withCategoryMetrics
@@ -53,37 +52,25 @@ class SettingsP3StructureTest {
     @Test
     fun rootGroupsRunInOrderAndEveryCategoryTileHasItsOwnHue() {
         val root = UiSourceFiles.file("SettingsRootPage.kt")
-        // r4 S1: 屏幕方向 moved from the root into 外观 → 显示; r5 added the 来源账号 shortcut, so the root
-        // has ten category rows (个性化 外观 · 首页 / 游戏 ×4 / 系统 ×2 / 关于 ×2). Red is kept for warnings,
-        // so the ten rows share nine hues: no two rows of one group share a hue (检查更新 and 来源账号
-        // are INDIGO, in different groups).
-        val tiles = Regex("""KireiTileColor\.([A-Z]+)""").findAll(root).map { it.groupValues[1] }.toList()
-        assertEquals("6 rows on the root including check update: $tiles", 6, tiles.size)
+        val board = UiSourceFiles.file("SettingsBento.kt")
+        // The bento board: five category tiles plus 检查更新, each in its own hue; red stays for warnings.
+        val tiles = Regex("""KireiTileColor\.([A-Z]+)""").findAll(functionBody(board, "SettingsBentoBoard")).map { it.groupValues[1] }.toList()
+        assertEquals("6 tiles on the root including check update: $tiles", 6, tiles.size)
+        assertEquals("no two tiles share a hue: $tiles", tiles.size, tiles.toSet().size)
         assertFalse("red stays reserved for warnings", tiles.contains("RED"))
-        root.split("KireiListGroup(").drop(1).forEach { group ->
-            val groupTiles = Regex("""KireiTileColor\.([A-Z]+)""").findAll(group.substringBefore("\n}\n")).map { it.groupValues[1] }.toList()
-            assertEquals("no two rows of one root group share a tile hue: $groupTiles", groupTiles.size, groupTiles.toSet().size)
-        }
         assertFalse("屏幕方向 is no longer a root row", root.contains("OrientationModeRow("))
-        // Every category the root restores focus to has a row that opens it.
+        // Every category the root restores focus to has a tile that opens it, and the tile takes its focus requester.
         listOf("APPEARANCE", "COVERS", "ENGINES", "LIBRARY", "ABOUT").forEach { page ->
-            assertTrue("root row for $page", Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.$page,""").containsMatchIn(root))
+            assertTrue("root tile for $page", board.contains("BentoTileSpec(KireiSettingsPage.$page,") || board.contains("KireiSettingsPage.$page,\n"))
         }
-        assertTrue("the root also offers 检查更新", functionBody(root, "SettingsAboutGroup").contains("viewModel.updates.checkForUpdates(manual = true)"))
+        assertTrue(board.contains("Modifier.focusRequester(rows.focusRequesters.getValue(it))"))
+        assertTrue("the root also offers 检查更新", functionBody(board, "SettingsBentoBoard").contains("viewModel.updates.checkForUpdates(manual = true)"))
         // r3 review: an available release always raises the modal update prompt and 稍后 ignores it,
-        // so a 「新版本」 badge on this row could never be seen. The row is a plain command instead:
-        // ACTION tone, the version on the root, the last check on 关于 (whose header shows the version).
+        // so a 「新版本」 badge on 检查更新 could never be seen. The command row on 关于 stays plain.
         val updateRow = functionBody(root, "updateRowSpec")
         assertFalse("no badge the update prompt would always cover", updateRow.contains("KireiBadge("))
         assertTrue("检查更新 is a command row", updateRow.contains("tone = KireiRowTone.ACTION"))
         assertTrue("a manual check shows its progress", updateRow.contains("is UpdateUiState.Checking"))
-        assertTrue(functionBody(root, "SettingsAboutGroup").contains("\"当前版本 \${BuildConfig.VERSION_NAME}\""))
-        assertTrue(UiSourceFiles.file("SettingsAboutPage.kt").contains("lastUpdateCheckLabel(state.settings?.lastUpdateCheckAt)"))
-        assertEquals("尚未检查过更新", lastUpdateCheckLabel(0L))
-        assertTrue(lastUpdateCheckLabel(1_700_000_000_000L).startsWith("上次检查："))
-        assertFalse("the 游戏 group has no footer about a badge that is usually hidden", functionBody(root, "SettingsGamesGroup").contains("footer ="))
-        // Category rows keep the shared adaptive metrics (landscape compact rows clear the dock).
-        assertTrue(functionBody(root, "SettingsCategoryRow").contains("withCategoryMetrics(resolveSettingsCategoryRowMetrics(context.orientation))"))
     }
 
     @Test
@@ -145,8 +132,7 @@ class SettingsP3StructureTest {
         assertFalse(page.contains("CoverAccountSettings(state, colors, viewModel)"))
         assertTrue(page.contains("CoverSourcePriority.savedOrder"))
         assertEquals(KireiSettingsPage.COVERS, KireiBackPolicy.settingsParent(KireiSettingsPage.COVER_ACCOUNTS))
-        val games = functionBody(UiSourceFiles.file("SettingsRootPage.kt"), "SettingsGamesGroup")
-        assertFalse(games.contains("KireiSettingsPage.COVER_ACCOUNTS"))
+        assertFalse("来源账号 is reached from 封面, not the root board", UiSourceFiles.file("SettingsBento.kt").contains("KireiSettingsPage.COVER_ACCOUNTS"))
     }
 
     @Test

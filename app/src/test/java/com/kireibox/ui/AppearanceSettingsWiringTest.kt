@@ -26,13 +26,15 @@ class AppearanceSettingsWiringTest {
         // P3 split the root into SettingsRootPage + one composable per group in SettingsRootPage.kt,
         // so the whole file is the root page; rows navigate through SettingsCategoryRow(page, …).
         val root = UiSourceFiles.file("SettingsRootPage.kt")
-        val appearanceRow = root.indexOf("\"外观\"")
-        assertTrue("root has the 外观 row", appearanceRow >= 0)
-        // r4 S1: 屏幕方向 left the root for 外观, so 外观 now leads the 首页 row (and everything else).
-        assertTrue("外观 is the first row of the root list", appearanceRow < root.indexOf("\"封面\""))
-        assertFalse(root.contains("\"游戏库\""))
-        assertTrue("the 外观 row opens the APPEARANCE page", Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.APPEARANCE,""").containsMatchIn(root))
-        assertTrue("category rows open their page", functionBody(root, "SettingsCategoryRow").contains("onClick = { context.open(page) }"))
+        // The categories are a bento board (SettingsBento.kt); 外观 is its first tile and shows the theme mode.
+        val board = UiSourceFiles.file("SettingsBento.kt")
+        val appearanceTile = board.indexOf("BentoTileSpec(KireiSettingsPage.APPEARANCE")
+        assertTrue("root has the 外观 tile", appearanceTile >= 0)
+        assertTrue("外观 is the first tile of the board", appearanceTile < board.indexOf("KireiSettingsPage.COVERS"))
+        assertTrue("the 外观 tile shows the theme mode", board.contains("\"外观\", state.settings?.themeMode?.displayName"))
+        assertFalse(board.contains("\"游戏库\""))
+        assertTrue("tiles open their page", board.contains("rows.open(spec.page)"))
+        assertTrue("the root draws the board", root.contains("SettingsBentoBoard(state, viewModel, rows)"))
         // context.open must be openCategory (not viewModel.navigation::openSettingsPage): openCategory records
         // the row for focus restore before navigating, which the old openCategory(APPEARANCE) pin covered.
         assertTrue("rows navigate through openCategory", root.contains("SettingsCategoryRowContext(colors, categoryFocusRequesters, adaptiveMetrics.orientation, openCategory)"))
@@ -40,8 +42,8 @@ class AppearanceSettingsWiringTest {
         assertTrue("openCategory remembers the row for focus restore", openCategory.contains("lastFocusedCategory = page.name"))
         assertTrue("…and then opens the page", openCategory.contains("viewModel.navigation.openSettingsPage(page)"))
         assertTrue(root.contains("openCategory(KireiSettingsPage.COVERS)"))
-        assertTrue("pink category tile from the tokens", Regex("""Icons\.Rounded\.Palette, "外观", null, KireiTileColor\.PINK""").containsMatchIn(root))
-        assertTrue("trailing value is the current theme mode", root.contains("value = state.settings?.themeMode?.displayName"))
+        val board = UiSourceFiles.file("SettingsBento.kt")
+        assertTrue("pink category tile from the tokens", board.contains("Icons.Rounded.Palette, \"外观\", state.settings?.themeMode?.displayName, KireiTileColor.PINK"))
         assertTrue("focus restore covers the new row", Regex("""listOf\(\s*KireiSettingsPage\.APPEARANCE,""").containsMatchIn(root))
         assertFalse(root.contains("\"界面与辅助\""))
         assertFalse(root.contains("\"首页与沉浸式\""))

@@ -191,7 +191,7 @@ class AdaptiveShellWiringTest {
         assertFalse("no per-tab Dock offset", app.contains("immersiveDockDrop") || app.contains("rememberImmersiveDockDrop"))
         assertTrue("components home and settings keep the metrics clearance", app.contains("val responsiveDockContentPadding = adaptiveMetrics.bottomContentPaddingDp.dp"))
         assertTrue("the library clearance is measured from the drawn Dock", app.contains("dockRect = adaptiveMetrics.dockRect,"))
-        assertTrue(UiSourceFiles.file("KireiCommonUi.kt").contains("resolveDockRenderRect(metrics.dockRect)"))
+        assertTrue(UiSourceFiles.file("KireiDock.kt").contains("resolveDockRenderRect(metrics.dockRect)"))
         assertTrue(UiSourceFiles.file("SettingsScaffold.kt").contains("bottom = adaptiveMetrics.bottomContentPaddingDp.dp"))
         // The immersive layout is solved against that same rect.
         assertTrue(UiSourceFiles.file("ImmersiveHome.kt").contains("metrics.dockRect.toPx(density)"))
@@ -254,7 +254,10 @@ class AdaptiveShellWiringTest {
             "the derived top is wired as the grid content top (portrait starts at the safe top: the header block scrolls under the bar)",
             page.contains("contentTopDp = if (landscape) landscapeGridTopDp else safeDrawingTop.value"),
         )
-        assertTrue("the grid fills the window and is the bar's haze source", page.contains("Modifier.fillMaxSize().then(if (barHaze != null) Modifier.hazeSource(barHaze) else Modifier)"))
+        assertTrue(
+            "the grid fills the window and is the bar's haze source",
+            page.contains("Modifier.fillMaxSize()") && page.contains(".then(if (barHaze != null) Modifier.hazeSource(barHaze) else Modifier)"),
+        )
         assertTrue("one glass bar is drawn over the grid", page.contains("LibraryTopBar("))
         assertFalse("the landscape toolbar no longer fades away on scroll", UiSourceFiles.file("LibraryHeaders.kt").contains("toolbarAlpha"))
         assertFalse("the retired hardcoded first-row top must not be assigned directly", page.contains("firstRowTopDp"))
@@ -329,7 +332,9 @@ class AdaptiveShellWiringTest {
         val text = source()
         assertTrue(text.contains("adaptiveMetrics.contentFrame.x.dp"))
         assertTrue(text.contains("adaptiveMetrics.contentFrame.w"))
-        assertTrue(text.contains("GridCells.Fixed(adaptiveMetrics.libraryColumns)"))
+        // The layout's column count is the base; a pinch only offsets it (LibraryDensityStore).
+        assertTrue(text.contains("val baseColumns = adaptiveMetrics.libraryColumns"))
+        assertTrue(text.contains("GridCells.Fixed(columns)"))
         assertTrue(text.contains("GameCard("))
     }
 
