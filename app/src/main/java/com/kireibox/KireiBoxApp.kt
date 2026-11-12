@@ -93,7 +93,6 @@ import com.kireibox.ui.home.rememberImmersiveFx
 import com.kireibox.ui.interaction.KireiCurtainOverlay
 import com.kireibox.ui.interaction.KireiPeekOverlay
 import com.kireibox.ui.interaction.KireiPeekState
-import com.kireibox.ui.interaction.KireiQuickLauncher
 import com.kireibox.ui.interaction.LocalKireiLaunch
 import com.kireibox.ui.interaction.LocalKireiPeek
 import com.kireibox.ui.interaction.kireiTrackLastTouch
@@ -190,10 +189,9 @@ fun KireiBoxApp(
                     showLibraryOverview = true
                 }
                 val uiScope = rememberCoroutineScope()
-                // 幕启 / 按住浮起 / 随心启动: shell-wide interaction layers above every page.
+                // 幕启 / 按住浮起: shell-wide interaction layers above every page.
                 val curtain = rememberKireiCurtainState(uiScope)
                 val peek = remember { KireiPeekState() }
-                var quickLauncherOpen by remember { mutableStateOf(false) }
                 val stageActions =
                     remember(actions, curtain, reducedMotion) {
                         actions.copy(launchGame = { game -> curtain.play(game, reducedMotion) { actions.launchGame(game) } })
@@ -435,7 +433,6 @@ fun KireiBoxApp(
                                     colors = if (immersiveHomeShown) immersiveDockKireiColors(colors) else colors,
                                     haze = haze,
                                     onSelectTab = viewModel.navigation::selectTab,
-                                    onSwipeUp = { quickLauncherOpen = true },
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                 )
                             }
@@ -576,20 +573,6 @@ fun KireiBoxApp(
                                 }
                             )
                             KireiPeekOverlay(peek, colors)
-                            if (quickLauncherOpen) {
-                                KireiQuickLauncher(
-                                    games = state.games,
-                                    searchIndex = state.gameSearchIndex,
-                                    colors = colors,
-                                    haze = haze,
-                                    contentPadding = safeDrawingPadding,
-                                    onLaunch = { game ->
-                                        quickLauncherOpen = false
-                                        stageActions.launchGame(game)
-                                    },
-                                    onDismiss = { quickLauncherOpen = false },
-                                )
-                            }
                             KireiCurtainOverlay(curtain)
                             UpdatePromptHost(
                                 state = if (prompt == null && homeErrorPrompt == null) state.updateState else UpdateUiState.Idle,

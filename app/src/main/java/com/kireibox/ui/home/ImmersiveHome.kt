@@ -578,7 +578,7 @@ internal fun ImmersiveHome(
                 )
             resolveImmersivePlayButtonPose(playTrack, currentGame?.id)?.let { pose ->
                 val playGame = orderedGames.firstOrNull { it.id == pose.gameId }
-                ImmersivePlayButton(pose, ImmersivePlayButtonLook(density, visualScale, immersivePlayButtonDescription(playGame?.title), palette), playReveal) {
+                ImmersivePlayButton(pose, ImmersivePlayButtonLook(density, visualScale, immersivePlayButtonDescription(playGame?.title), palette, playGame?.coverUri), playReveal) {
                     playGame?.let(actions.launchGame)
                 }
             }

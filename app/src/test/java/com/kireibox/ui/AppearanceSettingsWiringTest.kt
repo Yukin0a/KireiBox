@@ -42,12 +42,11 @@ class AppearanceSettingsWiringTest {
         assertTrue("openCategory remembers the row for focus restore", openCategory.contains("lastFocusedCategory = page.name"))
         assertTrue("…and then opens the page", openCategory.contains("viewModel.navigation.openSettingsPage(page)"))
         assertTrue(root.contains("openCategory(KireiSettingsPage.COVERS)"))
-        val board = UiSourceFiles.file("SettingsBento.kt")
         assertTrue("pink category tile from the tokens", board.contains("Icons.Rounded.Palette, \"外观\", state.settings?.themeMode?.displayName, KireiTileColor.PINK"))
         assertTrue("focus restore covers the new row", Regex("""listOf\(\s*KireiSettingsPage\.APPEARANCE,""").containsMatchIn(root))
         assertFalse(root.contains("\"界面与辅助\""))
         assertFalse(root.contains("\"首页与沉浸式\""))
-        assertEquals("首页 does not reuse the 外观 palette icon", 1, Regex("""Icons\.Rounded\.Palette\b""").findAll(root).count())
+        assertEquals("首页 does not reuse the 外观 palette icon", 1, Regex("""Icons\.Rounded\.Palette\b""").findAll(board).count())
     }
 
     @Test

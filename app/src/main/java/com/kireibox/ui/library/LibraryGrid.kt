@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -35,9 +34,6 @@ import com.kireibox.ui.common.KireiMascot
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTileColor
-import com.kireibox.ui.common.LocalKireiEntranceClock
-import com.kireibox.ui.common.kireiEntrance
-import com.kireibox.ui.common.rememberKireiEntranceClock
 import com.kireibox.ui.home.HomeOrientation
 import com.kireibox.ui.interaction.KireiPeekAction
 import com.kireibox.ui.interaction.LocalKireiLaunch
@@ -53,34 +49,30 @@ internal fun LibraryGameGrid(
             model.reorder.customReorderEnabled &&
             (model.reorder.manualSort || model.reorder.customDraft != null)
     val bottomContentPadding = layout.bottomContentPadding
-    // Cards cascade in when the library opens; ones scrolled into view later just settle.
-    val entranceClock = rememberKireiEntranceClock()
-    CompositionLocalProvider(LocalKireiEntranceClock provides entranceClock) {
-        LazyVerticalGrid(
-            columns = layout.gridColumns,
-            state = layout.gridState,
-            modifier = layout.modifier,
-            contentPadding =
-                PaddingValues.Absolute(
-                    left = layout.contentLeft,
-                    top = layout.contentTopDp.dp,
-                    right = layout.contentRight,
-                    bottom =
-                        maxOf(
-                            bottomContentPadding.value,
-                            LibraryCardLayoutPolicy.MIN_DOCK_CLEARANCE_DP,
-                        ).dp,
-                ),
-            horizontalArrangement = Arrangement.spacedBy(layout.adaptiveMetrics.gridSpacingDp.dp),
-            verticalArrangement = Arrangement.spacedBy(layout.adaptiveMetrics.gridSpacingDp.dp),
-        ) {
-            layout.header?.let { header ->
-                item(key = LIBRARY_HEADER_KEY, span = { GridItemSpan(maxLineSpan) }) { header() }
-            }
-            libraryEmptyStateItem(model.visible, model.emptyState, model.appearance.colors, compact = layout.adaptiveMetrics.orientation == HomeOrientation.LANDSCAPE)
-            libraryReorderHintItem(model.reorder.customDraft, model.appearance.colors)
-            libraryGridSections(model, actions, grouped)
+    LazyVerticalGrid(
+        columns = layout.gridColumns,
+        state = layout.gridState,
+        modifier = layout.modifier,
+        contentPadding =
+            PaddingValues.Absolute(
+                left = layout.contentLeft,
+                top = layout.contentTopDp.dp,
+                right = layout.contentRight,
+                bottom =
+                    maxOf(
+                        bottomContentPadding.value,
+                        LibraryCardLayoutPolicy.MIN_DOCK_CLEARANCE_DP,
+                    ).dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(layout.adaptiveMetrics.gridSpacingDp.dp),
+        verticalArrangement = Arrangement.spacedBy(layout.adaptiveMetrics.gridSpacingDp.dp),
+    ) {
+        layout.header?.let { header ->
+            item(key = LIBRARY_HEADER_KEY, span = { GridItemSpan(maxLineSpan) }) { header() }
         }
+        libraryEmptyStateItem(model.visible, model.emptyState, model.appearance.colors, compact = layout.adaptiveMetrics.orientation == HomeOrientation.LANDSCAPE)
+        libraryReorderHintItem(model.reorder.customDraft, model.appearance.colors)
+        libraryGridSections(model, actions, grouped)
     }
 }
 
@@ -194,15 +186,14 @@ private fun LazyGridScope.libraryGameCards(
     reorder: LibraryGridReorderSpec,
     actions: LibraryGridActions,
 ) {
-    itemsIndexed(games, key = { _, game -> game.id }) { index, game ->
-        LibraryGridCard(game, index, appearance, reorder, actions)
+    items(games, key = { it.id }) { game ->
+        LibraryGridCard(game, appearance, reorder, actions)
     }
 }
 
 @Composable
 private fun LazyGridItemScope.LibraryGridCard(
     game: Game,
-    index: Int,
     appearance: LibraryGridAppearanceSpec,
     reorder: LibraryGridReorderSpec,
     actions: LibraryGridActions,
@@ -212,8 +203,7 @@ private fun LazyGridItemScope.LibraryGridCard(
         game = game,
         colors = appearance.colors,
         modifier =
-            libraryCardAnimation(appearance.polishedMotion)
-                .kireiEntrance(index, LocalKireiEntranceClock.current, appearance.reducedMotion),
+            libraryCardAnimation(appearance.polishedMotion),
         editMode = appearance.editMode,
         removing = appearance.removingGameId == game.id,
         reducedMotion = appearance.reducedMotion,

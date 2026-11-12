@@ -400,23 +400,3 @@ internal fun Modifier.kireiFloat(
             }
         }
     }
-
-/** Greeting for the current hour, the small human touch on the settings and library headers. */
-internal fun kireiGreeting(hour: Int): String =
-    when (hour) {
-        in 5..10 -> "早上好"
-        in 11..13 -> "中午好"
-        in 14..17 -> "下午好"
-        in 18..22 -> "晚上好"
-        else -> "夜深了"
-    }
-
-/** A line under the greeting that changes with the hour. */
-internal fun kireiGreetingLine(hour: Int): String =
-    when (hour) {
-        in 5..10 -> "新的一天，从一段新的故事开始"
-        in 11..13 -> "午休时间，读一章刚刚好"
-        in 14..17 -> "泡杯茶，继续上次的剧情吧"
-        in 18..22 -> "今晚想和谁的故事一起度过？"
-        else -> "记得早点休息，故事明天也还在"
-    }

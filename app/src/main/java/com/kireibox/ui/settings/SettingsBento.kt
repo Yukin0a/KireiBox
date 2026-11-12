@@ -8,16 +8,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Gamepad
@@ -31,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,33 +35,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kireibox.data.EngineType
 import com.kireibox.data.UpdateUiState
 import com.kireibox.ui.KireiSettingsPage
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiBadge
-import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiElevation
-import com.kireibox.ui.common.KireiPressPoint
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTileColor
-import com.kireibox.ui.common.kireiApplyTilt
-import com.kireibox.ui.common.kireiDrawPressGlint
-import com.kireibox.ui.common.kireiEntrance
-import com.kireibox.ui.common.kireiReducedMotion
-import com.kireibox.ui.common.kireiTrackPress
-import com.kireibox.ui.common.rememberKireiEntranceClock
 import com.kireibox.ui.common.rememberPressProgress
 import com.kireibox.ui.home.HomeOrientation
-import com.kireibox.ui.library.libraryEngineIcon
 import com.yuki.yukihub.BuildConfig
 
-// Settings root as a bento board: every category is a tile you can press (it leans toward the
-// finger), with its glyph as a large watermark, the live state of that area on its face, and the
-// tiles cascading in when the page opens. Landscape lays three tiles a row, portrait two.
+// Settings root as a compact bento board: each category is a small tile with its icon, name and
+// the live state of that area. Landscape lays three tiles a row, portrait two.
 
 /** One bento tile: the category page it opens, or a command ([page] null). */
 internal data class BentoTileSpec(
@@ -91,60 +76,37 @@ internal fun SettingsBentoBoard(
             KireiSettingsPage.COVERS,
             Icons.Rounded.CollectionsBookmark,
             "封面",
-            if (attention > 0) "$attention 个封面待处理" else "封面与来源账号",
+            if (attention > 0) "$attention 个封面待处理" else "来源账号与匹配",
             KireiTileColor.TEAL,
             badgeCount = attention,
         )
-    val engines = BentoTileSpec(KireiSettingsPage.ENGINES, Icons.Rounded.Gamepad, "全局引擎设置", null, KireiTileColor.ORANGE)
-    val library = BentoTileSpec(KireiSettingsPage.LIBRARY, Icons.Rounded.Folder, "游戏目录与权限", "扫描目录 · 访问授权", KireiTileColor.GREEN)
-    val about = BentoTileSpec(KireiSettingsPage.ABOUT, Icons.Rounded.Info, "关于 KireiBox", "v${BuildConfig.VERSION_NAME}", KireiTileColor.GRAY)
+    val engines = BentoTileSpec(KireiSettingsPage.ENGINES, Icons.Rounded.Gamepad, "引擎", "8 种引擎", KireiTileColor.ORANGE)
+    val library = BentoTileSpec(KireiSettingsPage.LIBRARY, Icons.Rounded.Folder, "目录与权限", "扫描与授权", KireiTileColor.GREEN)
+    val about = BentoTileSpec(KireiSettingsPage.ABOUT, Icons.Rounded.Info, "关于", "许可与日志", KireiTileColor.GRAY)
     val checkUpdate =
         BentoTileSpec(
             null,
             Icons.Rounded.Update,
             "检查更新",
-            if (update is UpdateUiState.Checking) "正在检查…" else "点一下看看有没有新版本",
+            if (update is UpdateUiState.Checking) "正在检查…" else BuildConfig.VERSION_NAME,
             KireiTileColor.INDIGO,
         )
-    val clock = rememberKireiEntranceClock()
-    val reduced = kireiReducedMotion()
     val landscape = rows.orientation == HomeOrientation.LANDSCAPE
-    val height = if (landscape) LandscapeTileHeight else PortraitTileHeight
     val onUpdate = { viewModel.updates.checkForUpdates(manual = true) }
-    var index = 0
-    val tile: @Composable RowScope.(BentoTileSpec, Float, (@Composable BoxScope.() -> Unit)?) -> Unit = { spec, weight, extra ->
-        BentoTile(
-            spec,
-            rows,
-            Modifier.weight(weight).height(height).kireiEntrance(index++, clock, reduced),
-            onClick = if (spec.page == null) onUpdate else ({ rows.open(spec.page) }),
-            extra = extra,
-        )
-    }
-    val engineStrip: @Composable BoxScope.() -> Unit = { EngineStrip(rows.colors) }
+    val tiles = listOf(appearance, covers, engines, library, about, checkUpdate)
+    // Compact tiles in a calm grid: three a row in landscape, two in portrait.
     Column(verticalArrangement = Arrangement.spacedBy(BentoGap)) {
-        if (landscape) {
+        tiles.chunked(if (landscape) 3 else 2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(BentoGap)) {
-                tile(appearance, 1f, null)
-                tile(covers, 1f, null)
-                tile(engines, 1.4f, engineStrip)
+                row.forEach { spec ->
+                    BentoTile(
+                        spec,
+                        rows,
+                        Modifier.weight(1f).height(TileHeight),
+                        onClick = if (spec.page == null) onUpdate else ({ rows.open(spec.page) }),
+                    )
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(BentoGap)) {
-                tile(library, 1.4f, null)
-                tile(about, 1f, null)
-                tile(checkUpdate, 1f, null)
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(BentoGap)) {
-                tile(appearance, 1f, null)
-                tile(covers, 1f, null)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(BentoGap)) { tile(engines, 1f, engineStrip) }
-            Row(horizontalArrangement = Arrangement.spacedBy(BentoGap)) {
-                tile(library, 1f, null)
-                tile(about, 1f, null)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(BentoGap)) { tile(checkUpdate, 1f, null) }
         }
     }
 }
@@ -155,85 +117,43 @@ private fun BentoTile(
     rows: SettingsCategoryRowContext,
     modifier: Modifier,
     onClick: () -> Unit,
-    extra: (@Composable BoxScope.() -> Unit)?,
 ) {
     val colors = rows.colors
     val interaction = remember { MutableInteractionSource() }
     val press = rememberPressProgress(interaction)
-    val point = remember { KireiPressPoint() }
-    val reduced = kireiReducedMotion()
-    val glyph = spec.tile.glyph(colors.isDark)
-    Box(
+    Row(
         modifier
             .then(spec.page?.let { Modifier.focusRequester(rows.focusRequesters.getValue(it)) } ?: Modifier)
             .graphicsLayer {
-                if (!reduced) kireiApplyTilt(point, press, degrees = 5f)
-                val s = 1f - .02f * press
+                val s = 1f - .03f * press
                 scaleX = s
                 scaleY = s
             }
             .clip(KireiShapes.lg)
             .background(colors.surface)
             .border(KireiElevation.strokeWidth, colors.stroke, KireiShapes.lg)
-            .then(if (reduced) Modifier else Modifier.kireiTrackPress(point))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .drawWithContent {
-                drawContent()
-                if (!reduced) kireiDrawPressGlint(point, press)
-            },
+            .padding(horizontal = KireiSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The category glyph, large and cropped by the corner: the tile's texture.
-        Icon(
-            spec.icon,
-            contentDescription = null,
-            tint = glyph.copy(alpha = .1f),
-            modifier =
-                Modifier.align(Alignment.BottomEnd).size(WatermarkSize).graphicsLayer {
-                    translationX = WatermarkSize.toPx() * .22f
-                    translationY = WatermarkSize.toPx() * .2f
-                    rotationZ = -14f
-                },
-        )
-        Column(Modifier.fillMaxSize().padding(KireiSpacing.sm)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(TileIconSize).background(spec.tile.container(colors.isDark), KireiShapes.sm),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(spec.icon, null, tint = glyph, modifier = Modifier.size(22.dp)) }
-                Spacer(Modifier.weight(1f))
-                if (spec.badgeCount > 0) KireiBadge(spec.badgeCount.toString(), colors)
-            }
-            Spacer(Modifier.weight(1f))
-            Text(spec.title, color = colors.text, style = AppleTypography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            Modifier.size(TileIconSize).background(spec.tile.container(colors.isDark), KireiShapes.sm),
+            contentAlignment = Alignment.Center,
+        ) { Icon(spec.icon, null, tint = spec.tile.glyph(colors.isDark), modifier = Modifier.size(20.dp)) }
+        Column(Modifier.weight(1f).padding(start = KireiSpacing.sm)) {
+            Text(spec.title, color = colors.text, style = AppleTypography.bodyLargeEmphasis, maxLines = 1, overflow = TextOverflow.Ellipsis)
             spec.caption?.let {
-                Text(it, color = colors.secondary, style = AppleTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it, color = colors.secondary, style = AppleTypography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        extra?.invoke(this)
-    }
-}
-
-/** The engines tile shows the whole line-up as a strip of glyphs. */
-@Composable
-private fun BoxScope.EngineStrip(colors: KireiColors) {
-    Row(
-        Modifier.align(Alignment.TopEnd).padding(top = KireiSpacing.sm, end = KireiSpacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        StripEngines.forEach { engine ->
-            Box(
-                Modifier.size(26.dp).clip(KireiShapes.full).background(colors.surfaceRaised),
-                contentAlignment = Alignment.Center,
-            ) { Icon(libraryEngineIcon(engine), null, tint = colors.secondary, modifier = Modifier.size(16.dp)) }
+        if (spec.badgeCount > 0) {
+            KireiBadge(spec.badgeCount.toString(), colors, modifier = Modifier.padding(start = KireiSpacing.xs))
+        } else if (spec.page != null) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.tertiary, modifier = Modifier.size(20.dp))
         }
     }
 }
 
-private val StripEngines =
-    listOf(EngineType.KIRIKIRI, EngineType.ONS, EngineType.ARTEMIS, EngineType.TYRANO, EngineType.SIGLUS, EngineType.FVP)
-
-private val BentoGap: Dp = 12.dp
-private val LandscapeTileHeight: Dp = 118.dp
-private val PortraitTileHeight: Dp = 128.dp
-private val TileIconSize: Dp = 40.dp
-private val WatermarkSize: Dp = 104.dp
+private val BentoGap: Dp = 10.dp
+private val TileHeight: Dp = 64.dp
+private val TileIconSize: Dp = 36.dp

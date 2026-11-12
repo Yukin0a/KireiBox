@@ -1,17 +1,16 @@
 package com.kireibox.ui.library
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +18,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,26 +45,25 @@ import com.kireibox.ui.KireiLibraryBackAction
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
 import com.kireibox.ui.common.AdaptiveUiMetrics
-import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiButtonStyle
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiDialog
 import com.kireibox.ui.common.KireiDialogAction
 import com.kireibox.ui.common.KireiDialogSpec
 import com.kireibox.ui.common.KireiLayoutMode
-import com.kireibox.ui.common.KireiShapes
-import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTopBarDefaults
 import com.kireibox.ui.common.LocalResolvedMotionMode
 import com.kireibox.ui.common.ResponsiveWindowClass
 import com.kireibox.ui.common.rememberKireiHaptics
 import com.kireibox.ui.home.toPx
 import com.kireibox.ui.interaction.LibraryDensityStore
+import com.kireibox.ui.interaction.PinchColumnsIndicator
 import com.kireibox.ui.interaction.kireiPinch
 import com.kireibox.ui.interaction.pinchColumnDelta
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // Game library: grid, page, edit/sort menu, game card and the cover task center.
 
@@ -258,6 +257,9 @@ internal fun LibraryPage(
     val previewColumns = LibraryDensityStore.columns(baseColumns, columnOffset + pinchColumnDelta(pinchScale))
     val haptics = rememberKireiHaptics()
     LaunchedEffect(previewColumns) { if (pinching) haptics.tick() }
+    // After release the zoom eases back to 1 while the cards glide into the new columns.
+    val settle = remember { Animatable(1f) }
+    val pinchScope = rememberCoroutineScope()
     BoxWithConstraints(
         Modifier.fillMaxSize().kireiPinch(
             enabled = !editMode,
@@ -270,8 +272,13 @@ internal fun LibraryPage(
                 val next = (columns + pinchColumnDelta(scale)).coerceIn(LibraryDensityStore.MIN_COLUMNS, baseColumns + LibraryDensityStore.MAX_EXTRA)
                 columnOffset = next - baseColumns
                 LibraryDensityStore.save(context, columnOffset)
+                val from = pinchZoom(scale)
                 pinching = false
                 pinchScale = 1f
+                pinchScope.launch {
+                    settle.snapTo(from)
+                    settle.animateTo(1f, spring(dampingRatio = .82f, stiffness = 260f))
+                }
             },
         ),
     ) {
@@ -371,8 +378,8 @@ internal fun LibraryPage(
                         Modifier.fillMaxSize()
                             .graphicsLayer {
                                 // Live zoom under the fingers, damped so it previews rather than distorts.
-                                if (pinching) {
-                                    val z = 1f + (pinchScale.coerceIn(.6f, 1.6f) - 1f) * .45f
+                                val z = if (pinching) pinchZoom(pinchScale) else settle.value
+                                if (z != 1f) {
                                     scaleX = z
                                     scaleY = z
                                     transformOrigin =
@@ -442,23 +449,22 @@ internal fun LibraryPage(
                 onDismissRequest = { showDiscardCustomOrder = false },
             )
         }
-        if (pinching) {
-            // The column count the shelf will snap to, big and centered while pinching.
-            Text(
-                "$previewColumns 列",
-                color = colors.onAccent,
-                style = AppleTypography.headlineMedium,
-                modifier =
-                    Modifier.align(Alignment.Center)
-                        .background(colors.accent, KireiShapes.full)
-                        .padding(horizontal = KireiSpacing.lg, vertical = KireiSpacing.sm),
-            )
-        }
+        // The column count the shelf will snap to: a strip of mini columns that grows and shrinks with the pinch.
+        PinchColumnsIndicator(
+            visible = pinching,
+            columns = previewColumns,
+            maxColumns = baseColumns + LibraryDensityStore.MAX_EXTRA,
+            colors = colors,
+            modifier = Modifier.align(Alignment.Center),
+        )
         if (showAddGame) {
             LibraryAddGameSheet(colors, viewModel.addGame::openBatch, viewModel.addGame::openSingle) { showAddGame = false }
         }
     }
 }
+
+/** Live zoom of the grid for a pinch [scale]: follows the fingers closely, within bounds. */
+private fun pinchZoom(scale: Float): Float = 1f + (scale.coerceIn(.55f, 1.8f) - 1f) * .75f
 
 /** Landscape: the search capsule takes this share of the window, within the bounds, so the bar's actions always fit. */
 private const val LANDSCAPE_SEARCH_WIDTH_FRACTION = .28f

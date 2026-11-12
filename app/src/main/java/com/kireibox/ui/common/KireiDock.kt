@@ -7,7 +7,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -83,7 +82,7 @@ internal data class MainDockSpec(
     val reducedTransparency: Boolean,
 )
 
-@Suppress("LongParameterList", "LongMethod") // the dock owns its scrub/swipe state and wires every tab in one place
+@Suppress("LongMethod") // the dock owns its scrub state and wires every tab in one place
 @Composable
 internal fun KireiMainDock(
     spec: MainDockSpec,
@@ -91,7 +90,6 @@ internal fun KireiMainDock(
     haze: HazeState?,
     onSelectTab: (KireiTab) -> Unit,
     modifier: Modifier = Modifier,
-    onSwipeUp: (() -> Unit)? = null,
 ) {
     val tab = spec.tab
     val metrics = spec.metrics
@@ -117,17 +115,9 @@ internal fun KireiMainDock(
             hazeAvailable = haze != null,
             apiSupportsHaze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         )
-    // Drag along the dock to scrub between tabs (the capsule rides the finger); swipe up for 随心启动.
+    // Drag along the dock to scrub between tabs (the capsule rides the finger).
     var scrub by remember { mutableStateOf<Float?>(null) }
     Box(modifier.fillMaxSize()) {
-        if (onSwipeUp != null) {
-            // Grab handle: the hint that the dock can be pulled up.
-            Box(
-                Modifier.offset((rect.x + rect.w / 2f - DOCK_HANDLE_WIDTH / 2f).dp, (rect.y - 9f).dp)
-                    .size(DOCK_HANDLE_WIDTH.dp, 4.dp)
-                    .background(colors.secondary.copy(alpha = .45f), KireiShapes.full),
-            )
-        }
         GlassSurface(
             colors = colors,
             haze = if (dockHaze.useOpaqueFallback) null else haze,
@@ -153,13 +143,6 @@ internal fun KireiMainDock(
                         scrub = null
                         target?.let { selectTab(DockTabs[it]) }
                     },
-                    onSwipeUp =
-                        onSwipeUp?.let { open ->
-                            {
-                                haptics.confirm()
-                                open()
-                            }
-                        },
                 ),
             ) {
                 // Sliding selection capsule behind the selected tab (spec §7 Spring.Emphasized), drawn
@@ -184,54 +167,38 @@ internal fun KireiMainDock(
     }
 }
 
-private const val DOCK_HANDLE_WIDTH = 34f
-
 /**
- * Dock gestures, watched without stealing taps: a horizontal drag past the touch slop becomes a
- * scrub (slot under the finger, 0..2, fractional), an upward drag of 28dp opens the launcher.
- * Once either starts, its events are consumed so the tab buttons never see a click.
+ * Dock scrub, watched without stealing taps: a horizontal drag past the touch slop becomes a scrub
+ * (slot under the finger, 0..2, fractional). Once it starts, its events are consumed so the tab
+ * buttons never see a click.
  */
-@Suppress("CyclomaticComplexMethod", "ComplexCondition") // one small state machine: undecided, scrub, swipe up
 private fun Modifier.dockGestures(
     presentation: DockPresentation,
     onScrub: (Float) -> Unit,
     onScrubEnd: () -> Unit,
-    onSwipeUp: (() -> Unit)?,
 ): Modifier =
-    pointerInput(presentation, onSwipeUp != null) {
+    pointerInput(presentation) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val slop = viewConfiguration.touchSlop
             val slotWidthPx = (presentation.buttonWidthDp + presentation.slotGapDp).dp.toPx()
             val startPx = (presentation.horizontalPaddingDp + presentation.buttonWidthDp / 2f).dp.toPx()
-            val swipePx = 28.dp.toPx()
-            var mode = 0 // 0 undecided, 1 scrub, 2 swipe up, 3 done
+            var scrubbing = false
             var tracking = true
             while (tracking) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
                 if (change == null || !change.pressed) {
-                    if (mode == 1) {
+                    if (scrubbing) {
                         change?.consume()
                         onScrubEnd()
                     }
                     tracking = false
                 } else {
                     val d = change.position - down.position
-                    if (mode == 0 && kotlin.math.abs(d.x) > slop && kotlin.math.abs(d.x) > kotlin.math.abs(d.y)) mode = 1
-                    if (mode == 0 && onSwipeUp != null && -d.y > slop && -d.y > kotlin.math.abs(d.x)) mode = 2
-                    when (mode) {
-                        1 -> {
-                            change.consume()
-                            onScrub(((change.position.x - startPx) / slotWidthPx).coerceIn(0f, (DockTabs.size - 1).toFloat()))
-                        }
-                        2 -> {
-                            change.consume()
-                            if (-d.y > swipePx) {
-                                onSwipeUp?.invoke()
-                                mode = 3
-                            }
-                        }
-                        3 -> change.consume()
+                    if (!scrubbing && kotlin.math.abs(d.x) > slop && kotlin.math.abs(d.x) > kotlin.math.abs(d.y)) scrubbing = true
+                    if (scrubbing) {
+                        change.consume()
+                        onScrub(((change.position.x - startPx) / slotWidthPx).coerceIn(0f, (DockTabs.size - 1).toFloat()))
                     }
                 }
             }

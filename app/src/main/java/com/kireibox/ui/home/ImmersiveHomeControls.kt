@@ -8,7 +8,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -36,12 +35,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -55,19 +57,19 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.kireibox.data.Game
 import com.kireibox.ui.common.AppleMotion
 import com.kireibox.ui.common.AppleTypography
+import com.kireibox.ui.common.CoverImageRole
 import com.kireibox.ui.common.KireiElevation
 import com.kireibox.ui.common.KireiShapes
-import com.kireibox.ui.common.kireiGlossSweep
-import com.kireibox.ui.common.kireiReducedMotion
-import com.kireibox.ui.common.rememberKireiBreath
+import com.kireibox.ui.common.rememberCover
 import com.kireibox.ui.common.rememberKireiHaptics
-import com.kireibox.ui.common.rememberPressProgress
 import com.kireibox.ui.library.LibraryOverviewPolicy
 import kotlin.math.ceil
 import kotlin.math.min
@@ -79,6 +81,8 @@ internal data class ImmersivePlayButtonLook(
     /** Spoken name: 「开始游戏 <title>」. */
     val description: String,
     val palette: ImmersivePalette,
+    /** Cover of the game the button starts: blurred, it is the button's frosted face. */
+    val coverUri: String? = null,
 )
 
 /**
@@ -130,13 +134,10 @@ internal fun ImmersivePlayButton(
     val depth = fx.cardDepth.cardDepthScale()
     val parallaxPx = if (fx.gyroParallax && pose.ridesWithCard) IMMERSIVE_PARALLAX_CARD_DP * density.density else 0f
     val shadowPx = with(density) { KireiElevation.e2Shadow.toPx() }
-    val reducedMotion = kireiReducedMotion()
     val haptics = rememberKireiHaptics()
-    // The button breathes: a soft accent halo swells and fades, and a ring ripples out from its edge,
-    // the quiet "press me" of 继续游戏. Read in the draw lambda only.
-    val breath = rememberKireiBreath(reducedMotion, periodMs = 2_600)
-    val interaction = remember { MutableInteractionSource() }
-    val press = rememberPressProgress(interaction)
+    // Frosted face: the game's own cover, heavily blurred (the NSFW blur pass), under a dark tint.
+    val frost = rememberCover(look.coverUri, CoverImageRole.THUMBNAIL, FROST_SIZE_PX, FROST_SIZE_PX, blurred = true)
+    val strokePx = with(density) { 1.dp.toPx() }
     Box(
         Modifier.offset(pxDp(rect.x, density), pxDp(rect.y, density))
             .size(pxDp(rect.w, density), pxDp(rect.h, density))
@@ -149,17 +150,14 @@ internal fun ImmersivePlayButton(
                 translationX = parallax.x * parallaxPx
                 translationY = parallax.y * parallaxPx
                 alpha = pose.alpha
-            }
-            .playHalo(breath, palette, reducedMotion),
+            },
     ) {
         Box(
             Modifier.matchParentSize()
                 .graphicsLayer {
-                    val shown =
+                    val scale =
                         if (pose.ridesWithCard) ImmersivePlayButtonMotion.revealScale(reveal.value) * ImmersivePlayButtonMotion.presenceScale(pose.presence) else 1f
-                    // Pressed: a squish, a touch wider than tall, like a soft key.
-                    val scale = shown * (1f - .08f * press)
-                    scaleX = scale * (1f + .03f * press)
+                    scaleX = scale
                     scaleY = scale
                     shadowElevation = shadowPx
                     shape = KireiShapes.full
@@ -167,16 +165,10 @@ internal fun ImmersivePlayButton(
                     // edge does not depend on how the GPU clips a rotated layer.
                     clip = false
                     ambientShadowColor = KireiElevation.shadowColor(KireiElevation.e2ShadowAlpha(palette.isDark))
-                    spotShadowColor = palette.accent
+                    spotShadowColor = PlayShadow
                 }
-                .background(Brush.linearGradient(listOf(palette.accentBright, palette.accent)), KireiShapes.full)
-                .border(pxDp(look.scale, density), palette.glassBorder, KireiShapes.full)
-                // The landscape pill never tilts, so it can carry the glossy sweep (a clip on a
-                // rotated layer would alias; the portrait disc stays unclipped).
-                .then(if (pose.ridesWithCard) Modifier else Modifier.clip(KireiShapes.full).kireiGlossSweep(reducedMotion, strength = .28f))
+                .drawBehind { drawFrostedPlayFace(frost, strokePx * look.scale.coerceAtLeast(1f)) }
                 .clickable(
-                    interactionSource = interaction,
-                    indication = null,
                     enabled = pose.alpha >= 1f || !pose.ridesWithCard,
                     role = Role.Button,
                 ) {
@@ -195,40 +187,60 @@ internal fun ImmersivePlayButton(
                         lineTo(size.width * .30f, size.height * .82f)
                         close()
                     }
-                drawPath(path, palette.playInk)
+                drawPath(path, PlayInk)
             }
         }
     }
 }
 
 /**
- * The breathing halo of the play button: a soft accent glow that swells and fades and a ring that
- * ripples out from the edge. Read in the draw lambda only; nothing under reduced motion.
+ * The play button's face, red / black / white / gray: frosted glass made of the blurred cover (gray
+ * when there is none) under a near-black tint, a white hairline and an outer red ring. The fill is
+ * a rounded rect drawn as vector paths (no layer clip), so a tilted card keeps a clean edge.
  */
-private fun Modifier.playHalo(
-    breath: State<Float>,
-    palette: ImmersivePalette,
-    reducedMotion: Boolean,
-): Modifier =
-    drawBehind {
-        if (reducedMotion) return@drawBehind
-        val b = breath.value
-        val spread = (3f + 5f * b).dp.toPx()
-        drawRoundRect(
-            palette.accent.copy(alpha = .06f + .10f * (1f - b)),
-            topLeft = Offset(-spread, -spread),
-            size = Size(size.width + spread * 2f, size.height + spread * 2f),
-            cornerRadius = CornerRadius(size.height / 2f + spread),
-        )
-        val ring = (2f + 11f * b).dp.toPx()
-        drawRoundRect(
-            palette.accentBright.copy(alpha = .38f * (1f - b)),
-            topLeft = Offset(-ring, -ring),
-            size = Size(size.width + ring * 2f, size.height + ring * 2f),
-            cornerRadius = CornerRadius(size.height / 2f + ring),
-            style = Stroke(width = 1.5.dp.toPx()),
-        )
+private fun DrawScope.drawFrostedPlayFace(
+    frost: ImageBitmap?,
+    stroke: Float,
+) {
+    val radius = CornerRadius(size.height / 2f)
+    val face = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, radius)) }
+    clipPath(face) {
+        if (frost != null) {
+            // Center-crop the square-ish thumbnail onto the button's aspect.
+            val srcW = frost.width.toFloat()
+            val srcH = frost.height.toFloat()
+            val scale = maxOf(size.width / srcW, size.height / srcH)
+            val cropW = (size.width / scale).toInt().coerceIn(1, frost.width)
+            val cropH = (size.height / scale).toInt().coerceIn(1, frost.height)
+            drawImage(
+                frost,
+                srcOffset = IntOffset((frost.width - cropW) / 2, (frost.height - cropH) / 2),
+                srcSize = IntSize(cropW, cropH),
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            )
+        } else {
+            drawRect(PlayFallbackGray)
+        }
+        drawRect(PlayTint)
     }
+    drawRoundRect(PlayHairline, cornerRadius = radius, style = Stroke(stroke))
+    val ring = stroke * 2.2f
+    drawRoundRect(
+        PlayRed,
+        topLeft = Offset(-ring, -ring),
+        size = Size(size.width + ring * 2f, size.height + ring * 2f),
+        cornerRadius = CornerRadius(size.height / 2f + ring),
+        style = Stroke(stroke * 2f),
+    )
+}
+
+private const val FROST_SIZE_PX = 96
+private val PlayRed = Color(0xFFE5383B)
+private val PlayTint = Color(0xB3121214)
+private val PlayFallbackGray = Color(0xFF55555B)
+private val PlayHairline = Color.White.copy(alpha = .55f)
+private val PlayInk = Color.White
+private val PlayShadow = Color.Black
 
 /** Same camera as the cards (ImmersiveHomeCards), so the button's tilt projects exactly like its card. */
 private const val IMMERSIVE_PLAY_CAMERA_DISTANCE = 12f
