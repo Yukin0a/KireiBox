@@ -5,12 +5,14 @@ import android.content.SharedPreferences;
 
 /** Remembered in-game menu settings. Button position and super resolution are per game. */
 final class KireiOverlayPrefs {
-    /** Super resolution quality; the index is the native tier (0 = clear, 1 = high). */
-    static final String[] UPSCALE_TIERS = {"清晰", "高清"};
+    /** Super resolution quality; the index is the native tier (0 = clear, 1 = high, 2 = Anime4K). */
+    static final String[] UPSCALE_TIERS = {"清晰", "高清", "动漫"};
     static final String[] UPSCALE_TIER_NOTES = {
             "清晰：按游戏原始像素直接放大到屏幕实际分辨率，沿边缘方向插值，线条平滑不发虚，耗电很低。",
             "高清：每个点参考周围 64 个原始像素做圆形加权放大，保留更多细节、斜线更圆润，不加重锐化；"
                     + "画面变化时 GPU 占用约为清晰的 4～5 倍。",
+            "动漫：用 Anime4K 神经网络先把原图放大 2 倍（如 1280×720 → 2560×1440），再缩到屏幕大小，"
+                    + "专为动漫线稿训练，线条最干净；画面变化时最耗 GPU，静止画面不额外耗电。",
     };
     static final int DEFAULT_TIER = 0;
 

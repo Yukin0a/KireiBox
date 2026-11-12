@@ -1,5 +1,7 @@
 #include "kirei_upscale.h"
 
+#include "kirei_anime4k_shaders.h"
+
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <android/log.h>
@@ -17,7 +19,7 @@ namespace {
 constexpr const char* kTag = "KireiUpscale";
 constexpr GLenum kTimeElapsed = 0x88BF;  // GL_TIME_ELAPSED_EXT (EXT_disjoint_timer_query)
 constexpr GLenum kGpuDisjoint = 0x8FBB;  // GL_GPU_DISJOINT_EXT
-constexpr int kUnits = 2;                // texture units a pass may bind
+constexpr int kUnits = 8;                // texture units a pass may bind (Anime4K's last layer reads 7)
 constexpr int kDiffSlots = 4;            // change queries in flight
 constexpr int kHotFrames = 8;            // keep rebuilding this many frames after a change
 
@@ -270,6 +272,74 @@ void main() {
 }
 )";
 
+// Anime4K input: the game frame with its first row at the top of the picture, as the network
+// was trained (its 3x3 kernels are not symmetric). Linear filtering: depth-to-space adds the
+// network's detail onto a bilinear upscale of it.
+constexpr const char* kOrient = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uSrc;
+uniform bool uFlipRows;
+out vec4 outColor;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    if (uFlipRows) p.y = textureSize(uSrc, 0).y - 1 - p.y;
+    outColor = vec4(texelFetch(uSrc, p, 0).rgb, 1.0);
+}
+)";
+
+// Anime4K depth-to-space (after its mpv shader, MIT): each game pixel's four outputs become the
+// detail of its 2x2 block, added onto the bilinear upscale.
+constexpr const char* kDepthToSpace = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uMain;
+uniform highp sampler2D uLast;
+out vec4 outColor;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 detail = texelFetch(uLast, p / 2, 0);
+    float d = detail[(p.y & 1) * 2 + (p.x & 1)];
+    vec2 uv = (vec2(p) + 0.5) / vec2(textureSize(uLast, 0) * 2);
+    outColor = vec4(clamp(texture(uMain, uv).rgb + d, 0.0, 1.0), 1.0);
+}
+)";
+
+// Picture larger than the screen space (the Anime4K 2x result) -> screen size: Catmull-Rom
+// widened by the ratio, so the reduction neither aliases nor softens.
+constexpr const char* kDown = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uSrc;
+uniform vec2 uRatio;   // source pixels per screen pixel (above 1 here)
+uniform bool uFlip;    // the source's first row is the top of the picture
+out vec4 outColor;
+float cr(float x) {
+    x = abs(x);
+    if (x < 1.0) return (1.5 * x - 2.5) * x * x + 1.0;
+    if (x < 2.0) return ((-0.5 * x + 2.5) * x - 4.0) * x + 2.0;
+    return 0.0;
+}
+void main() {
+    ivec2 last = textureSize(uSrc, 0) - 1;
+    vec2 frag = gl_FragCoord.xy;
+    if (uFlip) frag.y = float(textureSize(uSrc, 0).y) / uRatio.y - frag.y;
+    vec2 pp = frag * uRatio - 0.5;
+    vec2 support = 2.0 * uRatio;
+    ivec2 lo = ivec2(ceil(pp - support));
+    ivec2 hi = ivec2(floor(pp + support));
+    vec3 sum = vec3(0.0);
+    float wsum = 0.0;
+    for (int y = lo.y; y <= hi.y; ++y) {
+        float wy = cr((float(y) - pp.y) / uRatio.y);
+        if (wy == 0.0) continue;
+        for (int x = lo.x; x <= hi.x; ++x) {
+            float w = wy * cr((float(x) - pp.x) / uRatio.x);
+            sum += texelFetch(uSrc, clamp(ivec2(x, y), ivec2(0), last), 0).rgb * w;
+            wsum += w;
+        }
+    }
+    outColor = vec4(clamp(sum / wsum, 0.0, 1.0), 1.0);
+}
+)";
+
 struct Image {
     GLuint texture = 0;
     GLuint fbo = 0;
@@ -318,6 +388,21 @@ Image gUp;                  // EASU result at screen size
 Image gDisplay;             // sharpened result at screen size, rows in screen order
 Image gScreen;              // screen path: the engine's picture copied off the screen
 Image gNativeFrame;         // screen path: the game pixels rebuilt from it
+
+// Anime4K (compiled on first use): which network, its programs and its buffers.
+constexpr const kirei_anime4k::Network& kNetwork = kirei_anime4k::kM;
+constexpr int kMaxPasses = 8;
+int gA4kState = -1;         // 1 = ready, 0 = cannot run here, -1 = not tried
+GLuint gA4kPrograms[kMaxPasses] = {};
+GLuint gOrient = 0;
+GLint gOrientFlip = -1;
+GLuint gDepthToSpace = 0;
+GLuint gDown = 0;
+GLint gDownRatio = -1;
+GLint gDownFlip = -1;
+Image gA4kMain;             // game frame, first row at the top, linear filtering
+Image gA4kLayer[kMaxPasses];  // RGBA16F network activations at game size
+Image gA4kOut;              // 2x result, first row at the top
 int gResultTier = -1;       // tier the display texture was built with, -1 = none
 int gHot = 0;               // frames left to rebuild without waiting for a change report
 
@@ -683,6 +768,83 @@ bool placement(const Frame& frame, Placement* out) {
 }
 
 
+bool initAnime4k() {
+    if (gA4kState >= 0) return gA4kState == 1;
+    gA4kState = 0;
+    if (kNetwork.passCount > kMaxPasses) return false;
+    if (!hasExtension("GL_EXT_color_buffer_half_float") && !hasExtension("GL_EXT_color_buffer_float")) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "Anime4K needs half-float render targets; using EWA");
+        return false;
+    }
+    gOrient = link(kOrient);
+    gDepthToSpace = link(kDepthToSpace);
+    gDown = link(kDown);
+    if (gOrient == 0 || gDepthToSpace == 0 || gDown == 0) return false;
+    for (int i = 0; i < kNetwork.passCount; ++i) {
+        const kirei_anime4k::Pass& pass = kNetwork.passes[i];
+        gA4kPrograms[i] = link(pass.source);
+        if (gA4kPrograms[i] == 0) return false;
+        glUseProgram(gA4kPrograms[i]);
+        for (int b = 0; b < pass.bindCount; ++b) {
+            char name[8];
+            std::snprintf(name, sizeof(name), "uIn%d", b);
+            glUniform1i(glGetUniformLocation(gA4kPrograms[i], name), b);
+        }
+    }
+    glUseProgram(gOrient);
+    glUniform1i(glGetUniformLocation(gOrient, "uSrc"), 0);
+    gOrientFlip = glGetUniformLocation(gOrient, "uFlipRows");
+    glUseProgram(gDepthToSpace);
+    glUniform1i(glGetUniformLocation(gDepthToSpace, "uMain"), 0);
+    glUniform1i(glGetUniformLocation(gDepthToSpace, "uLast"), 1);
+    glUseProgram(gDown);
+    glUniform1i(glGetUniformLocation(gDown, "uSrc"), 0);
+    gDownRatio = glGetUniformLocation(gDown, "uRatio");
+    gDownFlip = glGetUniformLocation(gDown, "uFlip");
+    gA4kState = 1;
+    __android_log_print(ANDROID_LOG_INFO, kTag, "Anime4K %s ready (%d passes)", kNetwork.name, kNetwork.passCount);
+    return true;
+}
+
+void releaseAnime4k() {
+    deleteImage(&gA4kMain);
+    for (Image& layer : gA4kLayer) deleteImage(&layer);
+    deleteImage(&gA4kOut);
+}
+
+/** Runs the network on the copy of this frame; the result lands in gA4kOut. False: no buffers. */
+bool runAnime4k(const Image& input, bool flipRows, int w, int h) {
+    bool ok = ensureImage(&gA4kMain, GL_RGBA8, w, h, GL_LINEAR)
+            && ensureImage(&gA4kOut, GL_RGBA8, 2 * w, 2 * h, GL_NEAREST);
+    for (int i = 0; ok && i < kNetwork.passCount; ++i) ok = ensureImage(&gA4kLayer[i], GL_RGBA16F, w, h, GL_NEAREST);
+    if (!ok) {
+        releaseAnime4k();
+        return false;
+    }
+    glUseProgram(gOrient);
+    glBindTexture(GL_TEXTURE_2D, input.texture);
+    glUniform1i(gOrientFlip, flipRows ? 1 : 0);
+    draw(gA4kMain.fbo, w, h);
+    for (int i = 0; i < kNetwork.passCount; ++i) {
+        const kirei_anime4k::Pass& pass = kNetwork.passes[i];
+        glUseProgram(gA4kPrograms[i]);
+        for (int b = 0; b < pass.bindCount; ++b) {
+            glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(b));
+            const int from = pass.binds[b];
+            glBindTexture(GL_TEXTURE_2D, from == 0 ? gA4kMain.texture : gA4kLayer[from - 1].texture);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        draw(gA4kLayer[i].fbo, w, h);
+    }
+    glUseProgram(gDepthToSpace);
+    glBindTexture(GL_TEXTURE_2D, gA4kMain.texture);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, gA4kLayer[kNetwork.passCount - 1].texture);
+    glActiveTexture(GL_TEXTURE0);
+    draw(gA4kOut.fbo, 2 * w, 2 * h);
+    return true;
+}
+
 void forgetQueries() {
     for (DiffQuery& slot : gDiffQueries) slot.pending = false;
 }
@@ -695,6 +857,7 @@ void releaseAll() {
     deleteImage(&gDisplay);
     deleteImage(&gScreen);
     deleteImage(&gNativeFrame);
+    releaseAnime4k();
     gResultTier = -1;
     gHot = 0;
     forgetQueries();
@@ -742,20 +905,38 @@ bool prepare(const Frame& frame, const Placement& place) {
             if (timing) glBeginQuery(kTimeElapsed, gTimerQueries[slot]);
             const float ratioX = static_cast<float>(w) / static_cast<float>(place.width);
             const float ratioY = static_cast<float>(h) / static_cast<float>(place.height);
+            const bool upscale = ratioX <= 1.0f && ratioY <= 1.0f;
+            // Anime4K: the network doubles the picture, which is then fitted to the screen.
+            bool anime = false;
+            if (tier == kTierAnime && upscale && initAnime4k()) {
+                anime = runAnime4k(gInput[current], frame.flipY, w, h);
+                if (anime) {
+                    const float ax = static_cast<float>(2 * w) / static_cast<float>(place.width);
+                    const float ay = static_cast<float>(2 * h) / static_cast<float>(place.height);
+                    const bool down = ax > 1.0f || ay > 1.0f;
+                    glUseProgram(down ? gDown : gEasu);
+                    glBindTexture(GL_TEXTURE_2D, gA4kOut.texture);
+                    glUniform2f(down ? gDownRatio : gEasuRatio, ax, ay);
+                    glUniform1i(down ? gDownFlip : gEasuFlip, 1);
+                    draw(gDisplay.fbo, place.width, place.height);
+                }
+            }
             // The EWA window assumes an upscale; a picture shown smaller than the game uses EASU.
-            const bool ewa = tier == kTierHigh && ratioX <= 1.0f && ratioY <= 1.0f;
-            glUseProgram(ewa ? gEwa : gEasu);
-            glBindTexture(GL_TEXTURE_2D, gInput[current].texture);
-            glUniform2f(ewa ? gEwaRatio : gEasuRatio, ratioX, ratioY);
-            glUniform1i(ewa ? gEwaFlip : gEasuFlip, frame.flipY ? 0 : 1);
-            draw(gUp.fbo, place.width, place.height);
-            // RCAS lobe: strength scales it, the limit caps it (FSR uses 0.1875). EWA is already
-            // sharp, so it only gets a touch.
-            glUseProgram(gRcas);
-            glBindTexture(GL_TEXTURE_2D, gUp.texture);
-            glUniform1f(gRcasStrength, ewa ? 0.3f : 0.7f);
-            glUniform1f(gRcasLimit, 0.1875f);
-            draw(gDisplay.fbo, place.width, place.height);
+            const bool ewa = tier != kTierClear && upscale;
+            if (!anime) {
+                glUseProgram(ewa ? gEwa : gEasu);
+                glBindTexture(GL_TEXTURE_2D, gInput[current].texture);
+                glUniform2f(ewa ? gEwaRatio : gEasuRatio, ratioX, ratioY);
+                glUniform1i(ewa ? gEwaFlip : gEasuFlip, frame.flipY ? 0 : 1);
+                draw(gUp.fbo, place.width, place.height);
+                // RCAS lobe: strength scales it, the limit caps it (FSR uses 0.1875). EWA is already
+                // sharp, so it only gets a touch.
+                glUseProgram(gRcas);
+                glBindTexture(GL_TEXTURE_2D, gUp.texture);
+                glUniform1f(gRcasStrength, ewa ? 0.3f : 0.7f);
+                glUniform1f(gRcasLimit, 0.1875f);
+                draw(gDisplay.fbo, place.width, place.height);
+            }
             if (timing) {
                 glEndQuery(kTimeElapsed);
                 gTimerPending[slot] = true;
@@ -820,9 +1001,11 @@ void noteBindFramebuffer(unsigned int target, unsigned int framebuffer) {
 }
 
 void setMode(bool enabled, int size) {
-    gTier.store(size == kTierHigh ? kTierHigh : kTierClear);
+    const int tier = size == kTierHigh || size == kTierAnime ? size : kTierClear;
+    gTier.store(tier);
     gEnabled.store(enabled);
-    __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", size == kTierHigh ? "high" : "clear");
+    static const char* const kNames[] = {"clear", "high", "anime4k"};
+    __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", kNames[tier]);
 }
 
 bool enabled() {
@@ -977,6 +1160,11 @@ void onContextCreated() {
     gTimerPending[0] = gTimerPending[1] = false;
     gInput[0] = gInput[1] = Image();
     gDiffTarget = gUp = gDisplay = gScreen = gNativeFrame = Image();
+    gA4kState = -1;
+    for (GLuint& program : gA4kPrograms) program = 0;
+    gOrient = gDepthToSpace = gDown = 0;
+    gA4kMain = gA4kOut = Image();
+    for (Image& layer : gA4kLayer) layer = Image();
     gResultTier = -1;
     gHot = 0;
     gFrame = Frame();

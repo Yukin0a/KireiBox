@@ -14,6 +14,8 @@ namespace kirei_upscale {
 enum Tier : int {
     kTierClear = 0,  // edge-adaptive upscale + light sharpening
     kTierHigh = 1,   // EWA Lanczos (64 taps) + anti-ringing + a touch of sharpening; more GPU
+    kTierAnime = 2,  // Anime4K CNN x2 (a small network trained on anime line art), then fitted
+                     // to the screen; most GPU. Falls back to kTierHigh where it cannot run.
 };
 
 /** The game picture as the engine holds it. */
