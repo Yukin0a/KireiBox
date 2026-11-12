@@ -248,16 +248,19 @@ void main() {
 )";
 
 // Engines without an accessible game texture: the picture as it is on screen (scaled up by the
-// engine) -> the game's own pixel grid, read at each game pixel's center. A bilinear or nearest
-// upscale passes through those points, so this gives the game's pixels back.
+// engine) -> the game's own pixel grid. Each game pixel takes the one screen pixel under its
+// center, unfiltered: with the engine's nearest-neighbour upscale (ONScripter) that pixel is
+// exactly the game's, and with a bilinear one it is the closest sample there is. Filtering here
+// (as before) blended neighbouring game pixels and left the result softer than no upscale at all.
 constexpr const char* kNative = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uSrc;
 uniform vec2 uScale;  // screen pixels per game pixel
 out vec4 outColor;
 void main() {
-    vec2 uv = gl_FragCoord.xy * uScale / vec2(textureSize(uSrc, 0));
-    outColor = vec4(texture(uSrc, uv).rgb, 1.0);
+    ivec2 size = textureSize(uSrc, 0);
+    ivec2 p = clamp(ivec2(floor(gl_FragCoord.xy * uScale)), ivec2(0), size - 1);
+    outColor = vec4(texelFetch(uSrc, p, 0).rgb, 1.0);
 }
 )";
 

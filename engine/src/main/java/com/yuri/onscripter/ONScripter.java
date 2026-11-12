@@ -117,6 +117,7 @@ public class ONScripter extends SDLActivity {
     @Override public void onPause() {
         if (storageError) return;
         if (playSessionJournal != null) playSessionJournal.pause();
+        if (menuHost != null) menuHost.releaseHeldKeys();
         super.onPause();
     }
 

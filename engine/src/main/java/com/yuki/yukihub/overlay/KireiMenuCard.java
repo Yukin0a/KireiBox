@@ -3,12 +3,17 @@ package com.yuki.yukihub.overlay;
 /** One card of the card-table panel. Mutable so hosts can update labels and states in place. */
 public final class KireiMenuCard {
     /** Card identities. The overlay handles UPSCALE, SCREENSHOT and SETTINGS itself. */
-    public enum Id { GAME_MENU, UPSCALE, INPUT_MODE, SCREENSHOT, SETTINGS, EXIT }
+    public enum Id { GAME_MENU, UPSCALE, INPUT_MODE, SCREENSHOT, SETTINGS, EXIT, KEY }
 
     /** Icons hosts may switch a card to. */
     public static final int ICON_TOUCH = KireiIcons.TOUCH;
     public static final int ICON_MOUSE = KireiIcons.MOUSE;
     public static final int ICON_PLAY = KireiIcons.PLAY;
+    public static final int ICON_LIST = KireiIcons.LIST;
+    public static final int ICON_CHECK = KireiIcons.CHECK;
+    public static final int ICON_NEXT = KireiIcons.CHEVRON;
+    public static final int ICON_FAST = KireiIcons.FAST;
+    public static final int ICON_ESCAPE = KireiIcons.ESCAPE;
 
     public final Id id;
     public String label;
@@ -21,6 +26,8 @@ public final class KireiMenuCard {
     public final String badge;
     /** Tapping closes the panel before the action runs. */
     public final boolean closesPanel;
+    /** For {@link Id#KEY} cards: the host's own key code. */
+    public int code;
 
     public KireiMenuCard(Id id, String label, int icon, boolean danger, String badge, boolean closesPanel) {
         this.id = id;
@@ -29,6 +36,13 @@ public final class KireiMenuCard {
         this.danger = danger;
         this.badge = badge;
         this.closesPanel = closesPanel;
+    }
+
+    /** A key on the host's key page (see {@link KireiMenuHost#keyCards()}). */
+    public static KireiMenuCard key(String label, int icon, int code, boolean closesPanel) {
+        KireiMenuCard card = new KireiMenuCard(Id.KEY, label, icon, false, null, closesPanel);
+        card.code = code;
+        return card;
     }
 
     /** The standard six-card layout; hosts adjust labels or states afterwards. */

@@ -42,6 +42,7 @@ final class KireiPanelView extends View {
     static final int PAGE_UPSCALE = 1;
     static final int PAGE_SETTINGS = 2;
     static final int PAGE_GAME_MENU = 3;
+    static final int PAGE_KEYS = 4;
 
     interface Listener {
         void onCardTap(KireiMenuCard card);
@@ -53,6 +54,9 @@ final class KireiPanelView extends View {
         void onTuckSwitch(boolean tuck);
 
         void onSideChoice(boolean right);
+
+        /** A card on the key page was tapped. */
+        void onKeyCard(KireiMenuCard card);
 
         /** A game-menu entry without children was tapped. */
         void onGameMenuItem(KireiGameMenuItem item);
@@ -81,6 +85,7 @@ final class KireiPanelView extends View {
     private static final int TARGET_SEGMENT = 200;
     private static final int TARGET_SIDE = 300;
     private static final int TARGET_ROW = 1000;
+    private static final int TARGET_KEY = 5000;
     private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0f, 0f, 1f);
     private static final String SETTINGS_NOTE = "字体、渲染等引擎设置在游戏详情页修改，下次启动生效。";
 
@@ -112,6 +117,7 @@ final class KireiPanelView extends View {
 
     private KireiOverlayPalette palette = KireiOverlayPalette.of(true);
     private KireiMenuCard[] cards = new KireiMenuCard[0];
+    private KireiMenuCard[] keys = new KireiMenuCard[0];
     private float u;
     private int columns = 3;
     private float maxHeight;
@@ -277,6 +283,10 @@ final class KireiPanelView extends View {
                 return (PAD + PAGE_HEADER + 6 + 2 * ROW_H + 10 + PAD) * u + settingsNote().getHeight();
             case PAGE_GAME_MENU:
                 return Math.min(maxHeightOrScreen(), (PAD + PAGE_HEADER + 4 + PAD * 0.6f) * u + listHeight());
+            case PAGE_KEYS: {
+                int r = Math.max(1, (keys.length + columns - 1) / columns);
+                return (PAD + PAGE_HEADER + 6 + r * CARD_H + (r - 1) * CARD_GAP + PAD) * u;
+            }
             default:
                 return mainHeight();
         }
@@ -421,6 +431,17 @@ final class KireiPanelView extends View {
         changeContent(animate);
     }
 
+    /** Opens the key page with these key cards. */
+    void showKeys(KireiMenuCard[] keyCards) {
+        keys = keyCards == null ? new KireiMenuCard[0] : keyCards;
+        showPage(PAGE_KEYS, true);
+    }
+
+    /** Key states changed (e.g. a held key); redraws the key page. */
+    void refreshKeys() {
+        if (page == PAGE_KEYS) invalidate();
+    }
+
     /** Opens the game-menu page at its root. */
     void showGameMenu(List<KireiGameMenuItem> items) {
         menuLevels.clear();
@@ -531,6 +552,9 @@ final class KireiPanelView extends View {
             case PAGE_GAME_MENU:
                 drawGameMenuPage(canvas, w, h);
                 break;
+            case PAGE_KEYS:
+                drawKeysPage(canvas, w);
+                break;
             default:
                 drawMainPage(canvas, w);
                 break;
@@ -590,6 +614,20 @@ final class KireiPanelView extends View {
             float cl = PAD * u + (i % columns) * (cardW + CARD_GAP * u);
             float ct = gridTop + (i / columns) * (CARD_H + CARD_GAP) * u;
             drawCard(canvas, cards[i], cl, ct, cardW, pressedTarget == i);
+        }
+    }
+
+    private float keysTop() {
+        return (PAD + PAGE_HEADER + 6) * u;
+    }
+
+    private void drawKeysPage(Canvas canvas, float w) {
+        drawPageHeader(canvas, "按键", null, 0f);
+        float cardW = cardWidth(w);
+        for (int i = 0; i < keys.length; i++) {
+            float cl = PAD * u + (i % columns) * (cardW + CARD_GAP * u);
+            float ct = keysTop() + (i / columns) * (CARD_H + CARD_GAP) * u;
+            drawCard(canvas, keys[i], cl, ct, cardW, pressedTarget == TARGET_KEY + i);
         }
     }
 
@@ -943,6 +981,8 @@ final class KireiPanelView extends View {
         if (target == TARGET_NONE) return;
         if (page == PAGE_MAIN && target >= 0 && target < cards.length) {
             listener.onCardTap(cards[target]);
+        } else if (page == PAGE_KEYS && target >= TARGET_KEY && target - TARGET_KEY < keys.length) {
+            listener.onKeyCard(keys[target - TARGET_KEY]);
         } else if (target == TARGET_BACK) {
             goBack();
         } else if (target == TARGET_SWITCH) {
@@ -1007,6 +1047,15 @@ final class KireiPanelView extends View {
         if (y <= headerBottom + 2 * u) {
             if (x <= w * 0.55f) return TARGET_BACK;
             if (page == PAGE_UPSCALE && x >= w - PAD * u - 56 * u) return TARGET_SWITCH;
+            return TARGET_NONE;
+        }
+        if (page == PAGE_KEYS) {
+            float cardW = cardWidth(w);
+            for (int i = 0; i < keys.length; i++) {
+                float cl = PAD * u + (i % columns) * (cardW + CARD_GAP * u);
+                float ct = keysTop() + (i / columns) * (CARD_H + CARD_GAP) * u;
+                if (x >= cl && x <= cl + cardW && y >= ct && y <= ct + CARD_H * u) return TARGET_KEY + i;
+            }
             return TARGET_NONE;
         }
         if (page == PAGE_GAME_MENU) {

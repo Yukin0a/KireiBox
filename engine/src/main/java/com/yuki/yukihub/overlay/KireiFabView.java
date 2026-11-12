@@ -10,7 +10,7 @@ import android.view.animation.PathInterpolator;
 
 /**
  * The round floating button. Drawing only: the overlay layer handles its touches, position,
- * opacity and the half-tucked idle state.
+ * opacity and the half-tucked idle state. Tucked, it drops the accent ring and turns a faint gray.
  *
  * Pressing squeezes it a little. Opening turns the glass button white while the four-pointed
  * star turns 45° and thins into an ×. The press scale is drawn here, not through View
@@ -26,6 +26,8 @@ final class KireiFabView extends View {
     /** 0 = closed (star), 1 = open (×). */
     private float openFraction;
     private float pressScale = 1f;
+    /** 0 = active, 1 = tucked at the edge (faint gray, no accent ring). */
+    private float quiet;
     private ValueAnimator morph;
     private ValueAnimator squeeze;
 
@@ -59,6 +61,18 @@ final class KireiFabView extends View {
         morph.start();
     }
 
+    float quiet() {
+        return quiet;
+    }
+
+    /** How far the button has faded into its tucked look; follows the overlay's fade. */
+    void setQuiet(float value) {
+        float q = Math.max(0f, Math.min(1f, value));
+        if (Math.abs(q - quiet) < 0.001f) return;
+        quiet = q;
+        invalidate();
+    }
+
     /** Quick squeeze on finger down, ease back on release. */
     void press(boolean pressed) {
         float target = pressed ? 0.88f : 1f;
@@ -87,9 +101,12 @@ final class KireiFabView extends View {
         canvas.save();
         canvas.scale(pressScale, pressScale, cx, cy);
         float radius = Math.min(cx, cy) - stroke.getStrokeWidth();
-        fill.setColor(blend(KireiOverlayPalette.FAB_FILL, KireiOverlayPalette.FAB_OPEN_FILL, t));
-        stroke.setColor(blend(KireiOverlayPalette.FAB_STROKE, KireiOverlayPalette.FAB_OPEN_STROKE, t));
-        icon.setColor(blend(KireiOverlayPalette.FAB_ICON, KireiOverlayPalette.FAB_OPEN_ICON, t));
+        int restFill = blend(KireiOverlayPalette.FAB_FILL, KireiOverlayPalette.FAB_QUIET_FILL, quiet);
+        int restStroke = blend(KireiOverlayPalette.FAB_STROKE, KireiOverlayPalette.FAB_QUIET_STROKE, quiet);
+        int restIcon = blend(KireiOverlayPalette.FAB_ICON, KireiOverlayPalette.FAB_QUIET_ICON, quiet);
+        fill.setColor(blend(restFill, KireiOverlayPalette.FAB_OPEN_FILL, t));
+        stroke.setColor(blend(restStroke, KireiOverlayPalette.FAB_OPEN_STROKE, t));
+        icon.setColor(blend(restIcon, KireiOverlayPalette.FAB_OPEN_ICON, t));
         canvas.drawCircle(cx, cy, radius, fill);
         canvas.drawCircle(cx, cy, radius, stroke);
         // Star: long points, soft waist. ×: slightly shorter arms, thin waist, turned 45°.

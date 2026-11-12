@@ -2,8 +2,8 @@ package com.yuki.yukihub.overlay;
 
 /**
  * Black, white and gray colors of the in-game menu, for the dark and light panel. Purple is only
- * a small accent (the button ring, the BETA tag); switched-on states are monochrome: white on the
- * dark panel, near-black on the light one.
+ * a small accent (the button ring while in use, the BETA tag); switched-on states are monochrome:
+ * white on the dark panel, near-black on the light one.
  */
 final class KireiOverlayPalette {
     static final int ACCENT = 0xFF7F77DD;
@@ -12,6 +12,10 @@ final class KireiOverlayPalette {
     static final int FAB_FILL = 0x9914141A;
     static final int FAB_STROKE = 0xB37F77DD;
     static final int FAB_ICON = 0xFFFFFFFF;
+    /** Tucked away at the edge: no accent, just a faint gray glass dot. */
+    static final int FAB_QUIET_FILL = 0x4D16161A;
+    static final int FAB_QUIET_STROKE = 0x2EFFFFFF;
+    static final int FAB_QUIET_ICON = 0xB3FFFFFF;
     static final int FAB_OPEN_FILL = 0xF5F4F4F6;
     static final int FAB_OPEN_STROKE = 0x33000000;
     static final int FAB_OPEN_ICON = 0xFF18181E;

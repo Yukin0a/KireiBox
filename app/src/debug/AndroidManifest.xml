@@ -14,5 +14,9 @@
             android:resizeableActivity="true"
             android:screenOrientation="unspecified"
             android:theme="@style/Theme.YukiHub.Launcher" />
+        <activity
+            android:name="com.kireibox.debug.DebugEngineLaunchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
     </application>
 </manifest>

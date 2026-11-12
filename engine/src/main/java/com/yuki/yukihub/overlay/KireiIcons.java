@@ -21,6 +21,8 @@ final class KireiIcons {
     static final int CHEVRON = 8;
     static final int CHECK = 9;
     static final int PLAY = 10;
+    static final int FAST = 11;
+    static final int ESCAPE = 12;
 
     private static final Path PATH = new Path();
     private static final RectF RECT = new RectF();
@@ -124,6 +126,24 @@ final class KireiIcons {
                 PATH.lineTo(left + u * 10, top + u * 16);
                 PATH.close();
                 canvas.drawPath(PATH, paint);
+                break;
+            case FAST:
+                // Two chevrons: skip ahead.
+                canvas.drawLine(left + u * 5, top + u * 6, left + u * 11, cy, paint);
+                canvas.drawLine(left + u * 11, cy, left + u * 5, top + u * 18, paint);
+                canvas.drawLine(left + u * 12, top + u * 6, left + u * 18, cy, paint);
+                canvas.drawLine(left + u * 18, cy, left + u * 12, top + u * 18, paint);
+                break;
+            case ESCAPE:
+                // A return arrow: back out / the game's right-click menu.
+                PATH.reset();
+                PATH.moveTo(left + u * 19, top + u * 18);
+                PATH.lineTo(left + u * 19, top + u * 13);
+                PATH.quadTo(left + u * 19, top + u * 9, left + u * 15, top + u * 9);
+                PATH.lineTo(left + u * 6, top + u * 9);
+                canvas.drawPath(PATH, paint);
+                canvas.drawLine(left + u * 6, top + u * 9, left + u * 10, top + u * 5, paint);
+                canvas.drawLine(left + u * 6, top + u * 9, left + u * 10, top + u * 13, paint);
                 break;
             default:
                 break;

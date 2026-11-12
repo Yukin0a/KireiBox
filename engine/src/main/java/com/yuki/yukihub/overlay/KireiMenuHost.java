@@ -39,6 +39,17 @@ public interface KireiMenuHost {
     /** A host card was tapped. The panel has already started closing when {@code card.closesPanel}. */
     void onCardTapped(KireiMenuCard card);
 
+    /**
+     * Keys shown as a card grid when the game menu card is tapped (e.g. ONScripter's on-screen
+     * keys), or null for none. Takes precedence over {@link #hasGameMenu()}.
+     */
+    default KireiMenuCard[] keyCards() {
+        return null;
+    }
+
+    /** A key card was tapped. The panel has already started closing when {@code card.closesPanel}. */
+    default void onKeyTapped(KireiMenuCard card) { }
+
     /** Super resolution was switched or its tier changed; engines apply it at the next frame. */
     default void onUpscaleChanged(boolean enabled, int tier) { }
 

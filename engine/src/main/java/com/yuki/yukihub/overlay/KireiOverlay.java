@@ -50,7 +50,7 @@ import java.util.List;
 public final class KireiOverlay {
     private static final long IDLE_TUCK_MS = 2500L;
     private static final int BLUR_SCALE = 8;
-    private static final float TUCKED_ALPHA = 0.6f;
+    private static final float TUCKED_ALPHA = 0.4f;
     private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0f, 0f, 1f);
     private static final PathInterpolator EASE_OUT = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
 
@@ -335,6 +335,7 @@ public final class KireiOverlay {
     /** Re-reads card labels and states the host changed. */
     public void refreshCards() {
         panel.setCards(cards);
+        panel.refreshKeys();
     }
 
     /** Back closes a sub-page or menu level first, then the panel. Returns true when consumed. */
@@ -583,7 +584,10 @@ public final class KireiOverlay {
         decor.getLocationOnScreen(layerOnScreen);
         if (fabMove != null) fabMove.cancel();
         placeFab(restingX(), fabCenterY() - fabSize() / 2f);
-        if (shown && (fabFade == null || !fabFade.isRunning())) fab.setAlpha(tucked ? TUCKED_ALPHA : 1f);
+        if (shown && (fabFade == null || !fabFade.isRunning())) {
+            fab.setAlpha(tucked ? TUCKED_ALPHA : 1f);
+            fab.setQuiet(tucked ? 1f : 0f);
+        }
         updateExclusion();
     }
 
@@ -622,14 +626,22 @@ public final class KireiOverlay {
     private void fadeFab(float target, long duration) {
         if (fabFade != null) fabFade.cancel();
         float from = fab.getAlpha();
+        // The tucked look (no accent ring, faint gray) fades together with the opacity.
+        float quietFrom = fab.quiet();
+        float quietTo = tucked ? 1f : 0f;
         if (Math.abs(from - target) < 0.01f) {
             fab.setAlpha(target);
+            fab.setQuiet(quietTo);
             return;
         }
-        fabFade = ValueAnimator.ofFloat(from, target);
+        fabFade = ValueAnimator.ofFloat(0f, 1f);
         fabFade.setDuration(duration);
         fabFade.setInterpolator(EASE);
-        fabFade.addUpdateListener(a -> fab.setAlpha((float) a.getAnimatedValue()));
+        fabFade.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            fab.setAlpha(from + (target - from) * t);
+            fab.setQuiet(quietFrom + (quietTo - quietFrom) * t);
+        });
         fabFade.start();
     }
 
@@ -878,6 +890,13 @@ public final class KireiOverlay {
         }
 
         @Override
+        public void onKeyCard(KireiMenuCard card) {
+            if (card.closesPanel) close();
+            host.onKeyTapped(card);
+            panel.refreshKeys();
+        }
+
+        @Override
         public void onGameMenuItem(KireiGameMenuItem item) {
             if (!item.enabled) {
                 showToast("这一项现在不可用");
@@ -908,6 +927,11 @@ public final class KireiOverlay {
     }
 
     private void openGameMenu(KireiMenuCard card) {
+        KireiMenuCard[] keyCards = host.keyCards();
+        if (keyCards != null && keyCards.length > 0) {
+            panel.showKeys(keyCards);
+            return;
+        }
         if (!host.hasGameMenu()) {
             close();
             host.onCardTapped(card);

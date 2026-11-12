@@ -12,9 +12,9 @@ import com.yuki.yukihub.overlay.KireiScreenUpscale;
 import org.libsdl.app.SDLActivity;
 
 /**
- * ONScripter side of the shared in-game menu, in place of the old on-screen key columns: the game
- * menu card sends ESC (ONScripter's right-click menu), the third card toggles auto-advance (the A
- * key), exit asks first. Super resolution rebuilds the picture right before SDL presents it.
+ * ONScripter side of the shared in-game menu. The game menu card opens a grid with the keys the
+ * old on-screen columns had (ESC, skip, auto, OK, next, menu); the third card toggles auto-advance
+ * (the A key), exit asks first. Super resolution rebuilds the picture right before SDL presents it.
  */
 final class OnsMenuHost extends KireiIntentMenuHost {
     private static final int SIZE_ATTEMPTS = 40;
@@ -23,6 +23,8 @@ final class OnsMenuHost extends KireiIntentMenuHost {
     private final KireiMenuCard[] cards = KireiMenuCard.standardCards();
     private KireiOverlay overlay;
     private boolean autoMode;
+    /** Skip held down (Ctrl), like keeping a finger on the old SKIP button. */
+    private boolean skipHeld;
     private boolean upscaleInstalled;
     private boolean upscaleFailed;
 
@@ -30,6 +32,7 @@ final class OnsMenuHost extends KireiIntentMenuHost {
         super(ons, "ONS");
         this.ons = ons;
         for (KireiMenuCard card : cards) {
+            if (card.id == KireiMenuCard.Id.GAME_MENU) card.label = "按键";
             if (card.id == KireiMenuCard.Id.INPUT_MODE) {
                 card.label = "自动播放";
                 card.icon = KireiMenuCard.ICON_PLAY;
@@ -51,6 +54,71 @@ final class OnsMenuHost extends KireiIntentMenuHost {
         return cards;
     }
 
+    /**
+     * The keys of the old on-screen columns, as a card grid behind the game menu card: three
+     * columns by two rows, which still fits the short side of a tall (20:9 and wider) phone.
+     */
+    private final KireiMenuCard[] keys = {
+            KireiMenuCard.key("ESC 返回", KireiMenuCard.ICON_ESCAPE, KeyEvent.KEYCODE_ESCAPE, true),
+            KireiMenuCard.key("SKIP 快进", KireiMenuCard.ICON_FAST, KeyEvent.KEYCODE_CTRL_LEFT, false),
+            KireiMenuCard.key("AUTO 自动", KireiMenuCard.ICON_PLAY, KeyEvent.KEYCODE_A, false),
+            KireiMenuCard.key("OK 确定", KireiMenuCard.ICON_CHECK, KeyEvent.KEYCODE_ENTER, true),
+            KireiMenuCard.key("NEXT 下一句", KireiMenuCard.ICON_NEXT, KeyEvent.KEYCODE_SPACE, true),
+            KireiMenuCard.key("MENU 菜单", KireiMenuCard.ICON_LIST, KeyEvent.KEYCODE_MENU, true),
+    };
+
+    @Override
+    public KireiMenuCard[] keyCards() {
+        for (KireiMenuCard key : keys) {
+            if (key.code == KeyEvent.KEYCODE_CTRL_LEFT) key.on = skipHeld;
+            if (key.code == KeyEvent.KEYCODE_A) key.on = autoMode;
+        }
+        return keys;
+    }
+
+    @Override
+    public void onKeyTapped(KireiMenuCard key) {
+        if (key.code == KeyEvent.KEYCODE_CTRL_LEFT) {
+            // Held like a finger on the old SKIP button, until tapped again.
+            skipHeld = !skipHeld;
+            key.on = skipHeld;
+            if (skipHeld) {
+                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_CTRL_LEFT);
+            } else {
+                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_CTRL_LEFT);
+            }
+            if (overlay != null) overlay.showToast(skipHeld ? "快进中，再点一次停止" : "已停止快进");
+        } else if (key.code == KeyEvent.KEYCODE_A) {
+            toggleAuto();
+        } else {
+            // After the panel's close animation, so the game sees the key with the panel gone.
+            ons.getWindow().getDecorView().postDelayed(() -> pressKey(key.code), 120L);
+        }
+    }
+
+    /** Lets go of a held skip, e.g. when the game goes to the background. */
+    void releaseHeldKeys() {
+        if (!skipHeld) return;
+        skipHeld = false;
+        keyCards();
+        SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_CTRL_LEFT);
+    }
+
+    private void toggleAuto() {
+        pressKey(KeyEvent.KEYCODE_A);
+        autoMode = !autoMode;
+        for (KireiMenuCard card : cards) {
+            if (card.id == KireiMenuCard.Id.INPUT_MODE) card.on = autoMode;
+        }
+        for (KireiMenuCard key : keys) {
+            if (key.code == KeyEvent.KEYCODE_A) key.on = autoMode;
+        }
+        if (overlay != null) {
+            overlay.refreshCards();
+            overlay.showToast(autoMode ? "自动播放已开启" : "自动播放已关闭");
+        }
+    }
+
     @Override
     public void onCardTapped(KireiMenuCard card) {
         switch (card.id) {
@@ -58,13 +126,7 @@ final class OnsMenuHost extends KireiIntentMenuHost {
                 pressKey(KeyEvent.KEYCODE_ESCAPE);
                 break;
             case INPUT_MODE:
-                pressKey(KeyEvent.KEYCODE_A);
-                autoMode = !autoMode;
-                card.on = autoMode;
-                if (overlay != null) {
-                    overlay.refreshCards();
-                    overlay.showToast(autoMode ? "自动播放已开启" : "自动播放已关闭");
-                }
+                toggleAuto();
                 break;
             case EXIT:
                 new AlertDialog.Builder(ons)
