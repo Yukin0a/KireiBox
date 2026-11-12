@@ -50,6 +50,19 @@ public final class KireiScreenUpscale {
         }
     }
 
+    /**
+     * With super resolution off, keep redrawing the game's own pixels with a crisp scaler instead
+     * of leaving the engine's own (possibly filtered) upscale on screen. The size is the game's.
+     */
+    public static void setPlain(boolean on, int gameWidth, int gameHeight) {
+        if (!load()) return;
+        try {
+            nativeSetPlain(on, gameWidth, gameHeight);
+        } catch (Throwable error) {
+            Log.w(TAG, "setPlain failed", error);
+        }
+    }
+
     /** True once the device's graphics driver turned out unable to run it. */
     public static boolean unsupported() {
         try {
@@ -62,6 +75,8 @@ public final class KireiScreenUpscale {
     private static native boolean nativeInstall(int engine);
 
     private static native void nativeSet(boolean enabled, int tier, int gameWidth, int gameHeight);
+
+    private static native void nativeSetPlain(boolean on, int gameWidth, int gameHeight);
 
     private static native boolean nativeUnsupported();
 }

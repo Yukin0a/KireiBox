@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,9 +19,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,7 +64,7 @@ import com.kireibox.ui.common.rememberKireiHaptics
 import com.kireibox.ui.home.toPx
 import com.kireibox.ui.interaction.LibraryDensityStore
 import com.kireibox.ui.interaction.PinchLevelPill
-import com.kireibox.ui.interaction.PinchMorph
+import com.kireibox.ui.interaction.PinchLive
 import com.kireibox.ui.interaction.kireiPinch
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -248,48 +252,69 @@ internal fun LibraryPage(
                 )
             }
         }
-    // 捏合缩放 (one level per pinch, see PinchMorph); the offset over the layout's count is remembered.
+    // 捏合缩放: the columns follow the fingers live (see PinchLive); each layout remembers its own count.
     val context = LocalContext.current
-    var columnOffset by remember { mutableIntStateOf(LibraryDensityStore.load(context)) }
+    val baseColumns = adaptiveMetrics.libraryColumns
+    val columnsByBase = remember { mutableStateMapOf<Int, Int>() }
+    val storedColumns = remember(baseColumns) { LibraryDensityStore.load(context, baseColumns) }
+    val columns = columnsByBase[baseColumns] ?: storedColumns
+    val maxColumns = LibraryDensityStore.maxColumns(baseColumns)
+    // The gesture handler outlives compositions; it reads the latest layout through these.
+    val latestBase by rememberUpdatedState(baseColumns)
+    val latestColumns by rememberUpdatedState(columns)
+    var pinchStart by remember { mutableIntStateOf(0) } // 0: not pinching
     var pinchScale by remember { mutableFloatStateOf(1f) }
     var pinchCentroid by remember { mutableStateOf(Offset.Zero) }
-    var pinching by remember { mutableStateOf(false) }
-    val baseColumns = adaptiveMetrics.libraryColumns
-    val columns = LibraryDensityStore.columns(baseColumns, columnOffset)
-    val maxColumns = baseColumns + LibraryDensityStore.MAX_EXTRA
-    val morph = if (pinching) PinchMorph.of(columns, pinchScale, LibraryDensityStore.MIN_COLUMNS, maxColumns) else null
+    val pinching = pinchStart != 0
     val haptics = rememberKireiHaptics()
-    // A tick as the release point is crossed, either way.
-    LaunchedEffect(morph?.commit) { if (morph != null) haptics.tick() }
-    // After release: the zoom eases to 1, and a switched layout fades up from where the old one stood.
+    // After release the zoom springs back to 1 from wherever the fingers left it.
     val settle = remember { Animatable(1f) }
-    val reveal = remember { Animatable(1f) }
     val pinchScope = rememberCoroutineScope()
+    // Keeps the card under the fingers in place when the grid reflows to a new count.
+    fun anchorAfterReflow(centroid: Offset) {
+        val anchor =
+            gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                info.key is Long &&
+                    centroid.y >= info.offset.y && centroid.y < info.offset.y + info.size.height &&
+                    centroid.x >= info.offset.x && centroid.x < info.offset.x + info.size.width
+            } ?: return
+        val key = anchor.key
+        val before = anchor.offset.y
+        pinchScope.launch {
+            withFrameNanos { }
+            val after = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset?.y ?: return@launch
+            if (after != before) gridState.scrollBy((after - before).toFloat())
+        }
+    }
     BoxWithConstraints(
         Modifier.fillMaxSize().kireiPinch(
             enabled = !editMode,
             onPinch = { scale, centroid ->
-                pinching = true
+                val base = latestBase
+                val current = latestColumns
+                if (pinchStart == 0) {
+                    pinchStart = current
+                    pinchScope.launch { settle.snapTo(1f) }
+                }
                 pinchScale = scale
                 pinchCentroid = centroid
+                val next = PinchLive.step(current, pinchStart, scale, LibraryDensityStore.MIN_COLUMNS, LibraryDensityStore.maxColumns(base))
+                if (next != current) {
+                    anchorAfterReflow(centroid)
+                    columnsByBase[base] = next
+                    haptics.tick()
+                }
             },
             onPinchEnd = { scale ->
-                val end = PinchMorph.of(columns, scale, LibraryDensityStore.MIN_COLUMNS, maxColumns)
-                // The new grid starts at the size the old one reached: visual / ratio.
-                val from = if (end.commit) end.visualScale / end.ratio else end.visualScale
-                if (end.commit) {
-                    columnOffset = end.target - baseColumns
-                    LibraryDensityStore.save(context, columnOffset)
-                }
-                pinching = false
+                val base = latestBase
+                val current = latestColumns
+                val from = PinchLive.zoom(current, pinchStart.coerceAtLeast(1), scale, LibraryDensityStore.MIN_COLUMNS, LibraryDensityStore.maxColumns(base))
+                LibraryDensityStore.save(context, base, current)
+                pinchStart = 0
                 pinchScale = 1f
                 pinchScope.launch {
                     settle.snapTo(from)
-                    if (end.commit) {
-                        reveal.snapTo(.4f)
-                        launch { reveal.animateTo(1f, tween(220)) }
-                    }
-                    settle.animateTo(1f, spring(dampingRatio = .9f, stiffness = 380f))
+                    settle.animateTo(1f, spring(dampingRatio = .72f, stiffness = 420f))
                 }
             },
         ),
@@ -389,9 +414,13 @@ internal fun LibraryPage(
                     modifier =
                         Modifier.fillMaxSize()
                             .graphicsLayer {
-                                // Live zoom under the fingers toward the next level's card size.
-                                val z = morph?.visualScale ?: settle.value
-                                alpha = reveal.value
+                                // Live zoom under the fingers, rebased at every reflow so card size stays continuous.
+                                val z =
+                                    if (pinchStart != 0) {
+                                        PinchLive.zoom(columns, pinchStart, pinchScale, LibraryDensityStore.MIN_COLUMNS, maxColumns)
+                                    } else {
+                                        settle.value
+                                    }
                                 if (z != 1f) {
                                     scaleX = z
                                     scaleY = z
@@ -463,7 +492,8 @@ internal fun LibraryPage(
             )
         }
         PinchLevelPill(
-            morph = morph,
+            columns = columns.takeIf { pinching },
+            changed = pinching && columns != pinchStart,
             colors = colors,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = safeDrawingTop + PinchPillTop),
         )

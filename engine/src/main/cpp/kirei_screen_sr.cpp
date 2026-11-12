@@ -106,9 +106,22 @@ Java_com_yuki_yukihub_overlay_KireiScreenUpscale_nativeInstall(JNIEnv*, jclass, 
 extern "C" JNIEXPORT void JNICALL
 Java_com_yuki_yukihub_overlay_KireiScreenUpscale_nativeSet(JNIEnv*, jclass, jboolean enabled, jint tier,
                                                            jint gameWidth, jint gameHeight) {
-    gGameWidth.store(gameWidth);
-    gGameHeight.store(gameHeight);
+    // An unknown size (0) keeps the one already known.
+    if (gameWidth > 0 && gameHeight > 0) {
+        gGameWidth.store(gameWidth);
+        gGameHeight.store(gameHeight);
+    }
     kirei_upscale::setMode(enabled == JNI_TRUE, tier);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yuki_yukihub_overlay_KireiScreenUpscale_nativeSetPlain(JNIEnv*, jclass, jboolean on, jint gameWidth,
+                                                                jint gameHeight) {
+    if (gameWidth > 0 && gameHeight > 0) {
+        gGameWidth.store(gameWidth);
+        gGameHeight.store(gameHeight);
+    }
+    kirei_upscale::setPlainScreen(on == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

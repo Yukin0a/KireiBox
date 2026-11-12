@@ -42,6 +42,20 @@ final class OnsMenuHost extends KireiIntentMenuHost {
 
     void bind(KireiOverlay overlay) {
         this.overlay = overlay;
+        // The present hook is installed in ONScripter.onCreate; with it in place the picture is
+        // redrawn crisply even with super resolution off (not for a stretched picture).
+        upscaleInstalled = ons.upscaleHookInstalled();
+        if (upscaleInstalled && !ons.stretchedPicture()) pollPlainSize(0);
+    }
+
+    /** The script sets the game size only once it runs; the crisp redraw starts once it is known. */
+    private void pollPlainSize(int attempt) {
+        int[] size = ons.gameSize();
+        if (size[0] > 0 && size[1] > 0) {
+            KireiScreenUpscale.setPlain(true, size[0], size[1]);
+        } else if (attempt < SIZE_ATTEMPTS && !ons.isFinishing()) {
+            ons.getWindow().getDecorView().postDelayed(() -> pollPlainSize(attempt + 1), 500L);
+        }
     }
 
     @Override

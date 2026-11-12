@@ -144,13 +144,14 @@ private fun OverviewHeader(colors: KireiColors) {
         )
         Text(
             "v" + BuildConfig.VERSION_NAME,
-            color = colors.accent,
+            // A solid accent pill: the tinted one disappeared into the aurora behind the card.
+            color = colors.onAccent,
             style = AppleTypography.numericSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier =
                 Modifier.padding(start = KireiSpacing.xs)
-                    .background(colors.accentContainer.copy(alpha = .7f), KireiShapes.full)
+                    .background(colors.accent, KireiShapes.full)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }

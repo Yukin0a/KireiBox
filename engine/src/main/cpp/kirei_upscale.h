@@ -57,6 +57,9 @@ void noteBindFramebuffer(unsigned int target, unsigned int framebuffer);
 // graphics driver cannot run it.
 bool drawOverScreen(int gameWidth, int gameHeight);
 
+/** Screen engines only: with super resolution off, still redraw the game's pixels crisply. */
+void setPlainScreen(bool on);
+
 // GL thread, while disabled: frees the textures of an earlier run.
 void releaseIdle();
 

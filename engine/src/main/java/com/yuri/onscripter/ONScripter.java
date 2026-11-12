@@ -48,6 +48,7 @@ public class ONScripter extends SDLActivity {
     private boolean keepScreenOn = true;
     private String gameRoot;
     private OnsMenuHost menuHost;
+    private boolean upscaleHook;
     private KireiOverlay menuOverlay;
     private EnginePlaySessionJournal playSessionJournal;
     private volatile boolean storageError = false;
@@ -99,7 +100,7 @@ public class ONScripter extends SDLActivity {
         OnsLibLoader.load(this);
         ensureDefaultFont();
         // Super resolution has to see SDL look up eglSwapBuffers, which it does during video init.
-        KireiScreenUpscale.install(KireiScreenUpscale.ENGINE_ONS);
+        upscaleHook = KireiScreenUpscale.install(KireiScreenUpscale.ENGINE_ONS);
         super.onCreate(savedInstanceState);
         fixSurfaceCentering();  // 修复平板设备上画面不居中的问题
         try { nativeInitJavaCallbacks(); } catch (Throwable t) { Log.w(TAG, "nativeInitJavaCallbacks failed", t); }
@@ -243,6 +244,15 @@ public class ONScripter extends SDLActivity {
     /** SDL's surface, for the menu blur and screenshots. */
     SurfaceView gameSurface() {
         return mSurface;
+    }
+
+    boolean upscaleHookInstalled() {
+        return upscaleHook;
+    }
+
+    /** --fullscreen2 stretches the picture to the whole screen: it is not a fitted, centered upscale. */
+    boolean stretchedPicture() {
+        return onsArgs != null && onsArgs.contains("--fullscreen2");
     }
 
     /** The game's own resolution (from the script), or zeros before the engine has read it. */

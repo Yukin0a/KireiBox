@@ -1,7 +1,9 @@
 package com.kireibox.ui.interaction
 
 import android.content.Context
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +14,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import com.kireibox.ui.common.AppleTypography
@@ -28,9 +32,9 @@ import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.kireiE3Shadow
 
-// 捏合缩放: pinch the shelf to change how many covers fit a row, one level per pinch. The grid zooms
-// with the fingers toward the next level's card size; release past 40% to switch, and the new layout
-// takes over at exactly the size the old one reached.
+// 捏合缩放: pinch the shelf and the columns follow live, like a photo grid. Each time the fingers
+// cross halfway to the next level the grid reflows right there (cards spring to their new places),
+// and the zoom is rebased so the cards keep the size they had under the fingers.
 
 /**
  * Two-finger pinch on a scrolling container. One finger is left alone (the list scrolls); as soon as
@@ -67,99 +71,107 @@ internal fun Modifier.kireiPinch(
     }
 
 /**
- * One pinch, one level (the photo-grid model of Google Photos / iOS Photos). Spreading the fingers
- * heads for one column fewer, pinching for one more; [progress] is how far the cards have grown or
- * shrunk toward their size at that level, where the grid's live [visualScale] stops (with a little
- * rubber band past it). Release past [COMMIT] switches, otherwise it springs back. The label and the
- * switch both read this one value, so what the pill says is what the shelf becomes.
+ * Live columns for a pinch that started at [start] columns. The continuous count under the fingers is
+ * `start / scale`; the grid switches a level once it is more than half a column (plus [HYSTERESIS], so
+ * it never flickers at the boundary) away from [columns]. [zoom] is the grid's live scale at the
+ * current level, chosen so a card is exactly as wide as the fingers have stretched it.
  */
-internal data class PinchMorph(
-    val columns: Int,
-    val target: Int,
-    val progress: Float,
-    val visualScale: Float,
-) {
-    val commit: Boolean get() = target != columns && progress >= COMMIT
+internal object PinchLive {
+    const val HYSTERESIS = .12f
+    private const val RUBBER = .18f
 
-    /** Card width at [target] over card width now: the zoom at which both layouts match. */
-    val ratio: Float get() = columns.toFloat() / target
+    fun step(
+        columns: Int,
+        start: Int,
+        scale: Float,
+        minColumns: Int,
+        maxColumns: Int,
+    ): Int {
+        val wanted = start / scale.coerceAtLeast(.05f)
+        var n = columns.coerceIn(minColumns, maxColumns)
+        while (n > minColumns && wanted < n - .5f - HYSTERESIS) n--
+        while (n < maxColumns && wanted > n + .5f + HYSTERESIS) n++
+        return n
+    }
 
-    companion object {
-        const val COMMIT = .4f
-        private const val RUBBER = .15f
-
-        fun of(
-            columns: Int,
-            scale: Float,
-            minColumns: Int,
-            maxColumns: Int,
-        ): PinchMorph {
-            val spreading = scale >= 1f
-            val target = if (spreading) (columns - 1).coerceAtLeast(minColumns) else (columns + 1).coerceAtMost(maxColumns)
-            if (target == columns) {
-                // Already at the end of the range: a short rubber band, nothing to switch to.
-                return PinchMorph(columns, columns, 0f, 1f + (scale - 1f) * RUBBER)
-            }
-            val ratio = columns.toFloat() / target
-            val progress = ((scale - 1f) / (ratio - 1f)).coerceIn(0f, 1f)
-            val visual =
-                when {
-                    spreading && scale > ratio -> ratio + (scale - ratio) * RUBBER
-                    !spreading && scale < ratio -> ratio - (ratio - scale) * RUBBER
-                    else -> scale
-                }
-            return PinchMorph(columns, target, progress, visual)
+    fun zoom(
+        columns: Int,
+        start: Int,
+        scale: Float,
+        minColumns: Int,
+        maxColumns: Int,
+    ): Float {
+        val raw = scale * columns / start
+        return when {
+            // At the ends of the range there is nothing to switch to: only a short rubber band.
+            columns <= minColumns && raw > 1f -> 1f + (raw - 1f) * RUBBER
+            columns >= maxColumns && raw < 1f -> 1f - (1f - raw) * RUBBER
+            else -> raw
         }
     }
 }
 
-/** The user's column offset over the layout's own count, kept across launches. */
+/** The user's column count for each layout (keyed by the layout's own count), kept across launches. */
 internal object LibraryDensityStore {
     private const val PREFS = "kirei_ui"
-    private const val KEY = "library_column_offset"
+    private const val KEY_PREFIX = "library_columns_for_"
     const val MIN_COLUMNS = 2
-    const val MAX_EXTRA = 4
+    const val MAX_EXTRA = 3
 
-    fun load(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY, 0)
+    fun load(
+        context: Context,
+        base: Int,
+    ): Int = columns(base, context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_PREFIX + base, base))
 
     fun save(
         context: Context,
-        offset: Int,
+        base: Int,
+        columns: Int,
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY, offset).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_PREFIX + base, columns).apply()
     }
 
-    /** Columns for a [base] layout count and the stored [offset], kept within 2..base+4. */
+    fun maxColumns(base: Int): Int = base + MAX_EXTRA
+
+    /** A stored count kept within 2..base+3. */
     fun columns(
         base: Int,
-        offset: Int,
-    ): Int = (base + offset).coerceIn(MIN_COLUMNS, base + MAX_EXTRA)
+        stored: Int,
+    ): Int = stored.coerceIn(MIN_COLUMNS, maxColumns(base))
 }
 
-/**
- * Small pill at the top while pinching: the current count, and once the release would switch,
- * the count it switches to (accent) — the same [PinchMorph] the release reads.
- */
+/** Small pill at the top while pinching: the live count, accented once it differs from where the pinch began. */
 @Composable
 internal fun PinchLevelPill(
-    morph: PinchMorph?,
+    columns: Int?,
+    changed: Boolean,
     colors: KireiColors,
     modifier: Modifier = Modifier,
 ) {
-    val shown by animateFloatAsState(if (morph != null) 1f else 0f, tween(160), label = "pinchPill")
-    var last by remember { mutableStateOf(morph) }
-    if (morph != null) last = morph
-    val m = last ?: return
+    val shown by animateFloatAsState(if (columns != null) 1f else 0f, tween(160), label = "pinchPill")
+    var last by remember { mutableStateOf(columns) }
+    if (columns != null) last = columns
+    val n = last ?: return
     if (shown == 0f) return
-    val commit = morph?.commit == true
+    val accent by animateFloatAsState(if (changed) 1f else 0f, tween(140), label = "pinchPillAccent")
+    // A small pop each time the count changes.
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(n) {
+        pop.snapTo(1.12f)
+        pop.animateTo(1f, spring(dampingRatio = .5f, stiffness = 600f))
+    }
     Text(
-        if (commit) "松手切换为 ${m.target} 列" else "${m.columns} 列",
-        color = if (commit) colors.onAccent else colors.text,
+        "$n 列",
+        color = lerp(colors.text, colors.onAccent, accent),
         style = AppleTypography.labelLarge,
         modifier =
-            modifier.graphicsLayer { alpha = shown }
+            modifier.graphicsLayer {
+                alpha = shown
+                scaleX = pop.value
+                scaleY = pop.value
+            }
                 .kireiE3Shadow(KireiShapes.full, colors.isDark)
-                .background(if (commit) colors.accent else colors.surfaceOverlay, KireiShapes.full)
+                .background(lerp(colors.surfaceOverlay, colors.accent, accent), KireiShapes.full)
                 .border(KireiElevation.strokeWidth, colors.strokeStrong, KireiShapes.full)
                 .padding(horizontal = KireiSpacing.md, vertical = KireiSpacing.xs),
     )

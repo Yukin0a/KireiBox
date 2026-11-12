@@ -332,7 +332,7 @@ class AdaptiveShellWiringTest {
         val text = source()
         assertTrue(text.contains("adaptiveMetrics.contentFrame.x.dp"))
         assertTrue(text.contains("adaptiveMetrics.contentFrame.w"))
-        // The layout's column count is the base; a pinch only offsets it (LibraryDensityStore).
+        // The layout's column count is the base; a pinch picks a count per layout (LibraryDensityStore).
         assertTrue(text.contains("val baseColumns = adaptiveMetrics.libraryColumns"))
         assertTrue(text.contains("GridCells.Fixed(columns)"))
         assertTrue(text.contains("GameCard("))

@@ -24,6 +24,9 @@ constexpr int kDiffSlots = 4;            // change queries in flight
 constexpr int kHotFrames = 8;            // keep rebuilding this many frames after a change
 
 std::atomic<bool> gEnabled{false};
+// Screen engines with super resolution off: still redraw the rebuilt game pixels with a crisp
+// (sharp bilinear) scaler, so the picture never ends up softer than the engine's own pixels.
+std::atomic<bool> gPlainScreen{false};
 std::atomic<int> gTier{kTierClear};
 
 // One triangle covering the viewport; no vertex buffers, so the engine's attribute state is never
@@ -264,6 +267,24 @@ void main() {
 }
 )";
 
+// Super resolution off on a screen engine: the game's pixels -> screen with sharp bilinear. Each
+// game pixel stays a solid block; only the one screen pixel straddling a block edge is blended, so
+// edges are crisp without the uneven widths of a plain nearest-neighbour upscale.
+constexpr const char* kSharp = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uSrc;  // game pixels, linear filtering, rows in screen order
+uniform ivec2 uOrigin;
+uniform vec2 uScale;           // screen pixels per game pixel
+out vec4 outColor;
+void main() {
+    vec2 size = vec2(textureSize(uSrc, 0));
+    vec2 t = (gl_FragCoord.xy - vec2(uOrigin)) / uScale - 0.5;
+    vec2 base = floor(t);
+    vec2 f = clamp((t - base - 0.5) * uScale + 0.5, 0.0, 1.0);
+    outColor = vec4(texture(uSrc, (base + 0.5 + f) / size).rgb, 1.0);
+}
+)";
+
 // Display texture -> screen, one texel per pixel (rows already in screen order).
 constexpr const char* kBlit = R"(#version 300 es
 precision highp float;
@@ -372,6 +393,9 @@ GLuint gNative = 0;
 GLint gNativeScale = -1;
 GLuint gBlit = 0;
 GLint gBlitOrigin = -1;
+GLuint gSharp = 0;
+GLint gSharpOrigin = -1;
+GLint gSharpScale = -1;
 GLuint gVao = 0;
 GLuint gSampler = 0;  // nearest + clamp: makes the engine texture complete whatever its own filter
 DiffQuery gDiffQueries[kDiffSlots];
@@ -605,6 +629,13 @@ bool initialize() {
     glUniform1i(glGetUniformLocation(gNative, "uSrc"), 0);
     gNativeScale = glGetUniformLocation(gNative, "uScale");
     gBlitOrigin = glGetUniformLocation(gBlit, "uOrigin");
+    gSharp = link(kSharp);  // optional: without it a screen engine just keeps its own picture
+    if (gSharp != 0) {
+        glUseProgram(gSharp);
+        glUniform1i(glGetUniformLocation(gSharp, "uSrc"), 0);
+        gSharpOrigin = glGetUniformLocation(gSharp, "uOrigin");
+        gSharpScale = glGetUniformLocation(gSharp, "uScale");
+    }
     glGenVertexArrays(1, &gVao);
     glGenSamplers(1, &gSampler);
     glSamplerParameteri(gSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -852,18 +883,23 @@ void forgetQueries() {
     for (DiffQuery& slot : gDiffQueries) slot.pending = false;
 }
 
-void releaseAll() {
+/** Everything the upscale itself uses; the screen engines' copy of the game pixels stays. */
+void releaseUpscale() {
     deleteImage(&gInput[0]);
     deleteImage(&gInput[1]);
     deleteImage(&gDiffTarget);
     deleteImage(&gUp);
     deleteImage(&gDisplay);
-    deleteImage(&gScreen);
-    deleteImage(&gNativeFrame);
     releaseAnime4k();
     gResultTier = -1;
     gHot = 0;
     forgetQueries();
+}
+
+void releaseAll() {
+    releaseUpscale();
+    deleteImage(&gScreen);
+    deleteImage(&gNativeFrame);
 }
 
 /**
@@ -1015,6 +1051,10 @@ bool enabled() {
     return gEnabled.load();
 }
 
+void setPlainScreen(bool on) {
+    gPlainScreen.store(on);
+}
+
 int availability() {
     return gAvailable;
 }
@@ -1107,7 +1147,8 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
         gScreenContext = context;
     }
     endFrame();
-    if (!gEnabled.load(std::memory_order_relaxed)) {
+    const bool enabled = gEnabled.load(std::memory_order_relaxed);
+    if (!enabled && !gPlainScreen.load(std::memory_order_relaxed)) {
         releaseIdle();
         return true;
     }
@@ -1124,11 +1165,19 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
     state.save();
     if (!initialize()) {
         state.restore();
-        return false;
+        return !enabled;
+    }
+    if (!enabled && gSharp == 0) {
+        state.restore();
+        return true;
     }
     setupPassState();
+    if (!enabled && (gInput[0].texture != 0 || gDisplay.texture != 0)) {
+        gReady = false;
+        releaseUpscale();
+    }
     bool ok = ensureImage(&gScreen, GL_RGBA8, place.width, place.height, GL_LINEAR)
-            && ensureImage(&gNativeFrame, GL_RGBA8, gameWidth, gameHeight, GL_NEAREST);
+            && ensureImage(&gNativeFrame, GL_RGBA8, gameWidth, gameHeight, GL_LINEAR);
     if (ok) {
         // 1. The engine's picture as it is on screen (rows bottom-up, like the screen).
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
@@ -1138,16 +1187,28 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
         // 2. Back to the game's own pixels.
         glUseProgram(gNative);
         glBindTexture(GL_TEXTURE_2D, gScreen.texture);
-        glUniform2f(gNativeScale, static_cast<float>(place.width) / static_cast<float>(gameWidth),
-                    static_cast<float>(place.height) / static_cast<float>(gameHeight));
+        const float scaleX = static_cast<float>(place.width) / static_cast<float>(gameWidth);
+        const float scaleY = static_cast<float>(place.height) / static_cast<float>(gameHeight);
+        glUniform2f(gNativeScale, scaleX, scaleY);
         draw(gNativeFrame.fbo, gameWidth, gameHeight);
-        // 3. The same rebuild as for engines that hand over their texture.
-        Frame frame;
-        frame.texture = gNativeFrame.texture;
-        frame.textureWidth = frame.width = gameWidth;
-        frame.textureHeight = frame.height = gameHeight;
-        frame.flipY = true;  // first row is the bottom of the picture
-        drawResult(frame, place);
+        if (enabled) {
+            // 3. The same rebuild as for engines that hand over their texture.
+            Frame frame;
+            frame.texture = gNativeFrame.texture;
+            frame.textureWidth = frame.width = gameWidth;
+            frame.textureHeight = frame.height = gameHeight;
+            frame.flipY = true;  // first row is the bottom of the picture
+            drawResult(frame, place);
+        } else {
+            // 3. Off: the game's pixels back onto the picture, crisp.
+            glUseProgram(gSharp);
+            glBindTexture(GL_TEXTURE_2D, gNativeFrame.texture);
+            glUniform2i(gSharpOrigin, place.x, place.y);
+            glUniform2f(gSharpScale, scaleX, scaleY);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glViewport(place.x, place.y, place.width, place.height);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
     }
     state.restore();
     return true;
@@ -1156,7 +1217,7 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
-    gCopy = gDiff = gEasu = gEwa = gRcas = gBlit = gNative = 0;
+    gCopy = gDiff = gEasu = gEwa = gRcas = gBlit = gNative = gSharp = 0;
     gVao = gSampler = 0;
     for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
     gTimerQueries[0] = gTimerQueries[1] = 0;

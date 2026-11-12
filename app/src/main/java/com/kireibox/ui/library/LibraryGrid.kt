@@ -13,13 +13,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.HeartBroken
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -33,10 +26,7 @@ import com.kireibox.ui.common.KireiEmptyStateSpec
 import com.kireibox.ui.common.KireiMascot
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
-import com.kireibox.ui.common.KireiTileColor
 import com.kireibox.ui.home.HomeOrientation
-import com.kireibox.ui.interaction.KireiPeekAction
-import com.kireibox.ui.interaction.LocalKireiLaunch
 
 @Composable
 internal fun LibraryGameGrid(
@@ -198,7 +188,6 @@ private fun LazyGridItemScope.LibraryGridCard(
     reorder: LibraryGridReorderSpec,
     actions: LibraryGridActions,
 ) {
-    val launch = LocalKireiLaunch.current
     GameCard(
         game = game,
         colors = appearance.colors,
@@ -214,27 +203,8 @@ private fun LazyGridItemScope.LibraryGridCard(
         onLongClick = { actions.onEditModeChange(true) },
         onEditClick = { actions.onCustomToggle(game) },
         onRemove = { actions.onRequestRemove(game) },
-        peekActions = { libraryPeekActions(game, actions, launch) },
     )
 }
-
-/** The fan around a lifted library card; 开始游戏 sits in the middle, nearest the thumb. */
-private fun libraryPeekActions(
-    game: Game,
-    actions: LibraryGridActions,
-    launch: (Game) -> Unit,
-): List<KireiPeekAction> =
-    listOf(
-        KireiPeekAction(
-            if (game.favorite) "取消收藏" else "收藏",
-            if (game.favorite) Icons.Rounded.HeartBroken else Icons.Rounded.Favorite,
-            KireiTileColor.PINK,
-        ) { actions.viewModel.mutations.toggleFavorite(game) },
-        KireiPeekAction("详情", Icons.Rounded.Info, KireiTileColor.BLUE) { actions.viewModel.navigation.selectedGame(game) },
-        KireiPeekAction("开始游戏", Icons.Rounded.PlayArrow, KireiTileColor.INDIGO) { launch(game) },
-        KireiPeekAction("整理", Icons.Rounded.Edit, KireiTileColor.ORANGE) { actions.onEditModeChange(true) },
-        KireiPeekAction("移出", Icons.Rounded.RemoveCircleOutline, KireiTileColor.RED) { actions.onRequestRemove(game) },
-    )
 
 private fun LazyGridItemScope.libraryCardAnimation(polishedMotion: Boolean): Modifier =
     if (polishedMotion) {

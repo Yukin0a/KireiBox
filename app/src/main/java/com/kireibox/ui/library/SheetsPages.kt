@@ -79,6 +79,7 @@ import com.kireibox.ui.common.KireiButtonOptions
 import com.kireibox.ui.common.KireiButtonSize
 import com.kireibox.ui.common.KireiButtonStyle
 import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiExpandingSheet
 import com.kireibox.ui.common.KireiDialog
 import com.kireibox.ui.common.KireiDialogAction
 import com.kireibox.ui.common.KireiDialogSpec
@@ -278,14 +279,13 @@ internal fun LibraryOverviewSheet(
             onSortChange(target)
         }
     }
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val listHeight = (screenHeight * .52f).coerceIn(280.dp, 430.dp)
-    KireiActionSheet(
+    // Rises to the peek; pull it on up and it becomes a full page (KireiExpandingSheet).
+    KireiExpandingSheet(
         title = "游玩记录 · ${orderedGames.size} 部游戏",
         colors = colors,
         onDismiss = onDismiss,
-        scrollableContent = false
     ) {
+        ModalSystemBarVisibilityEffect(isDark = colors.isDark)
         KireiSegmented(
             KireiSegmentedSpec("排序", OverviewSortSegments, sort),
             selectSort,
@@ -294,14 +294,14 @@ internal fun LibraryOverviewSheet(
         )
         if (orderedGames.isEmpty()) {
             Box(
-                Modifier.fillMaxWidth().height(listHeight).background(Color.Transparent),
+                Modifier.fillMaxWidth().weight(1f).background(Color.Transparent),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("游戏库还没有内容", color = colors.secondary, style = AppleTypography.bodyMedium)
             }
         } else {
             LazyColumn(
-                Modifier.fillMaxWidth().height(listHeight),
+                Modifier.fillMaxWidth().weight(1f),
                 state = listState,
                 contentPadding = PaddingValues(vertical = KireiSpacing.xs),
             ) {
