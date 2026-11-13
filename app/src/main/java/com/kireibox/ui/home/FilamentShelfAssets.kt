@@ -127,7 +127,7 @@ internal object FilamentShelfAssets {
                         prepareMaterial(material);
                         vec4 c = texture(materialParams_baseColorMap, uv);
                         // Print sits in the weave (a touch darker in the valleys); paper fibres mottle.
-                        float tone = mix(1.0 + (j.a - 0.5) * 0.07, 1.0 + (p.a - 0.5) * 0.13, paper);
+                        float tone = mix(1.0 + (j.a - 0.5) * 0.025, 1.0 + (p.a - 0.5) * 0.055, paper);
                         material.baseColor = vec4(c.rgb * tone, 1.0);
                         material.metallic = 0.0;
                         material.reflectance = mix(0.42, 0.3, paper);

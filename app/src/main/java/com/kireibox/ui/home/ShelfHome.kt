@@ -290,6 +290,7 @@ internal fun ShelfHome(
     val textColor = if (dark) Color(0xFFF1F1F3) else Color(0xFF1B1A18)
     if (games.isEmpty()) {
         Box(modifier.fillMaxSize().background(if (dark) Color(0xFF0B0C0F) else Color(0xFFEDEAE4)).testTag("shelf-home"), contentAlignment = Alignment.Center) {
+            if (filament) ShelfStudioBackdrop(dark, Color.White)
             Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
         }
         return
@@ -329,22 +330,22 @@ internal fun ShelfHome(
     // Light: warm paper with a breath of the cover's light muted tone. Dark: near-black lifted by the dark muted tone.
     val bgCenter by animateColorAsState(
         if (dark) mix(swatches.darkMuted, 0xFF15161A.toInt(), .62f) else mix(swatches.lightMuted, 0xFFF3F0EA.toInt(), .32f),
-        tween(700),
+        tween(if (reducedMotion) 0 else 700),
         label = "shelf-bg-center",
     )
     val bgMid by animateColorAsState(
         if (dark) mix(swatches.darkMuted, 0xFF0C0D10.toInt(), .2f) else mix(swatches.lightMuted, 0xFFE6E2DA.toInt(), .24f),
-        tween(700),
+        tween(if (reducedMotion) 0 else 700),
         label = "shelf-bg-mid",
     )
     val bgEdge by animateColorAsState(
         if (dark) Color(0xFF08090B) else mix(swatches.lightMuted, 0xFFD9D4CA.toInt(), .16f),
-        tween(700),
+        tween(if (reducedMotion) 0 else 700),
         label = "shelf-bg-edge",
     )
     val glowColor by animateColorAsState(
         if (dark) Color(swatches.lightVibrant) else Color.White,
-        tween(700),
+        tween(if (reducedMotion) 0 else 700),
         label = "shelf-glow",
     )
     val localHaze = remember { HazeState() }
@@ -361,7 +362,7 @@ internal fun ShelfHome(
                     val c = pos.roundToInt()
                     val books =
                         ((c - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c + ShelfModel.DRAW_RADIUS).coerceAtMost(list.lastIndex)).map { i ->
-                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced, scroll.focus), texturesNow[list[i].id])
+                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced, scroll.focus, studio = true), texturesNow[list[i].id])
                         }
                     FilamentShelfFrame(pos, books)
                 }
@@ -375,7 +376,7 @@ internal fun ShelfHome(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        val frame = ShelfFrame.forView(widthPx, heightPx)
+        val frame = ShelfFrame.forView(widthPx, heightPx, studio = filament)
         val layoutDirection = LocalLayoutDirection.current
         val unit = ShelfCamera(widthPx, heightPx, 0f, frame).unit
         // Textures are painted at the size the pulled-out book reaches (it comes ~10% closer).
@@ -396,7 +397,9 @@ internal fun ShelfHome(
         val currentGames by rememberUpdatedState(games)
         val launch by rememberUpdatedState(actions.launchGame)
         Box(Modifier.fillMaxSize().hazeSource(localHaze)) {
-            Box(
+            if (filament) {
+                ShelfStudioBackdrop(dark, glowColor)
+            } else Box(
                 Modifier.fillMaxSize().background(
                     Brush.radialGradient(
                         0f to bgCenter,
@@ -477,7 +480,7 @@ internal fun ShelfHome(
                     val c0 = pos.roundToInt()
                     lastFrame.clear()
                     for (i in (c0 - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c0 + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus))
+                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus, studio = true))
                     }
                     lastFrame.sortBy { it.second.depth }
                     return@Canvas
@@ -485,7 +488,7 @@ internal fun ShelfHome(
                 drawIntoCanvas { canvas ->
                     val nc = canvas.nativeCanvas
                     val sel = pos.roundToInt().coerceIn(0, games.lastIndex)
-                    val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus)
+                    val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus, studio = filament)
                     // 1. Key light: a soft pool behind the selected book (a spot from above in the dark).
                     val glowAt = cam.point(selPose.x, selPose.y, selPose.z)
                     drawGlow(nc, glowAt[0], glowAt[1], size.width, size.height, glowColor.toArgb(), dark, selPose.turn)
@@ -496,7 +499,7 @@ internal fun ShelfHome(
                     val drawn = ArrayList<Pair<Int, ShelfBookQuads>>()
                     val poses = HashMap<Int, ShelfPose>()
                     for (i in (center - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(center + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        val pose = ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus)
+                        val pose = ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus, studio = filament)
                         poses[i] = pose
                         drawn += i to cam.book(pose)
                     }
@@ -545,7 +548,7 @@ internal fun ShelfHome(
                     Brush.radialGradient(
                         0f to Color.Transparent,
                         .62f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (dark) .38f else .07f),
+                        1f to Color.Black.copy(alpha = if (filament) { if (dark) .12f else .025f } else { if (dark) .38f else .07f }),
                         center = Offset(widthPx / 2f, heightPx * .45f),
                         radius = max(widthPx, heightPx) * .7f,
                     ),
@@ -555,19 +558,22 @@ internal fun ShelfHome(
         AnimatedContent(
             targetState = infos[selected].title,
             transitionSpec = {
-                (fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 5 }) togetherWith fadeOut(tween(160))
+                (fadeIn(tween(if (reducedMotion) 0 else 420)) + slideInVertically(tween(if (reducedMotion) 0 else 420)) { if (filament) it / 12 else it / 5 }) togetherWith fadeOut(tween(if (reducedMotion) 0 else 160))
             },
             label = "shelf-title",
             modifier =
                 Modifier
                     .fillMaxWidth(if (frame.landscape) .42f else 1f)
                     .padding(
-                        start = 24.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
-                        end = 24.dp + safeDrawingPadding.calculateRightPadding(layoutDirection),
-                        top = safeDrawingPadding.calculateTopPadding() + 22.dp,
+                        start = (if (filament) 30.dp else 24.dp) + safeDrawingPadding.calculateLeftPadding(layoutDirection),
+                        end = (if (filament) 30.dp else 24.dp) + safeDrawingPadding.calculateRightPadding(layoutDirection),
+                        top = safeDrawingPadding.calculateTopPadding() + if (filament) 28.dp else 22.dp,
                     ),
         ) { title ->
-            Text(
+            if (filament) {
+                val info = infos[selected]
+                ShelfStudioTitle(title, "上次游玩 ${info.lastPlayed}  ·  ${info.playNumber} ${info.playUnit}", selected, games.size, textColor)
+            } else Text(
                 title,
                 color = textColor,
                 fontFamily = FontFamily.Serif,
@@ -602,7 +608,11 @@ internal fun ShelfHome(
                 )
                 Spacer(Modifier.height(14.dp))
             }
-            FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
+            if (filament) {
+                ShelfStudioStartButton(dark, reducedMotion) { games.getOrNull(selected)?.let(actions.launchGame) }
+            } else {
+                FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
+            }
         }
     }
 }

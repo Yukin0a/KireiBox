@@ -50,6 +50,7 @@ internal data class ShelfFrame(
     val designHeight: Float,
     /** Height of the perspective vanishing point, as a fraction of the view. */
     val originY: Float = ShelfModel.ORIGIN_Y,
+    val sceneScale: Float = 1f,
 ) {
     val landscape: Boolean get() = centerX != .5f
 
@@ -61,7 +62,11 @@ internal data class ShelfFrame(
         fun forView(
             widthPx: Float,
             heightPx: Float,
-        ): ShelfFrame = if (widthPx > heightPx) LANDSCAPE else PORTRAIT
+            studio: Boolean = false,
+        ): ShelfFrame {
+            val frame = if (widthPx > heightPx) LANDSCAPE else PORTRAIT
+            return if (studio) frame.copy(sceneScale = .9f) else frame
+        }
     }
 }
 
@@ -135,6 +140,7 @@ internal object ShelfMotion {
         timeSec: Float,
         reducedMotion: Boolean,
         focus: Float = 1f,
+        studio: Boolean = false,
     ): ShelfPose {
         val d = index - pos
         val a = nearness(index, pos, focus)
@@ -146,8 +152,10 @@ internal object ShelfMotion {
         // The sideways glide that brings the book back to the centre of the view happens only in
         // phase 2, when the book is in front of the row.
         val x = index * ShelfModel.GAP + d.coerceIn(-1f, 1f) * ShelfModel.PART - tanY * out * p2
-        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * 1.3f) * 1.8f
-        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * .9f + .7f) * 1.5f
+        val bobRate = if (studio) .65f else 1.3f
+        val swayRate = if (studio) .45f else .9f
+        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * bobRate) * (if (studio) .45f else 1.8f)
+        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * swayRate + .7f) * (if (studio) .65f else 1.5f)
         // Standing books: a hair out of line in depth and angle. Fades as the book is picked.
         val rest = 1f - clamp01(a * 2f)
         val zJitter = rest * jitter(index, 1) * 1.6f
@@ -224,7 +232,7 @@ internal class ShelfCamera(
     private val pos: Float,
     private val frame: ShelfFrame = ShelfFrame.forView(viewWidthPx, viewHeightPx),
 ) {
-    val unit: Float = min(viewWidthPx / ShelfModel.DESIGN_WIDTH, viewHeightPx / frame.designHeight).coerceAtLeast(.01f)
+    val unit: Float = (min(viewWidthPx / ShelfModel.DESIGN_WIDTH, viewHeightPx / frame.designHeight) * frame.sceneScale).coerceAtLeast(.01f)
     val designW = viewWidthPx / unit
     val designH = viewHeightPx / unit
     val originX = designW * frame.centerX

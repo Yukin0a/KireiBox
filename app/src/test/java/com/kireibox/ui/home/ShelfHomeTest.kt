@@ -9,6 +9,34 @@ import org.junit.Test
 import kotlin.math.abs
 
 class ShelfHomeTest {
+    @Test fun studioFramingKeepsTheSelectedCoverCentredAndTappableInBothOrientations() {
+        for ((w, h) in listOf(1080f to 2400f, 2400f to 1080f, 1600f to 2560f)) {
+            val frame = ShelfFrame.forView(w, h, studio = true)
+            val cam = ShelfCamera(w, h, 3f, frame)
+            val cover = cam.book(ShelfMotion.pose(3, 3f, 0f, true, studio = true)).cover!!
+            val cx = cover.pts.filterIndexed { i, _ -> i % 2 == 0 }.average().toFloat()
+            val cy = cover.pts.filterIndexed { i, _ -> i % 2 == 1 }.average().toFloat()
+            assertTrue(cover.contains(cx, cy))
+            assertTrue(abs(cx - w * frame.centerX) < w * .12f)
+            assertTrue(cover.pts.all { it.isFinite() })
+            for (i in 0 until 4) {
+                assertTrue(cover.pts[i * 2] in 0f..w)
+                assertTrue(cover.pts[i * 2 + 1] in 0f..h)
+            }
+        }
+    }
+
+    @Test fun studioReducedMotionStaysStillAndTheAnimatedBookRemainsClearOfItsNeighbours() {
+        val fixed = ShelfMotion.pose(3, 3f, 0f, true, studio = true)
+        assertEquals(fixed, ShelfMotion.pose(3, 3f, 99f, true, studio = true))
+        repeat(240) { tick ->
+            val pose = ShelfMotion.pose(3, 3f, tick / 12f, false, studio = true)
+            assertTrue(abs(pose.y - fixed.y) < .6f)
+            assertTrue(abs(pose.rotY - fixed.rotY) < .8f)
+            assertTrue(pose.z - ShelfModel.BOOK_D / 2f > ShelfModel.BOOK_D / 2f)
+        }
+    }
+
     @Test fun shelfModesRoundTripAndRouteToTheShelfRenderer() {
         assertEquals(HomePresentationMode.SHELF_LAYERED, HomePresentationMode.fromStored("shelf1"))
         assertEquals(HomePresentationMode.SHELF_REFINED, HomePresentationMode.fromStored("shelf2"))
