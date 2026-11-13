@@ -135,8 +135,6 @@ internal object ShelfMotion {
         timeSec: Float,
         reducedMotion: Boolean,
         focus: Float = 1f,
-        /** How far a recently read book sits proud of the row (design units), as if just put back. */
-        proud: Float = 0f,
     ): ShelfPose {
         val d = index - pos
         val a = nearness(index, pos, focus)
@@ -152,7 +150,7 @@ internal object ShelfMotion {
         val sway = if (reducedMotion) 0f else p2 * sin(timeSec * .9f + .7f) * 1.5f
         // Standing books: a hair out of line in depth and angle. Fades as the book is picked.
         val rest = 1f - clamp01(a * 2f)
-        val zJitter = rest * (jitter(index, 1) * 1.6f + proud)
+        val zJitter = rest * jitter(index, 1) * 1.6f
         val rotJitter = rest * jitter(index, 2) * .7f
         // Lean into an emptied neighbour slot, once that neighbour has mostly left the row.
         fun gone(j: Int) = smooth((pullOf(nearness(j, pos, focus)) - .35f) / .55f)
@@ -281,28 +279,6 @@ internal class ShelfCamera(
         out[at] = (originX + (w[0] - originX) * s) * unit
         out[at + 1] = (originY + (w[1] - originY) * s) * unit
         return w[2]
-    }
-
-    /** Track space → world (rig applied, design units, y down). */
-    fun world(
-        x: Float,
-        y: Float,
-        z: Float,
-    ): FloatArray {
-        val out = FloatArray(3)
-        rig(x, y, z, out)
-        return out
-    }
-
-    /** World (design units, y down) → screen px. */
-    fun projectWorld(
-        x: Float,
-        y: Float,
-        z: Float,
-    ): FloatArray {
-        val out = FloatArray(2)
-        project(floatArrayOf(x, y, z), out, 0)
-        return out
     }
 
     /** Projects one track-space point to screen px. */
