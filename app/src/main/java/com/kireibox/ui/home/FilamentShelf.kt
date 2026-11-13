@@ -152,7 +152,9 @@ internal class FilamentShelfRenderer(
                 power = 1f
                 quality = View.QualityLevel.MEDIUM
             }
-        view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
+        // FXAA also filters the post-process output; stacking 4x MSAA on top costs a full-screen
+        // multisample buffer without smoothing the already-filtered VSM shadow any further.
+        view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = false }
         view.antiAliasing = View.AntiAliasing.FXAA
         colorGrading = ColorGrading.Builder().toneMapper(ToneMapper.PBRNeutralToneMapper()).build(engine)
         view.colorGrading = colorGrading
@@ -171,13 +173,13 @@ internal class FilamentShelfRenderer(
             .castShadows(true)
             .shadowOptions(
                 LightManager.ShadowOptions().apply {
-                    mapSize = 2048
+                    mapSize = 1024
                     shadowCascades = 1
                     constantBias = .3f
                     normalBias = .6f
                     stable = true
                     shadowFar = 1600f
-                    blurWidth = 12f
+                    blurWidth = 6f
                     screenSpaceContactShadows = false
                 },
             ).build(engine, sun)
