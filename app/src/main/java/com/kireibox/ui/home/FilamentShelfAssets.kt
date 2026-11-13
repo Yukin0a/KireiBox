@@ -70,12 +70,13 @@ internal object FilamentShelfAssets {
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT, "clearCoat")
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT, "clearCoatRoughness")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shade")
                 .material(
                     """
                     void material(inout MaterialInputs material) {
                         prepareMaterial(material);
                         vec4 c = texture(materialParams_baseColorMap, getUV0());
-                        material.baseColor = vec4(c.rgb, 1.0);
+                        material.baseColor = vec4(c.rgb * materialParams.shade, 1.0);
                         material.metallic = 0.0;
                         material.reflectance = 0.32;
                         material.roughness = materialParams.roughness;
@@ -104,6 +105,7 @@ internal object FilamentShelfAssets {
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT, "jacketRoughness")
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT, "clearCoat")
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT, "clearCoatRoughness")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shade")
                 .material(
                     """
                     float inside(float lo, float hi, float v, float fw) {
@@ -128,7 +130,7 @@ internal object FilamentShelfAssets {
                         vec4 c = texture(materialParams_baseColorMap, uv);
                         // Print sits in the weave (a touch darker in the valleys); paper fibres mottle.
                         float tone = mix(1.0 + (j.a - 0.5) * 0.07, 1.0 + (p.a - 0.5) * 0.13, paper);
-                        material.baseColor = vec4(c.rgb * tone, 1.0);
+                        material.baseColor = vec4(c.rgb * tone * materialParams.shade, 1.0);
                         material.metallic = 0.0;
                         material.reflectance = mix(0.42, 0.3, paper);
                         material.roughness = mix(materialParams.jacketRoughness, 0.96, paper);
@@ -144,16 +146,119 @@ internal object FilamentShelfAssets {
             name("shelf_plain")
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "baseColor")
                 .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shade")
                 .material(
                     """
                     void material(inout MaterialInputs material) {
                         prepareMaterial(material);
-                        material.baseColor = vec4(materialParams.baseColor, 1.0);
+                        material.baseColor = vec4(materialParams.baseColor * materialParams.shade, 1.0);
                         material.metallic = 0.0;
                         material.reflectance = 0.3;
                         material.roughness = materialParams.roughness;
                     }
                     """.trimIndent(),
+                )
+        }
+
+    /** Track-space depth of a world point, and how much floor there is at that depth (it melts into the backdrop). */
+    private const val FLOOR_GLSL =
+        """
+        float floorCover(vec3 p) {
+            float z = dot(materialParams.zAxis.xyz, p) - materialParams.zAxis.w;
+            vec4 f = materialParams.fade;
+            return smoothstep(f.x, f.y, z) * (1.0 - smoothstep(f.z, f.w, z));
+        }
+        """
+
+    private fun MaterialBuilder.floorParams(): MaterialBuilder =
+        uniformParameter(MaterialBuilder.UniformType.FLOAT4, "zAxis")
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "fade")
+
+    /**
+     * The exhibit floor: a lacquered, semi-transparent plane in the colour of the backdrop. Its
+     * opacity fades out towards the front and the back, so it has no edge; what shows through it
+     * is the reflection drawn underneath.
+     */
+    fun floor(): ByteBuffer =
+        compile {
+            name("shelf_floor")
+                .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "baseColor")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "alpha")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "xAxis")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "exhibit")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT2, "shadow")
+                .floorParams()
+                .material(
+                    FLOOR_GLSL +
+                        """
+                        void material(inout MaterialInputs material) {
+                            prepareMaterial(material);
+                            vec3 p = getUserWorldPosition();
+                            float a = materialParams.alpha * floorCover(p);
+                            // Studio shadows painted on the floor: a soft band under the row, and a
+                            // rounded footprint under the exhibit that spreads and fades as it lifts.
+                            float x = dot(materialParams.xAxis.xyz, p) - materialParams.xAxis.w;
+                            float z = dot(materialParams.zAxis.xyz, p) - materialParams.zAxis.w;
+                            float row = 1.0 - smoothstep(-14.0, 34.0, abs(z) - 78.0);
+                            vec4 ex = materialParams.exhibit;
+                            vec2 d = vec2(x - ex.x, z - ex.y);
+                            float c = cos(ex.z);
+                            float s = sin(ex.z);
+                            vec2 l = vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+                            vec2 q = abs(l) - vec2(14.0, 78.0);
+                            float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+                            float soft = 10.0 + ex.w * 0.9;
+                            float foot = (1.0 - smoothstep(-soft, soft * 1.6, sd)) * (1.0 - clamp(ex.w / 70.0, 0.0, 0.6));
+                            float shade = max(row * materialParams.shadow.x, foot * materialParams.shadow.y);
+                            material.baseColor = vec4(materialParams.baseColor * (1.0 - shade) * a, a);
+                            material.metallic = 0.0;
+                            material.reflectance = 0.4;
+                            material.roughness = materialParams.roughness;
+                        }
+                        """.trimIndent(),
+                )
+        }
+
+    /**
+     * A book mirrored under the floor, laid over the floor as a faint transparent image (the
+     * renderer draws it in a later channel). It fades with the distance below the floor and with
+     * the floor's own soft edges where the view ray meets it, so it never shows past the floor.
+     */
+    fun mirror(): ByteBuffer =
+        compile {
+            name("shelf_mirror")
+                .shading(MaterialBuilder.Shading.UNLIT)
+                .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
+                .depthWrite(false)
+                .flipUV(false)
+                .require(MaterialBuilder.VertexAttribute.UV0)
+                .samplerParameter(MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT, MaterialBuilder.ParameterPrecision.DEFAULT, "baseColorMap")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "color")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "strength")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "mapMix")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "plane")
+                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "depth")
+                .floorParams()
+                .material(
+                    FLOOR_GLSL +
+                        """
+                        void material(inout MaterialInputs material) {
+                            prepareMaterial(material);
+                            vec3 p = getUserWorldPosition();
+                            // The camera in the same (user) world space as the fragment.
+                            vec3 e = getWorldCameraPosition() + getWorldOffset();
+                            vec4 pl = materialParams.plane;
+                            float hp = dot(pl.xyz, p) - pl.w;
+                            float he = dot(pl.xyz, e) - pl.w;
+                            vec3 hit = e + (p - e) * (he / max(he - hp, 0.001));
+                            float k = materialParams.strength * floorCover(hit) * exp(min(hp, 0.0) / materialParams.depth) * step(hp, 0.5);
+                            vec3 t = texture(materialParams_baseColorMap, getUV0()).rgb;
+                            vec3 c = mix(vec3(1.0), t, materialParams.mapMix) * materialParams.color;
+                            material.baseColor = vec4(c * k, k);
+                        }
+                        """.trimIndent(),
                 )
         }
 }

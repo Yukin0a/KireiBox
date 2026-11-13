@@ -208,4 +208,28 @@ class ShelfHomeTest {
             assertTrue(r[1] > 0f && r[3] < 1f - ShelfModel.OBI_FRACTION + .01f)
         }
     }
+
+    @Test fun colorFieldFollowsTheCoverAndStaysInMode() {
+        val red = ShelfSwatches(0xFFD03030.toInt(), 0xFF601010.toInt(), 0xFFF0A0A0.toInt(), 0xFF907070.toInt(), 0xFF403030.toInt(), 0xFFD0C0C0.toInt())
+        fun lum(c: Int) = ((c shr 16) and 0xFF) * .3f + ((c shr 8) and 0xFF) * .59f + (c and 0xFF) * .11f
+        val light = ShelfColorField.of(red, dark = false)
+        val dark = ShelfColorField.of(red, dark = true)
+        assertTrue("light backdrop stays pale", lum(light.center) > 190f && lum(light.floor) > 170f)
+        assertTrue("dark backdrop stays deep", lum(dark.center) < 70f && lum(dark.edge) < 30f)
+        assertTrue("light field is tinted red", ((light.center shr 16) and 0xFF) > (light.center and 0xFF) + 20)
+        assertTrue("dark field is tinted red", ((dark.mid shr 16) and 0xFF) > (dark.mid and 0xFF) + 8)
+        assertEquals(0xFF808080.toInt(), ShelfColorField.mix(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), .5f))
+    }
+
+    @Test fun exhibitFloatsHigherAndTurnsMoreThanTheShelfBook() {
+        val plain = ShelfMotion.pose(3, 3f, 0f, reducedMotion = true)
+        val shown = ShelfMotion.pose(3, 3f, 0f, reducedMotion = true, showcase = 1f)
+        assertEquals(plain.y - ShelfMotion.SHOWCASE_LIFT, shown.y, .01f)
+        assertEquals(plain.z, shown.z, .01f)
+        // Standing books are untouched.
+        assertEquals(ShelfMotion.pose(8, 3f, 0f, true).y, ShelfMotion.pose(8, 3f, 0f, true, showcase = 1f).y, .001f)
+        var widest = 0f
+        for (k in 0 until 200) widest = maxOf(widest, abs(ShelfMotion.pose(3, 3f, k * .1f, false, showcase = 1f).rotY - shown.rotY))
+        assertTrue("slow turn of a few degrees", widest > 3f && widest < 6f)
+    }
 }

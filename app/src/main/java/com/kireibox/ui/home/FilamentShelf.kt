@@ -32,6 +32,7 @@ import com.google.android.filament.android.TextureHelper
 import com.google.android.filament.android.UiHelper
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
@@ -48,12 +49,18 @@ internal class FilamentShelfBook(
 internal class FilamentShelfFrame(
     val pos: Float,
     val books: List<FilamentShelfBook>,
+    /** Backdrop colour the floor takes on (it follows the chosen cover). */
+    val floorColor: Int,
+    /** The chosen cover's accent, tinting the soft fill light. */
+    val accent: Int,
 )
 
 /**
  * 书架3 (experimental): the same shelf scene as [ShelfHome], rendered with Filament's physically
  * based pipeline — matte paper jackets with a faint laminate clear coat, an inset page block,
- * a sun with soft (PCSS) shadows, spherical-harmonics ambient light and SSAO. The camera matches
+ * a sun with soft shadows and spherical-harmonics ambient light. The books stand like exhibits on
+ * a lacquered floor in the colour of the chosen cover: the floor has no edge (it melts into the
+ * backdrop) and mirrors the books, and the books that are not chosen step back into the dim. The camera matches
  * [ShelfCamera] exactly, so hit testing and the Compose overlays stay in the shared design space.
  *
  * Materials are compiled on the device with filamat the first time and cached in the app cache.
@@ -87,33 +94,46 @@ internal class FilamentShelfRenderer(
     private val paperMap: Texture
     private val fill: Int
     private val plain: Material
+    private val floorMat: Material
+    private val mirrorMat: Material
     private val bookVb: VertexBuffer
     private val bookIb: IndexBuffer
     private val bookRanges: IntArray
-    private val boardVb: VertexBuffer
-    private val boardIb: IndexBuffer
-    private val boardRanges: IntArray
-    private val lipMi: MaterialInstance
-    private val board: Int
-    private val boardMi: MaterialInstance
-    private val pagesMi: MaterialInstance
-    private val edgeMi: MaterialInstance
-    private val backMi: MaterialInstance
+    private val floorVb: VertexBuffer
+    private val floorIb: IndexBuffer
+    private val floor: Int
+    private val floorMi: MaterialInstance
     private val pagesTexture: Texture
+    private val edgeColor = 0xFFF1EDE5.toInt()
+    private val backColor = if (dark) 0xFF44454C.toInt() else 0xFFD8D3C9.toInt()
+
+    /** Floor plane (world normal, offset) and track depth axis, refreshed when the camera moves (on resize). */
+    private val plane = FloatArray(4)
+    private val zAxis = FloatArray(4)
+    private val xAxis = FloatArray(4)
+    private val eye = FloatArray(3)
+    private var floorArgb = 0
+    private var accentArgb = 0
     private val sampler =
         TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.CLAMP_TO_EDGE).apply { setAnisotropy(8f) }
     private val repeatSampler =
         TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT).apply { setAnisotropy(8f) }
 
+    /** One book and its reflection; [mis] / [mirrorMis] are per face group (cover, spine, pages, edge, back). */
     private class BookEntity(
         val entity: Int,
-        val cover: MaterialInstance,
-        val spine: MaterialInstance,
+        val mirror: Int,
+        val mis: Array<MaterialInstance>,
+        val mirrorMis: Array<MaterialInstance>,
         var source: ShelfTextures? = null,
         var coverTex: Texture? = null,
         var spineTex: Texture? = null,
         var inScene: Boolean = false,
-    )
+        var shade: Float = -1f,
+    ) {
+        val cover get() = mis[COVER]
+        val spine get() = mis[SPINE]
+    }
 
     private val books = HashMap<Long, BookEntity>()
     private val m = FloatArray(16)
@@ -130,23 +150,24 @@ internal class FilamentShelfRenderer(
         view.scene = scene
         view.camera = camera
         view.blendMode = View.BlendMode.TRANSLUCENT
-        view.setShadowType(View.ShadowType.PCSS)
-        // Dark mode keeps the shadows short and tight: on a dark board a wide penumbra reads as a
-        // big black pool rather than a shadow.
+        // DPCF: soft, contact-hardening shadows at a fraction of PCSS's cost.
+        view.setShadowType(View.ShadowType.DPCF)
         view.setSoftShadowOptions(
             View.SoftShadowOptions().apply {
-                penumbraScale = if (dark) 1.15f else 2.0f
-                penumbraRatioScale = if (dark) 1f else 1.15f
+                penumbraScale = if (dark) 1.15f else 1.6f
+                penumbraRatioScale = 1f
             },
         )
         view.ambientOcclusionOptions =
             View.AmbientOcclusionOptions().apply {
                 enabled = true
-                radius = if (dark) 7f else 12f
+                radius = if (dark) 7f else 10f
                 bias = .6f
-                intensity = if (dark) .55f else 1f
-                power = if (dark) 1f else 1.15f
-                quality = View.QualityLevel.MEDIUM
+                intensity = if (dark) .5f else .85f
+                power = 1f
+                quality = View.QualityLevel.LOW
+                lowPassFilter = View.QualityLevel.LOW
+                upsampling = View.QualityLevel.LOW
             }
         view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
         view.antiAliasing = View.AntiAliasing.NONE
@@ -162,7 +183,7 @@ internal class FilamentShelfRenderer(
         // sees it; the jackets are lit from the front by the ambient light, which is biased towards
         // the viewer (a large soft fill), as in product photography.
         // In the dark the key light stands higher (shorter shadows) and the fill is relatively stronger.
-        val dir = if (dark) normalize(.26f, -.9f, .34f) else normalize(.33f, -.79f, .5f)
+        val dir = if (dark) normalize(.16f, -.95f, .22f) else normalize(.2f, -.93f, .26f)
         LightManager.Builder(LightManager.Type.SUN)
             .color(1f, .955f, .9f)
             .intensity(if (dark) 40_000f else 68_000f)
@@ -175,9 +196,11 @@ internal class FilamentShelfRenderer(
                     shadowCascades = 1
                     constantBias = .6f
                     normalBias = 1f
-                    stable = true
+                    stable = false
                     screenSpaceContactShadows = true
-                    stepCount = 12
+                    stepCount = 8
+                    // Only the books and the floor near them: keeps the map's texels small.
+                    shadowFar = 1500f
                 },
             ).build(engine, sun)
         scene.addEntity(sun)
@@ -207,38 +230,33 @@ internal class FilamentShelfRenderer(
         jacketMap = uploadData(ShelfSurfaces.jacket())
         paperMap = uploadData(ShelfSurfaces.paper())
         plain = FilamentShelfAssets.loadMaterial(context, engine, "shelf_plain", MATERIAL_VERSION, FilamentShelfAssets::plain)
+        floorMat = FilamentShelfAssets.loadMaterial(context, engine, "shelf_floor", MATERIAL_VERSION, FilamentShelfAssets::floor)
+        mirrorMat = FilamentShelfAssets.loadMaterial(context, engine, "shelf_mirror", MATERIAL_VERSION, FilamentShelfAssets::mirror)
 
         val bookMesh = bookMesh()
         bookVb = bookMesh.vb
         bookIb = bookMesh.ib
         bookRanges = bookMesh.ranges
-        val boardMesh = boardMesh()
-        boardVb = boardMesh.vb
-        boardIb = boardMesh.ib
-        boardRanges = boardMesh.ranges
-
-        boardMi = plain.createInstance().apply { color(this, if (dark) 0xFF34353C.toInt() else 0xFFEDE9E2.toInt(), .62f) }
-        edgeMi = plain.createInstance().apply { color(this, 0xFFF1EDE5.toInt(), .85f) }
-        lipMi = plain.createInstance().apply { color(this, if (dark) 0xFF45464E.toInt() else 0xFFF8F6F1.toInt(), .5f) }
-        backMi = plain.createInstance().apply { color(this, if (dark) 0xFF44454C.toInt() else 0xFFD8D3C9.toInt(), .8f) }
         pagesTexture = upload(pagesBitmap())
-        pagesMi = textured.createInstance().apply {
-            setParameter("baseColorMap", pagesTexture, repeatSampler)
-            setParameter("roughness", .92f)
-            setParameter("clearCoat", 0f)
-            setParameter("clearCoatRoughness", .6f)
+        val floorMesh = floorMesh()
+        floorVb = floorMesh.vb
+        floorIb = floorMesh.ib
+        floorMi = floorMat.createInstance().apply {
+            setParameter("alpha", if (dark) FLOOR_ALPHA_DARK else FLOOR_ALPHA_LIGHT)
+            setParameter("roughness", if (dark) .42f else .5f)
+            setParameter("baseColor", 0f, 0f, 0f)
+            setParameter("shadow", if (dark) .4f else .22f, if (dark) .72f else .62f)
+            setParameter("exhibit", 0f, 0f, 0f, 0f)
         }
-        board = EntityManager.get().create()
-        RenderableManager.Builder(2)
-            .boundingBox(Box(0f, 0f, 0f, 2000f, 6f, ShelfModel.SHELF_DEPTH / 2f))
-            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, boardVb, boardIb, boardRanges[0], boardRanges[1])
-            .material(0, boardMi)
-            .geometry(1, RenderableManager.PrimitiveType.TRIANGLES, boardVb, boardIb, boardRanges[2], boardRanges[3])
-            .material(1, lipMi)
+        floor = EntityManager.get().create()
+        RenderableManager.Builder(1)
+            .boundingBox(Box(0f, -.5f, (FLOOR_BACK + FLOOR_FRONT) / 2f, FLOOR_HALF_WIDTH, 1f, (FLOOR_FRONT - FLOOR_BACK) / 2f))
+            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, floorVb, floorIb, floorMesh.ranges[0], floorMesh.ranges[1])
+            .material(0, floorMi)
             .castShadows(false)
-            .receiveShadows(true)
-            .build(engine, board)
-        scene.addEntity(board)
+            .receiveShadows(false)
+            .build(engine, floor)
+        scene.addEntity(floor)
         uiHelper.renderCallback = this
         uiHelper.isOpaque = false
     }
@@ -285,18 +303,29 @@ internal class FilamentShelfRenderer(
         lastPos = frame.pos
         val cam = ShelfCamera(widthPx.toFloat(), heightPx.toFloat(), frame.pos, ShelfFrame.forView(widthPx.toFloat(), heightPx.toFloat()))
         placeCamera(cam)
-        // Board follows the scroll so it never ends; it sits under y = 0.5 (design, y down).
-        designTransform(cam, 0f, 5.5f, 0f, 0f, withTrack = false)
-        setTransform(board)
+        // The floor follows the scroll so it never ends; its top is y = 0.5 (design, y down).
+        designTransform(cam, 0f, 0f, 0f, 0f, withTrack = false)
+        setTransform(floor)
+        updateFloor(frame)
+        // The exhibit's painted shadow follows the book nearest to being chosen.
+        frame.books.maxByOrNull { it.pose.near }?.pose?.let { p ->
+            val lift = -(p.y + ShelfModel.BOOK_H / 2f)
+            val x = p.x - frame.pos * ShelfModel.GAP
+            floorMi.setParameter("exhibit", x, p.z, Math.toRadians(p.rotY.toDouble()).toFloat(), if (p.near > .05f) lift else 0f)
+        }
         val keep = HashSet<Long>()
         for (b in frame.books) {
             keep += b.id
             val e = books.getOrPut(b.id) { createBook() }
             if (b.textures !== e.source && b.textures != null) applyTextures(e, b.textures)
+            setShade(e, 1f - (if (dark) DIM_DARK else DIM_LIGHT) * (1f - b.pose.near))
             designTransform(cam, b.pose.x, b.pose.y, b.pose.z, b.pose.rotY, withTrack = true, lean = b.pose.lean)
             setTransform(e.entity)
+            designTransform(cam, b.pose.x, b.pose.y, b.pose.z, b.pose.rotY, withTrack = true, lean = b.pose.lean, mirrored = true)
+            setTransform(e.mirror)
             if (!e.inScene) {
                 scene.addEntity(e.entity)
+                scene.addEntity(e.mirror)
                 e.inScene = true
             }
         }
@@ -324,6 +353,65 @@ internal class FilamentShelfRenderer(
             far,
         )
         camera.lookAt(ox, -oy, p, ox, -oy, 0.0, 0.0, 1.0, 0.0)
+        if (eye[0] != ox.toFloat() || eye[1] != -oy.toFloat() || plane[3] == 0f) {
+            eye[0] = ox.toFloat()
+            eye[1] = -oy.toFloat()
+            eye[2] = p.toFloat()
+            measureFloor(cam)
+            for (e in books.values) for (mi in e.mirrorMis) floorParams(mi, mirror = true)
+            floorParams(floorMi, mirror = false)
+        }
+    }
+
+    /** World-space floor plane and track depth axis, from the rig (a rigid transform). */
+    private fun measureFloor(cam: ShelfCamera) {
+        designTransform(cam, 0f, 0f, 0f, 0f, withTrack = false)
+        // Local (y-up) +y is the floor normal, local +z the track depth axis; design y = 0.5 is local -0.5.
+        val ox = f[12]
+        val oy = f[13]
+        val oz = f[14]
+        plane[0] = f[4]
+        plane[1] = f[5]
+        plane[2] = f[6]
+        plane[3] = plane[0] * (ox - .5f * f[4]) + plane[1] * (oy - .5f * f[5]) + plane[2] * (oz - .5f * f[6])
+        zAxis[0] = f[8]
+        zAxis[1] = f[9]
+        zAxis[2] = f[10]
+        zAxis[3] = zAxis[0] * ox + zAxis[1] * oy + zAxis[2] * oz
+        xAxis[0] = f[0]
+        xAxis[1] = f[1]
+        xAxis[2] = f[2]
+        xAxis[3] = xAxis[0] * ox + xAxis[1] * oy + xAxis[2] * oz
+    }
+
+    private fun floorParams(
+        mi: MaterialInstance,
+        mirror: Boolean,
+    ) {
+        mi.setParameter("zAxis", zAxis[0], zAxis[1], zAxis[2], zAxis[3])
+        mi.setParameter("fade", FLOOR_BACK + 20f, FLOOR_BACK + 70f, FLOOR_FADE_FROM, FLOOR_FRONT)
+        if (!mirror) {
+            mi.setParameter("xAxis", xAxis[0], xAxis[1], xAxis[2], xAxis[3])
+        }
+        if (mirror) {
+            mi.setParameter("plane", plane[0], plane[1], plane[2], plane[3])
+            mi.setParameter("depth", MIRROR_DEPTH)
+        }
+    }
+
+    /** The floor takes the backdrop colour, and the fill light a breath of the cover's accent. */
+    private fun updateFloor(frame: FilamentShelfFrame) {
+        if (frame.floorColor != floorArgb) {
+            floorArgb = frame.floorColor
+            val c = linear(floorArgb)
+            floorMi.setParameter("baseColor", c[0], c[1], c[2])
+        }
+        if (frame.accent != accentArgb) {
+            accentArgb = frame.accent
+            val c = linear(accentArgb)
+            val k = if (dark) .3f else .18f
+            engine.lightManager.setColor(engine.lightManager.getInstance(fill), 1f - k + k * c[0] * 2f, 1f - k + k * c[1] * 2f, 1f - k + k * c[2] * 2f)
+        }
     }
 
     /** Builds the design-space (y down) matrix rig · track · pose, then conjugates it to Filament's y-up space. */
@@ -335,11 +423,17 @@ internal class FilamentShelfRenderer(
         rotY: Float,
         withTrack: Boolean,
         lean: Float = 0f,
+        mirrored: Boolean = false,
     ) {
         android.opengl.Matrix.setIdentityM(m, 0)
         android.opengl.Matrix.translateM(m, 0, cam.rigX, cam.rigY, ShelfModel.RIG_Z)
         android.opengl.Matrix.rotateM(m, 0, ShelfModel.RIG_ROT_X, 1f, 0f, 0f)
         android.opengl.Matrix.rotateM(m, 0, ShelfModel.RIG_ROT_Y, 0f, 1f, 0f)
+        if (mirrored) {
+            // Reflect the track about the floor top (design y = 0.5): y -> 1 - y.
+            android.opengl.Matrix.translateM(m, 0, 0f, 1f, 0f)
+            android.opengl.Matrix.scaleM(m, 0, 1f, -1f, 1f)
+        }
         val tx = if (withTrack) x - lastPos * ShelfModel.GAP else x
         android.opengl.Matrix.translateM(m, 0, tx, y, z)
         if (rotY != 0f) android.opengl.Matrix.rotateM(m, 0, rotY, 0f, 1f, 0f)
@@ -376,22 +470,71 @@ internal class FilamentShelfRenderer(
         // Until the textures arrive the jacket shows plain paper.
         cover.setParameter("baseColorMap", pagesTexture, sampler)
         spine.setParameter("baseColorMap", pagesTexture, sampler)
+        val pages = textured.createInstance().apply {
+            setParameter("baseColorMap", pagesTexture, repeatSampler)
+            setParameter("roughness", .92f)
+            setParameter("clearCoat", 0f)
+            setParameter("clearCoatRoughness", .6f)
+        }
+        val edge = plain.createInstance().apply { color(this, edgeColor, .85f) }
+        val back = plain.createInstance().apply { color(this, backColor, .8f) }
+        val mis = arrayOf(cover, spine, pages, edge, back)
+        for (mi in mis) mi.setParameter("shade", 1f)
+        val mirrorMis =
+            Array(GROUPS) { g ->
+                mirrorMat.createInstance().apply {
+                    setParameter("baseColorMap", pagesTexture, if (g == PAGES) repeatSampler else sampler)
+                    setParameter("mapMix", if (g == EDGE || g == BACK) 0f else 1f)
+                    setParameter("strength", if (dark) MIRROR_STRENGTH_DARK else MIRROR_STRENGTH_LIGHT)
+                    floorParams(this, mirror = true)
+                }
+            }
         val hw = ShelfModel.BOOK_W / 2f
         val hh = ShelfModel.BOOK_H / 2f
         val hd = ShelfModel.BOOK_D / 2f
-        RenderableManager.Builder(GROUPS)
-            .boundingBox(Box(0f, 0f, 0f, hw + 1f, hh + 1f, hd + 1f))
-            .also { b ->
-                val mis = arrayOf(cover, spine, pagesMi, edgeMi, backMi)
-                for (g in 0 until GROUPS) {
-                    b.geometry(g, RenderableManager.PrimitiveType.TRIANGLES, bookVb, bookIb, bookRanges[g * 2], bookRanges[g * 2 + 1])
-                    b.material(g, mis[g])
-                }
-            }.castShadows(true)
-            .receiveShadows(true)
-            .screenSpaceContactShadows(true)
-            .build(engine, entity)
-        return BookEntity(entity, cover, spine)
+        fun renderable(
+            e: Int,
+            m: Array<MaterialInstance>,
+            reflection: Boolean,
+        ) {
+            val b = RenderableManager.Builder(GROUPS).boundingBox(Box(0f, 0f, 0f, hw + 1f, hh + 1f, hd + 1f))
+            for (g in 0 until GROUPS) {
+                b.geometry(g, RenderableManager.PrimitiveType.TRIANGLES, bookVb, bookIb, bookRanges[g * 2], bookRanges[g * 2 + 1])
+                b.material(g, m[g])
+            }
+            if (reflection) {
+                // A later channel is drawn strictly after the books and the floor, so the reflection
+                // always lies on the floor (depth-tested against the books).
+                b.channel(MIRROR_CHANNEL).castShadows(false).receiveShadows(false)
+            } else {
+                b.castShadows(true).receiveShadows(true).screenSpaceContactShadows(true)
+            }
+            b.build(engine, e)
+        }
+        renderable(entity, mis, reflection = false)
+        val mirror = EntityManager.get().create()
+        renderable(mirror, mirrorMis, reflection = true)
+        return BookEntity(entity, mirror, mis, mirrorMis)
+    }
+
+    /** Dims a book that is not the chosen one; its reflection follows. */
+    private fun setShade(
+        e: BookEntity,
+        shade: Float,
+    ) {
+        if (abs(shade - e.shade) < .004f) return
+        e.shade = shade
+        for (mi in e.mis) mi.setParameter("shade", shade)
+        for (k in 0 until GROUPS) {
+            // The page block and edges show their undersides in the mirror: keep them in shadow.
+            val g = shade * MIRROR_GAIN * (if (k == PAGES || k == EDGE) .4f else 1f)
+            val c = when (k) {
+                EDGE -> linear(edgeColor)
+                BACK -> linear(backColor)
+                else -> floatArrayOf(1f, 1f, 1f)
+            }
+            e.mirrorMis[k].setParameter("color", c[0] * g, c[1] * g, c[2] * g)
+        }
     }
 
     private fun applyTextures(
@@ -404,6 +547,8 @@ internal class FilamentShelfRenderer(
         e.spineTex = upload(t.spine)
         e.cover.setParameter("baseColorMap", e.coverTex!!, sampler)
         e.spine.setParameter("baseColorMap", e.spineTex!!, sampler)
+        e.mirrorMis[COVER].setParameter("baseColorMap", e.coverTex!!, sampler)
+        e.mirrorMis[SPINE].setParameter("baseColorMap", e.spineTex!!, sampler)
         val r = t.spineLabel
         e.spine.setParameter("labelRect", r[0], r[1], r[2], r[3])
         e.source = t
@@ -412,11 +557,16 @@ internal class FilamentShelfRenderer(
     }
 
     private fun destroyBook(e: BookEntity) {
-        if (e.inScene) scene.removeEntity(e.entity)
-        engine.destroyEntity(e.entity)
-        EntityManager.get().destroy(e.entity)
-        engine.destroyMaterialInstance(e.cover)
-        engine.destroyMaterialInstance(e.spine)
+        if (e.inScene) {
+            scene.removeEntity(e.entity)
+            scene.removeEntity(e.mirror)
+        }
+        for (id in intArrayOf(e.entity, e.mirror)) {
+            engine.destroyEntity(id)
+            EntityManager.get().destroy(id)
+        }
+        for (mi in e.mis) engine.destroyMaterialInstance(mi)
+        for (mi in e.mirrorMis) engine.destroyMaterialInstance(mi)
         e.coverTex?.let { engine.destroyTexture(it) }
         e.spineTex?.let { engine.destroyTexture(it) }
     }
@@ -428,24 +578,26 @@ internal class FilamentShelfRenderer(
         uiHelper.detach()
         for (e in books.values) destroyBook(e)
         books.clear()
-        scene.removeEntity(board)
-        engine.destroyEntity(board)
-        EntityManager.get().destroy(board)
+        scene.removeEntity(floor)
+        engine.destroyEntity(floor)
+        EntityManager.get().destroy(floor)
         engine.destroyEntity(sun)
         EntityManager.get().destroy(sun)
         engine.destroyEntity(fill)
         EntityManager.get().destroy(fill)
         engine.destroyTexture(jacketMap)
         engine.destroyTexture(paperMap)
-        for (mi in listOf(boardMi, lipMi, pagesMi, edgeMi, backMi)) engine.destroyMaterialInstance(mi)
+        engine.destroyMaterialInstance(floorMi)
         engine.destroyTexture(pagesTexture)
         engine.destroyVertexBuffer(bookVb)
         engine.destroyIndexBuffer(bookIb)
-        engine.destroyVertexBuffer(boardVb)
-        engine.destroyIndexBuffer(boardIb)
+        engine.destroyVertexBuffer(floorVb)
+        engine.destroyIndexBuffer(floorIb)
         engine.destroyMaterial(textured)
         engine.destroyMaterial(bookMat)
         engine.destroyMaterial(plain)
+        engine.destroyMaterial(floorMat)
+        engine.destroyMaterial(mirrorMat)
         engine.destroyIndirectLight(indirect)
         engine.destroyColorGrading(colorGrading)
         engine.destroyRenderer(renderer)
@@ -489,12 +641,17 @@ internal class FilamentShelfRenderer(
         argb: Int,
         roughness: Float,
     ) {
+        val c = linear(argb)
+        mi.setParameter("baseColor", c[0], c[1], c[2])
+        mi.setParameter("roughness", roughness)
+    }
+
+    private fun linear(argb: Int): FloatArray {
         fun lin(c: Int): Float {
             val v = c / 255f
             return if (v <= .04045f) v / 12.92f else Math.pow(((v + .055f) / 1.055f).toDouble(), 2.4).toFloat()
         }
-        mi.setParameter("baseColor", lin((argb shr 16) and 0xFF), lin((argb shr 8) and 0xFF), lin(argb and 0xFF))
-        mi.setParameter("roughness", roughness)
+        return floatArrayOf(lin((argb shr 16) and 0xFF), lin((argb shr 8) and 0xFF), lin(argb and 0xFF))
     }
 
     private fun upload(bmp: Bitmap): Texture {
@@ -564,17 +721,13 @@ internal class FilamentShelfRenderer(
         return mb.build(engine)
     }
 
-    /** The board, with its front top edge eased off by a small chamfer that catches the key light. */
-    private fun boardMesh(): FilamentMesh {
-        val mb = FilamentMeshBuilder(2)
-        val hd = ShelfModel.SHELF_DEPTH / 2f
-        val c = 1.6f
-        val x0 = -2000f
-        val x1 = 2000f
-        mb.box(x0, -5f, -hd, x1, 5f, hd - c, px = 0, nx = 0, py = 0, ny = 0, pz = -1, nz = 0)
-        mb.box(x0, -5f, hd - c, x1, 5f - c, hd, px = 0, nx = 0, py = -1, ny = 0, pz = 0, nz = -1)
-        val k = 1f / sqrt(2f)
-        mb.quad(1, floatArrayOf(x0, 5f, hd - c, x1, 5f, hd - c, x1, 5f - c, hd, x0, 5f - c, hd), floatArrayOf(0f, k, k), floatArrayOf(1f, 0f, 0f))
+    /** The floor: one wide quad at the shelf top (design y = 0.5), deep enough to reach under the chosen book. */
+    private fun floorMesh(): FilamentMesh {
+        val mb = FilamentMeshBuilder(1)
+        val y = -.5f
+        val x0 = -FLOOR_HALF_WIDTH
+        val x1 = FLOOR_HALF_WIDTH
+        mb.quad(0, floatArrayOf(x0, y, FLOOR_BACK, x1, y, FLOOR_BACK, x1, y, FLOOR_FRONT, x0, y, FLOOR_FRONT), floatArrayOf(0f, 1f, 0f), floatArrayOf(1f, 0f, 0f))
         return mb.build(engine)
     }
 
@@ -594,7 +747,28 @@ internal class FilamentShelfRenderer(
         private const val EDGE = 3
         private const val BACK = 4
         private const val GROUPS = 5
-        private const val MATERIAL_VERSION = 2
+        private const val MATERIAL_VERSION = 15
+
+        /** Floor extent in track depth: it fades in behind the row and out well in front of the chosen book. */
+        private const val FLOOR_BACK = -170f
+        private const val FLOOR_FADE_FROM = 230f
+        private const val FLOOR_FRONT = 520f
+        private const val FLOOR_HALF_WIDTH = 700f
+
+        /** Floor opacity (the backdrop shows through the rest), and how strongly the lacquer mirrors the books. */
+        private const val FLOOR_ALPHA_LIGHT = .9f
+        private const val FLOOR_ALPHA_DARK = .9f
+
+        /** How quickly the reflection fades below the floor, and its brightness. */
+        private const val MIRROR_DEPTH = 34f
+        private const val MIRROR_CHANNEL = 3
+        private const val MIRROR_STRENGTH_LIGHT = .26f
+        private const val MIRROR_STRENGTH_DARK = .26f
+        private const val MIRROR_GAIN = .85f
+
+        /** How far the books that are not chosen step back into the dim. */
+        private const val DIM_LIGHT = .18f
+        private const val DIM_DARK = .42f
         private val NO_LABEL = floatArrayOf(-1f, -1f, -1f, -1f)
 
         /** Creates the renderer, or null when this device cannot run Filament (no GLES 3, missing native code…). */
