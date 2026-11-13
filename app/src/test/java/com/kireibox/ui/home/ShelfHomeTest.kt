@@ -184,4 +184,28 @@ class ShelfHomeTest {
         assertTrue("muted is muted", m[1] <= .4f)
         assertEquals(ShelfPalette.DEFAULT, ShelfPalette.extract(IntArray(0)))
     }
+
+    @Test fun surfaceMapsHoldUnitNormalsAndTile() {
+        for (map in listOf(ShelfSurfaces.jacket(64), ShelfSurfaces.paper(64))) {
+            var bumpy = 0
+            for (c in map) {
+                val nx = ((c shr 16) and 0xFF) / 127.5f - 1f
+                val ny = ((c shr 8) and 0xFF) / 127.5f - 1f
+                val nz = (c and 0xFF) / 127.5f - 1f
+                val len = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+                assertEquals(1f, len, .03f)
+                assertTrue(nz > 0f)
+                if (abs(nx) > .05f || abs(ny) > .05f) bumpy++
+            }
+            assertTrue("visible texture", bumpy > map.size / 3)
+        }
+    }
+
+    @Test fun spineLabelUvSitsAboveTheObi() {
+        for (v in ShelfVariant.entries) {
+            val r = ShelfSpineLayout.labelUv(v)
+            assertTrue(r[0] > 0f && r[2] < 1f && r[0] < r[2])
+            assertTrue(r[1] > 0f && r[3] < 1f - ShelfModel.OBI_FRACTION + .01f)
+        }
+    }
 }

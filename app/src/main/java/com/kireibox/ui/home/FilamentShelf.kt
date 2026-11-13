@@ -30,8 +30,6 @@ import com.google.android.filament.Viewport
 import com.google.android.filament.android.DisplayHelper
 import com.google.android.filament.android.TextureHelper
 import com.google.android.filament.android.UiHelper
-import com.google.android.filament.filamat.MaterialBuilder
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.floor
@@ -84,6 +82,10 @@ internal class FilamentShelfRenderer(
     private var destroyed = false
 
     private val textured: Material
+    private val bookMat: Material
+    private val jacketMap: Texture
+    private val paperMap: Texture
+    private val fill: Int
     private val plain: Material
     private val bookVb: VertexBuffer
     private val bookIb: IndexBuffer
@@ -163,7 +165,7 @@ internal class FilamentShelfRenderer(
         val dir = if (dark) normalize(.26f, -.9f, .34f) else normalize(.33f, -.79f, .5f)
         LightManager.Builder(LightManager.Type.SUN)
             .color(1f, .955f, .9f)
-            .intensity(if (dark) 34_000f else 68_000f)
+            .intensity(if (dark) 40_000f else 68_000f)
             .direction(dir[0], dir[1], dir[2])
             .sunAngularRadius(if (dark) 1.4f else 2.0f)
             .castShadows(true)
@@ -179,18 +181,32 @@ internal class FilamentShelfRenderer(
                 },
             ).build(engine, sun)
         scene.addEntity(sun)
-        val ambient = if (dark) floatArrayOf(.58f, .6f, .66f) else floatArrayOf(1f, .97f, .93f)
+        // A broad, shadowless fill from the viewer's upper right, as a soft box would give: it keeps
+        // the jackets readable in the dark and lets the surface texture catch a second highlight.
+        fill = EntityManager.get().create()
+        val fillDir = normalize(-.45f, -.35f, -.82f)
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(if (dark) .93f else 1f, if (dark) .95f else .98f, 1f)
+            .intensity(if (dark) 22_000f else 9_000f)
+            .direction(fillDir[0], fillDir[1], fillDir[2])
+            .castShadows(false)
+            .build(engine, fill)
+        scene.addEntity(fill)
+        val ambient = if (dark) floatArrayOf(.74f, .76f, .82f) else floatArrayOf(1f, .97f, .93f)
         val sh = FloatArray(27)
         for (c in 0 until 3) {
             sh[c] = ambient[c]
             sh[3 + c] = ambient[c] * .25f // L1-1: brighter from above
             sh[6 + c] = ambient[c] * .45f // L10: brighter from the viewer's side (front fill)
         }
-        indirect = IndirectLight.Builder().irradiance(3, sh).intensity(if (dark) 15_500f else 28_000f).build(engine)
+        indirect = IndirectLight.Builder().irradiance(3, sh).intensity(if (dark) 26_000f else 28_000f).build(engine)
         scene.indirectLight = indirect
 
-        textured = loadMaterial("shelf_textured", ::buildTextured)
-        plain = loadMaterial("shelf_plain", ::buildPlain)
+        textured = FilamentShelfAssets.loadMaterial(context, engine, "shelf_textured", MATERIAL_VERSION, FilamentShelfAssets::textured)
+        bookMat = FilamentShelfAssets.loadMaterial(context, engine, "shelf_book", MATERIAL_VERSION, FilamentShelfAssets::book)
+        jacketMap = uploadData(ShelfSurfaces.jacket())
+        paperMap = uploadData(ShelfSurfaces.paper())
+        plain = FilamentShelfAssets.loadMaterial(context, engine, "shelf_plain", MATERIAL_VERSION, FilamentShelfAssets::plain)
 
         val bookMesh = bookMesh()
         bookVb = bookMesh.vb
@@ -201,10 +217,10 @@ internal class FilamentShelfRenderer(
         boardIb = boardMesh.ib
         boardRanges = boardMesh.ranges
 
-        boardMi = plain.createInstance().apply { color(this, if (dark) 0xFF2A2B31.toInt() else 0xFFEDE9E2.toInt(), .62f) }
+        boardMi = plain.createInstance().apply { color(this, if (dark) 0xFF34353C.toInt() else 0xFFEDE9E2.toInt(), .62f) }
         edgeMi = plain.createInstance().apply { color(this, 0xFFF1EDE5.toInt(), .85f) }
-        lipMi = plain.createInstance().apply { color(this, if (dark) 0xFF3B3C43.toInt() else 0xFFF8F6F1.toInt(), .5f) }
-        backMi = plain.createInstance().apply { color(this, if (dark) 0xFF3A3B42.toInt() else 0xFFD8D3C9.toInt(), .8f) }
+        lipMi = plain.createInstance().apply { color(this, if (dark) 0xFF45464E.toInt() else 0xFFF8F6F1.toInt(), .5f) }
+        backMi = plain.createInstance().apply { color(this, if (dark) 0xFF44454C.toInt() else 0xFFD8D3C9.toInt(), .8f) }
         pagesTexture = upload(pagesBitmap())
         pagesMi = textured.createInstance().apply {
             setParameter("baseColorMap", pagesTexture, repeatSampler)
@@ -355,8 +371,8 @@ internal class FilamentShelfRenderer(
 
     private fun createBook(): BookEntity {
         val entity = EntityManager.get().create()
-        val cover = textured.createInstance().apply { paper(this, .74f, .14f) }
-        val spine = textured.createInstance().apply { paper(this, .78f, .1f) }
+        val cover = bookMat.createInstance().apply { jacket(this, ShelfModel.BOOK_D, NO_LABEL) }
+        val spine = bookMat.createInstance().apply { jacket(this, ShelfModel.BOOK_W, NO_LABEL) }
         // Until the textures arrive the jacket shows plain paper.
         cover.setParameter("baseColorMap", pagesTexture, sampler)
         spine.setParameter("baseColorMap", pagesTexture, sampler)
@@ -388,6 +404,8 @@ internal class FilamentShelfRenderer(
         e.spineTex = upload(t.spine)
         e.cover.setParameter("baseColorMap", e.coverTex!!, sampler)
         e.spine.setParameter("baseColorMap", e.spineTex!!, sampler)
+        val r = t.spineLabel
+        e.spine.setParameter("labelRect", r[0], r[1], r[2], r[3])
         e.source = t
         oldCover?.let { engine.destroyTexture(it) }
         oldSpine?.let { engine.destroyTexture(it) }
@@ -415,6 +433,10 @@ internal class FilamentShelfRenderer(
         EntityManager.get().destroy(board)
         engine.destroyEntity(sun)
         EntityManager.get().destroy(sun)
+        engine.destroyEntity(fill)
+        EntityManager.get().destroy(fill)
+        engine.destroyTexture(jacketMap)
+        engine.destroyTexture(paperMap)
         for (mi in listOf(boardMi, lipMi, pagesMi, edgeMi, backMi)) engine.destroyMaterialInstance(mi)
         engine.destroyTexture(pagesTexture)
         engine.destroyVertexBuffer(bookVb)
@@ -422,6 +444,7 @@ internal class FilamentShelfRenderer(
         engine.destroyVertexBuffer(boardVb)
         engine.destroyIndexBuffer(boardIb)
         engine.destroyMaterial(textured)
+        engine.destroyMaterial(bookMat)
         engine.destroyMaterial(plain)
         engine.destroyIndirectLight(indirect)
         engine.destroyColorGrading(colorGrading)
@@ -436,14 +459,29 @@ internal class FilamentShelfRenderer(
 
     // ---------------------------------------------------------------- materials
 
-    private fun paper(
+    /**
+     * The jacket is matte-laminated stock with a linen emboss: a soft satin sheen over the print
+     * that picks out the weave as the book turns. The spine label and the obi are plain uncoated
+     * paper: dull, fibrous, slightly mottled.
+     */
+    private fun jacket(
         mi: MaterialInstance,
-        roughness: Float,
-        clearCoat: Float,
+        faceWidth: Float,
+        label: FloatArray,
     ) {
-        mi.setParameter("roughness", roughness)
-        mi.setParameter("clearCoat", clearCoat)
-        mi.setParameter("clearCoatRoughness", .55f)
+        mi.setParameter("faceSize", faceWidth, ShelfModel.BOOK_H)
+        mi.setParameter("labelRect", label[0], label[1], label[2], label[3])
+        mi.setParameter("obiTop", 1f - ShelfModel.obiHeight / ShelfModel.BOOK_H)
+        mi.setParameter("jacketMap", jacketMap, repeatSampler)
+        mi.setParameter("paperMap", paperMap, repeatSampler)
+        // Texture tile sizes in design units: a thread every ~1.3 units, paper fibres a bit larger.
+        mi.setParameter("jacketScale", 42f)
+        mi.setParameter("paperScale", 64f)
+        mi.setParameter("jacketBump", if (dark) .55f else .45f)
+        mi.setParameter("paperBump", if (dark) .8f else .7f)
+        mi.setParameter("jacketRoughness", .5f)
+        mi.setParameter("clearCoat", .3f)
+        mi.setParameter("clearCoatRoughness", .42f)
     }
 
     private fun color(
@@ -458,90 +496,6 @@ internal class FilamentShelfRenderer(
         mi.setParameter("baseColor", lin((argb shr 16) and 0xFF), lin((argb shr 8) and 0xFF), lin(argb and 0xFF))
         mi.setParameter("roughness", roughness)
     }
-
-    private fun loadMaterial(
-        name: String,
-        build: () -> ByteBuffer,
-    ): Material {
-        val cache = File(context.cacheDir, "filament/$name-$MATERIAL_VERSION.filamat")
-        val payload =
-            if (cache.isFile && cache.length() > 0) {
-                val bytes = cache.readBytes()
-                ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).also { it.flip() }
-            } else {
-                val built = build()
-                val bytes = ByteArray(built.remaining())
-                built.duplicate().get(bytes)
-                runCatching {
-                    cache.parentFile?.mkdirs()
-                    cache.writeBytes(bytes)
-                }
-                ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).also { it.flip() }
-            }
-        return Material.Builder().payload(payload, payload.remaining()).build(engine)
-    }
-
-    private fun compile(configure: MaterialBuilder.() -> MaterialBuilder): ByteBuffer {
-        MaterialBuilder.init()
-        try {
-            val pkg =
-                MaterialBuilder()
-                    .platform(MaterialBuilder.Platform.MOBILE)
-                    .targetApi(MaterialBuilder.TargetApi.OPENGL)
-                    .optimization(MaterialBuilder.Optimization.NONE)
-                    .shading(MaterialBuilder.Shading.LIT)
-                    .specularAntiAliasing(true)
-                    .configure()
-                    .build()
-            check(pkg.isValid) { "Filament material failed to compile" }
-            return pkg.buffer
-        } finally {
-            MaterialBuilder.shutdown()
-        }
-    }
-
-    private fun buildTextured(): ByteBuffer =
-        compile {
-            name("shelf_textured")
-                .flipUV(false)
-                .require(MaterialBuilder.VertexAttribute.UV0)
-                .samplerParameter(MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT, MaterialBuilder.ParameterPrecision.DEFAULT, "baseColorMap")
-                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
-                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "clearCoat")
-                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "clearCoatRoughness")
-                .material(
-                    """
-                    void material(inout MaterialInputs material) {
-                        prepareMaterial(material);
-                        vec4 c = texture(materialParams_baseColorMap, getUV0());
-                        material.baseColor = vec4(c.rgb, 1.0);
-                        material.metallic = 0.0;
-                        material.reflectance = 0.32;
-                        material.roughness = materialParams.roughness;
-                        material.clearCoat = materialParams.clearCoat;
-                        material.clearCoatRoughness = materialParams.clearCoatRoughness;
-                    }
-                    """.trimIndent(),
-                )
-        }
-
-    private fun buildPlain(): ByteBuffer =
-        compile {
-            name("shelf_plain")
-                .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "baseColor")
-                .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
-                .material(
-                    """
-                    void material(inout MaterialInputs material) {
-                        prepareMaterial(material);
-                        material.baseColor = vec4(materialParams.baseColor, 1.0);
-                        material.metallic = 0.0;
-                        material.reflectance = 0.3;
-                        material.roughness = materialParams.roughness;
-                    }
-                    """.trimIndent(),
-                )
-        }
 
     private fun upload(bmp: Bitmap): Texture {
         val levels = floor(ln(max(bmp.width, bmp.height).toDouble()) / ln(2.0)).toInt() + 1
@@ -559,111 +513,46 @@ internal class FilamentShelfRenderer(
         return tex
     }
 
-    // ---------------------------------------------------------------- meshes
-
-    private class Mesh(val vb: VertexBuffer, val ib: IndexBuffer, val ranges: IntArray)
-
-    /** Interleaved position (3) + tangent frame quaternion (4) + uv (2), grouped by primitive. */
-    private class MeshBuilder(groups: Int) {
-        val verts = Array(groups) { ArrayList<Float>() }
-        val idx = Array(groups) { ArrayList<Int>() }
-        private val q = FloatArray(4)
-
-        /** Adds a quad given as TL, TR, BR, BL seen from outside; [t] is the +u direction. */
-        fun quad(
-            g: Int,
-            c: FloatArray,
-            n: FloatArray,
-            t: FloatArray,
-            u0: Float = 0f,
-            v0: Float = 0f,
-            u1: Float = 1f,
-            v1: Float = 1f,
-        ) {
-            val b = floatArrayOf(n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0])
-            MathUtils.packTangentFrame(t[0], t[1], t[2], b[0], b[1], b[2], n[0], n[1], n[2], q)
-            val base = verts[g].size / 9
-            val uv = floatArrayOf(u0, v0, u1, v0, u1, v1, u0, v1)
-            for (i in 0 until 4) {
-                verts[g] += c[i * 3]
-                verts[g] += c[i * 3 + 1]
-                verts[g] += c[i * 3 + 2]
-                for (k in 0 until 4) verts[g] += q[k]
-                verts[g] += uv[i * 2]
-                verts[g] += uv[i * 2 + 1]
-            }
-            for (k in intArrayOf(0, 3, 2, 0, 2, 1)) idx[g] += base + k
+    /** Uploads a linear (non-colour) data map, such as a normal map, with mipmaps. */
+    private fun uploadData(px: IntArray): Texture {
+        val n = ShelfSurfaces.SIZE
+        val levels = floor(ln(n.toDouble()) / ln(2.0)).toInt() + 1
+        val tex =
+            Texture.Builder()
+                .width(n)
+                .height(n)
+                .levels(levels)
+                .sampler(Texture.Sampler.SAMPLER_2D)
+                .format(Texture.InternalFormat.RGBA8)
+                .usage(Texture.Usage.DEFAULT or Texture.Usage.BLIT_SRC or Texture.Usage.BLIT_DST)
+                .build(engine)
+        // Raw RGBA bytes: a Bitmap would premultiply rgb by the alpha channel and spoil the normals.
+        val buf = ByteBuffer.allocateDirect(n * n * 4).order(ByteOrder.nativeOrder())
+        for (c in px) {
+            buf.put(((c shr 16) and 0xFF).toByte())
+            buf.put(((c shr 8) and 0xFF).toByte())
+            buf.put((c and 0xFF).toByte())
+            buf.put(((c ushr 24) and 0xFF).toByte())
         }
-
-        /** Faces of an axis-aligned box; [faces] maps a face (+x,-x,+y,-y,+z,-z) to a group, or -1 to skip. */
-        fun box(
-            x0: Float,
-            y0: Float,
-            z0: Float,
-            x1: Float,
-            y1: Float,
-            z1: Float,
-            px: Int,
-            nx: Int,
-            py: Int,
-            ny: Int,
-            pz: Int,
-            nz: Int,
-            tileU: Float = 1f,
-        ) {
-            if (pz >= 0) quad(pz, floatArrayOf(x0, y1, z1, x1, y1, z1, x1, y0, z1, x0, y0, z1), floatArrayOf(0f, 0f, 1f), floatArrayOf(1f, 0f, 0f))
-            if (nx >= 0) quad(nx, floatArrayOf(x0, y1, z0, x0, y1, z1, x0, y0, z1, x0, y0, z0), floatArrayOf(-1f, 0f, 0f), floatArrayOf(0f, 0f, 1f))
-            if (px >= 0) quad(px, floatArrayOf(x1, y1, z1, x1, y1, z0, x1, y0, z0, x1, y0, z1), floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 0f, -1f))
-            if (nz >= 0) quad(nz, floatArrayOf(x1, y1, z0, x0, y1, z0, x0, y0, z0, x1, y0, z0), floatArrayOf(0f, 0f, -1f), floatArrayOf(-1f, 0f, 0f), u1 = tileU)
-            if (py >= 0) quad(py, floatArrayOf(x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1), floatArrayOf(0f, 1f, 0f), floatArrayOf(1f, 0f, 0f), u1 = tileU)
-            if (ny >= 0) quad(ny, floatArrayOf(x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0), floatArrayOf(0f, -1f, 0f), floatArrayOf(1f, 0f, 0f), u1 = tileU)
-        }
-
-        fun build(engine: Engine): Mesh {
-            val all = ArrayList<Float>()
-            val ind = ArrayList<Int>()
-            val ranges = IntArray(verts.size * 2)
-            for (g in verts.indices) {
-                val baseVertex = all.size / 9
-                ranges[g * 2] = ind.size
-                for (i in idx[g]) ind += i + baseVertex
-                ranges[g * 2 + 1] = idx[g].size
-                all.addAll(verts[g])
-            }
-            val count = all.size / 9
-            val vbuf = ByteBuffer.allocateDirect(all.size * 4).order(ByteOrder.nativeOrder())
-            for (v in all) vbuf.putFloat(v)
-            vbuf.flip()
-            val ibuf = ByteBuffer.allocateDirect(ind.size * 2).order(ByteOrder.nativeOrder())
-            for (i in ind) ibuf.putShort(i.toShort())
-            ibuf.flip()
-            val stride = 9 * 4
-            val vb =
-                VertexBuffer.Builder()
-                    .bufferCount(1)
-                    .vertexCount(count)
-                    .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, stride)
-                    .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, stride)
-                    .attribute(VertexBuffer.VertexAttribute.UV0, 0, VertexBuffer.AttributeType.FLOAT2, 28, stride)
-                    .build(engine)
-            vb.setBufferAt(engine, 0, vbuf)
-            val ib = IndexBuffer.Builder().indexCount(ind.size).bufferType(IndexBuffer.Builder.IndexType.USHORT).build(engine)
-            ib.setBuffer(engine, ibuf)
-            return Mesh(vb, ib, ranges)
-        }
+        buf.flip()
+        tex.setImage(engine, 0, Texture.PixelBufferDescriptor(buf, Texture.Format.RGBA, Texture.Type.UBYTE))
+        tex.generateMipmaps(engine)
+        return tex
     }
+
+    // ---------------------------------------------------------------- meshes
 
     /**
      * A bunko in Filament's y-up space, centred on the origin: front and back boards and the spine
      * are 1-unit-thick slabs of the jacket; the page block is inset from them, so its top, bottom and
      * fore edge read as a separate stack of leaves.
      */
-    private fun bookMesh(): Mesh {
+    private fun bookMesh(): FilamentMesh {
         val w = ShelfModel.BOOK_W / 2f
         val h = ShelfModel.BOOK_H / 2f
         val d = ShelfModel.BOOK_D / 2f
         val t = 1f
-        val mb = MeshBuilder(GROUPS)
+        val mb = FilamentMeshBuilder(GROUPS)
         // Front board: jacket art outside, paper-white edges.
         mb.box(-w, -h, -d, -w + t, h, d, px = -1, nx = COVER, py = EDGE, ny = EDGE, pz = -1, nz = EDGE)
         // Back board.
@@ -676,8 +565,8 @@ internal class FilamentShelfRenderer(
     }
 
     /** The board, with its front top edge eased off by a small chamfer that catches the key light. */
-    private fun boardMesh(): Mesh {
-        val mb = MeshBuilder(2)
+    private fun boardMesh(): FilamentMesh {
+        val mb = FilamentMeshBuilder(2)
         val hd = ShelfModel.SHELF_DEPTH / 2f
         val c = 1.6f
         val x0 = -2000f
@@ -705,7 +594,8 @@ internal class FilamentShelfRenderer(
         private const val EDGE = 3
         private const val BACK = 4
         private const val GROUPS = 5
-        private const val MATERIAL_VERSION = 1
+        private const val MATERIAL_VERSION = 2
+        private val NO_LABEL = floatArrayOf(-1f, -1f, -1f, -1f)
 
         /** Creates the renderer, or null when this device cannot run Filament (no GLES 3, missing native code…). */
         fun createOrNull(

@@ -36,6 +36,8 @@ internal class ShelfTextures(
     val cover: Bitmap,
     val spine: Bitmap,
     val swatches: ShelfSwatches,
+    /** The paper label on the spine as a uv rect (u0, v0, u1, v1, v down), for the 3D material. */
+    val spineLabel: FloatArray = floatArrayOf(0f, 0f, 0f, 0f),
 )
 
 /** Light mode: off-white labels on a greyed warm page. Dark mode: grey labels on near-black. */
@@ -44,6 +46,30 @@ internal class ShelfInk(dark: Boolean, swatches: ShelfSwatches) {
     val ink: Int = if (dark) 0xFFECEAE5.toInt() else 0xFF1A1A1D.toInt()
     val sub: Int = if (dark) 0xFF9D9CA3.toInt() else 0xFF86837C.toInt()
     val accent: Int = if (dark) swatches.lightVibrant else swatches.darkVibrant
+}
+
+/** Where the paper label sits on the spine; shared by the painter and the 书架3 material. */
+internal object ShelfSpineLayout {
+    /** Label rect (left, top, right, bottom) on a spine [wf] wide and [h] tall, in its pixels. */
+    fun panel(
+        variant: ShelfVariant,
+        wf: Float,
+        h: Float,
+        em: Float,
+        obh: Float,
+    ): FloatArray =
+        when (variant) {
+            ShelfVariant.REFINED -> floatArrayOf(.4f * em, 1.35f * em, wf - .4f * em, h - obh - .55f * em)
+            ShelfVariant.LAYERED -> floatArrayOf(.32f * em, .85f * em, wf - .32f * em, h - obh - .55f * em)
+        }
+
+    /** The same rect as uv (u0, v0, u1, v1, v down). */
+    fun labelUv(variant: ShelfVariant): FloatArray {
+        val w = ShelfModel.BOOK_W
+        val h = ShelfModel.BOOK_H
+        val r = panel(variant, w, h, h / 20f, ShelfModel.obiHeight)
+        return floatArrayOf(r[0] / w, r[1] / h, r[2] / w, r[3] / h)
+    }
 }
 
 internal object ShelfPlayLabels {
@@ -105,8 +131,10 @@ internal object ShelfTexturePainter {
             cover = paintCover(info, cover, swatches, variant, ink, k),
             spine = paintSpine(info, cover, swatches, variant, ink, k),
             swatches = swatches,
+            spineLabel = ShelfSpineLayout.labelUv(variant),
         )
     }
+
 
     private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
@@ -314,11 +342,7 @@ internal object ShelfTexturePainter {
         // The jacket art wraps onto the spine: its leftmost strip.
         drawCoverCrop(c, cover, RectF(0f, 0f, wf, h.toFloat()), swatches.darkMuted, alignLeft = true)
         val obh = ShelfModel.obiHeight * k
-        val panel =
-            when (variant) {
-                ShelfVariant.REFINED -> RectF(.4f * em, 1.35f * em, wf - .4f * em, h - obh - .55f * em)
-                ShelfVariant.LAYERED -> RectF(.32f * em, .85f * em, wf - .32f * em, h - obh - .55f * em)
-            }
+        val panel = ShelfSpineLayout.panel(variant, wf, h.toFloat(), em, obh).let { RectF(it[0], it[1], it[2], it[3]) }
         // Label shadow, then the paper label.
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2E000000 }
         c.drawRoundRect(RectF(panel.left, panel.top + .12f * em, panel.right, panel.bottom + .12f * em), .1f * em, .1f * em, shadow)
