@@ -173,12 +173,12 @@ internal class ShelfCamera(
     private val frame: ShelfFrame = ShelfFrame.forView(viewWidthPx, viewHeightPx),
 ) {
     val unit: Float = min(viewWidthPx / ShelfModel.DESIGN_WIDTH, viewHeightPx / frame.designHeight).coerceAtLeast(.01f)
-    private val designW = viewWidthPx / unit
-    private val designH = viewHeightPx / unit
-    private val originX = designW * frame.centerX
-    private val originY = designH * frame.originY
-    private val rigX = designW * frame.centerX
-    private val rigY = designH * frame.rigTop
+    val designW = viewWidthPx / unit
+    val designH = viewHeightPx / unit
+    val originX = designW * frame.centerX
+    val originY = designH * frame.originY
+    val rigX = designW * frame.centerX
+    val rigY = designH * frame.rigTop
     private val cx = cos(Math.toRadians(ShelfModel.RIG_ROT_X.toDouble())).toFloat()
     private val sx = sin(Math.toRadians(ShelfModel.RIG_ROT_X.toDouble())).toFloat()
     private val cy = cos(Math.toRadians(ShelfModel.RIG_ROT_Y.toDouble())).toFloat()

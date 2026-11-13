@@ -7,6 +7,8 @@ enum class HomePresentationMode(val storedValue: String, val displayName: String
     SHELF_LAYERED("shelf1", "书架1"),
     /** Bunko shelf with the 精修细节 labels (framed obi, double-ring mark). */
     SHELF_REFINED("shelf2", "书架2"),
+    /** 书架2's labels rendered with Filament (PBR materials, soft shadows); experimental. */
+    SHELF_FILAMENT("shelf3", "书架3"),
     ;
 
     companion object {
@@ -17,6 +19,7 @@ enum class HomePresentationMode(val storedValue: String, val displayName: String
                 "components" -> COMPONENTS
                 "shelf1" -> SHELF_LAYERED
                 "shelf2" -> SHELF_REFINED
+                "shelf3" -> SHELF_FILAMENT
                 "immersive_cover", "focus_poster" -> IMMERSIVE
                 else -> IMMERSIVE
             }

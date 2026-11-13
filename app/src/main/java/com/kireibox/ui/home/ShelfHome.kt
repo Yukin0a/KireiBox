@@ -77,6 +77,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -89,6 +90,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import android.view.TextureView
 import com.kireibox.data.Game
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.common.CoverImageRole
@@ -216,6 +219,8 @@ internal fun ShelfHome(
     bottomContentPadding: Dp,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
+    /** 书架3: render the books with Filament (falls back to the Canvas renderer if it cannot start). */
+    filament: Boolean = false,
 ) {
     val dark = colors.isDark
     val textColor = if (dark) Color(0xFFF1F1F3) else Color(0xFF1B1A18)
@@ -280,6 +285,28 @@ internal fun ShelfHome(
         label = "shelf-glow",
     )
     val localHaze = remember { HazeState() }
+    val context = LocalContext.current
+    val gamesNow by rememberUpdatedState(games)
+    val texturesNow by rememberUpdatedState(textures)
+    val filamentRenderer =
+        if (filament) {
+            remember(dark) {
+                FilamentShelfRenderer.createOrNull(context.applicationContext, dark) {
+                    val pos = scroll.pos
+                    val t = timeSec
+                    val list = gamesNow
+                    val c = pos.roundToInt()
+                    val books =
+                        ((c - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c + ShelfModel.DRAW_RADIUS).coerceAtMost(list.lastIndex)).map { i ->
+                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced), texturesNow[list[i].id])
+                        }
+                    FilamentShelfFrame(pos, books)
+                }
+            }
+        } else {
+            null
+        }
+    DisposableEffect(filamentRenderer) { onDispose { filamentRenderer?.destroy() } }
 
     BoxWithConstraints(modifier.fillMaxSize().testTag("shelf-home")) {
         val density = LocalDensity.current
@@ -317,6 +344,12 @@ internal fun ShelfHome(
                     ),
                 ),
             )
+            if (filamentRenderer != null) {
+                AndroidView(
+                    factory = { ctx -> TextureView(ctx).apply { isOpaque = false }.also { filamentRenderer.attach(it) } },
+                    modifier = Modifier.fillMaxSize().testTag("shelf-filament"),
+                )
+            }
             Canvas(
                 Modifier
                     .fillMaxSize()
@@ -373,6 +406,16 @@ internal fun ShelfHome(
                 val t = timeSec
                 val cam = ShelfCamera(size.width, size.height, pos, frame)
                 val ink = if (dark) ShelfSurfaceInk.DARK else ShelfSurfaceInk.LIGHT
+                if (filamentRenderer != null) {
+                    // Filament draws the books; the Canvas only keeps the projected faces for hit testing.
+                    val c0 = pos.roundToInt()
+                    lastFrame.clear()
+                    for (i in (c0 - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c0 + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
+                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion))
+                    }
+                    lastFrame.sortBy { it.second.depth }
+                    return@Canvas
+                }
                 drawIntoCanvas { canvas ->
                     val nc = canvas.nativeCanvas
                     val sel = pos.roundToInt().coerceIn(0, games.lastIndex)

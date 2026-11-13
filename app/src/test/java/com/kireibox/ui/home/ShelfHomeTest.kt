@@ -12,9 +12,10 @@ class ShelfHomeTest {
     @Test fun shelfModesRoundTripAndRouteToTheShelfRenderer() {
         assertEquals(HomePresentationMode.SHELF_LAYERED, HomePresentationMode.fromStored("shelf1"))
         assertEquals(HomePresentationMode.SHELF_REFINED, HomePresentationMode.fromStored("shelf2"))
+        assertEquals(HomePresentationMode.SHELF_FILAMENT, HomePresentationMode.fromStored("shelf3"))
         assertEquals("书架1", HomePresentationMode.SHELF_LAYERED.displayName)
         assertEquals("书架2", HomePresentationMode.SHELF_REFINED.displayName)
-        for (mode in listOf(HomePresentationMode.SHELF_LAYERED, HomePresentationMode.SHELF_REFINED)) {
+        for (mode in listOf(HomePresentationMode.SHELF_LAYERED, HomePresentationMode.SHELF_REFINED, HomePresentationMode.SHELF_FILAMENT)) {
             assertEquals(HomeRenderKind.SHELF, HomePresentationPolicy.renderKind(mode, 852f, 1846f, HomeSizeClass.COMPACT))
             assertEquals(HomeRenderKind.SHELF, HomePresentationPolicy.renderKind(mode, 1846f, 852f, HomeSizeClass.WIDE))
         }

@@ -117,11 +117,12 @@ internal fun HomePage(
             ShelfHome(
                 games = LibraryOverviewPolicy.sorted(state.games, LibraryOverviewSort.RECENT),
                 variant =
-                    if (state.settings?.homePresentationMode == HomePresentationMode.SHELF_REFINED) {
-                        ShelfVariant.REFINED
-                    } else {
+                    if (state.settings?.homePresentationMode == HomePresentationMode.SHELF_LAYERED) {
                         ShelfVariant.LAYERED
+                    } else {
+                        ShelfVariant.REFINED
                     },
+                filament = state.settings?.homePresentationMode == HomePresentationMode.SHELF_FILAMENT,
                 colors = colors,
                 actions = actions,
                 safeDrawingPadding = safeDrawingPadding,

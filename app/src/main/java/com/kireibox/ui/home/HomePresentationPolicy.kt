@@ -278,7 +278,7 @@ object HomePresentationPolicy {
                     HomeOrientation.PORTRAIT -> HomeRenderKind.COMPONENTS_PORTRAIT
                     HomeOrientation.LANDSCAPE -> HomeRenderKind.COMPONENTS_LANDSCAPE
                 }
-            HomePresentationMode.SHELF_LAYERED, HomePresentationMode.SHELF_REFINED -> HomeRenderKind.SHELF
+            HomePresentationMode.SHELF_LAYERED, HomePresentationMode.SHELF_REFINED, HomePresentationMode.SHELF_FILAMENT -> HomeRenderKind.SHELF
         }
     }
 
