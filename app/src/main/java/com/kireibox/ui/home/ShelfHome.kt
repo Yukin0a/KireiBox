@@ -13,7 +13,6 @@ import android.graphics.Shader
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -328,31 +327,21 @@ internal fun ShelfHome(
     val selectedGame = games[selected]
     val swatches = textures[selectedGame.id]?.swatches ?: ShelfPalette.DEFAULT
     // Light: warm paper with a breath of the cover's light muted tone. Dark: near-black lifted by the dark muted tone.
-    // 书架3 floods the whole room with the chosen cover's colour; 书架1/2 only breathe a hint of it.
-    val field = if (filament) ShelfColorField.of(swatches, dark) else null
-    val bgTween = tween<Color>(if (filament) 900 else 700, easing = FastOutSlowInEasing)
     val bgCenter by animateColorAsState(
-        field?.let { Color(it.center) }
-            ?: if (dark) mix(swatches.darkMuted, 0xFF15161A.toInt(), .62f) else mix(swatches.lightMuted, 0xFFF3F0EA.toInt(), .32f),
-        bgTween,
+        if (dark) mix(swatches.darkMuted, 0xFF15161A.toInt(), .62f) else mix(swatches.lightMuted, 0xFFF3F0EA.toInt(), .32f),
+        tween(700),
         label = "shelf-bg-center",
     )
     val bgMid by animateColorAsState(
-        field?.let { Color(it.mid) }
-            ?: if (dark) mix(swatches.darkMuted, 0xFF0C0D10.toInt(), .2f) else mix(swatches.lightMuted, 0xFFE6E2DA.toInt(), .24f),
-        bgTween,
+        if (dark) mix(swatches.darkMuted, 0xFF0C0D10.toInt(), .2f) else mix(swatches.lightMuted, 0xFFE6E2DA.toInt(), .24f),
+        tween(700),
         label = "shelf-bg-mid",
     )
     val bgEdge by animateColorAsState(
-        field?.let { Color(it.edge) }
-            ?: if (dark) Color(0xFF08090B) else mix(swatches.lightMuted, 0xFFD9D4CA.toInt(), .16f),
-        bgTween,
+        if (dark) Color(0xFF08090B) else mix(swatches.lightMuted, 0xFFD9D4CA.toInt(), .16f),
+        tween(700),
         label = "shelf-bg-edge",
     )
-    val floorColor by animateColorAsState(field?.let { Color(it.floor) } ?: bgMid, bgTween, label = "shelf-floor")
-    val accentColor by animateColorAsState(Color(swatches.vibrant), bgTween, label = "shelf-accent")
-    val floorNow by rememberUpdatedState(floorColor)
-    val accentNow by rememberUpdatedState(accentColor)
     val glowColor by animateColorAsState(
         if (dark) Color(swatches.lightVibrant) else Color.White,
         tween(700),
@@ -372,9 +361,9 @@ internal fun ShelfHome(
                     val c = pos.roundToInt()
                     val books =
                         ((c - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c + ShelfModel.DRAW_RADIUS).coerceAtMost(list.lastIndex)).map { i ->
-                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced, scroll.focus, showcase = 1f), texturesNow[list[i].id])
+                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced, scroll.focus), texturesNow[list[i].id])
                         }
-                    FilamentShelfFrame(pos, books, floorNow.toArgb(), accentNow.toArgb())
+                    FilamentShelfFrame(pos, books)
                 }
             }
         } else {
@@ -488,7 +477,7 @@ internal fun ShelfHome(
                     val c0 = pos.roundToInt()
                     lastFrame.clear()
                     for (i in (c0 - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c0 + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus, showcase = 1f))
+                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus))
                     }
                     lastFrame.sortBy { it.second.depth }
                     return@Canvas
@@ -556,28 +545,14 @@ internal fun ShelfHome(
                     Brush.radialGradient(
                         0f to Color.Transparent,
                         .62f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (filament) (if (dark) .3f else .05f) else if (dark) .38f else .07f),
+                        1f to Color.Black.copy(alpha = if (dark) .38f else .07f),
                         center = Offset(widthPx / 2f, heightPx * .45f),
                         radius = max(widthPx, heightPx) * .7f,
                     ),
                 ),
             )
         }
-        if (filament) {
-            ShelfExhibitTitle(
-                info = infos[selected],
-                textColor = textColor,
-                accent = Color(if (dark) swatches.lightVibrant else swatches.darkVibrant),
-                modifier =
-                    Modifier
-                        .fillMaxWidth(if (frame.landscape) .42f else 1f)
-                        .padding(
-                            start = 28.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
-                            end = 28.dp + safeDrawingPadding.calculateRightPadding(layoutDirection),
-                            top = safeDrawingPadding.calculateTopPadding() + 26.dp,
-                        ),
-            )
-        } else AnimatedContent(
+        AnimatedContent(
             targetState = infos[selected].title,
             transitionSpec = {
                 (fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 5 }) togetherWith fadeOut(tween(160))

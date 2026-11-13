@@ -85,9 +85,6 @@ internal object ShelfMotion {
     /** How far a book tips into the gap its pulled-out neighbour leaves. */
     const val LEAN_DEG = 2.2f
 
-    /** Extra height an exhibit floats at above the floor, over its reflection. */
-    const val SHOWCASE_LIFT = 14f
-
     fun clamp01(v: Float) = v.coerceIn(0f, 1f)
 
     fun smooth(v: Float): Float {
@@ -138,8 +135,6 @@ internal object ShelfMotion {
         timeSec: Float,
         reducedMotion: Boolean,
         focus: Float = 1f,
-        /** 书架3: 0..1, how much the chosen book is shown off as an exhibit (higher, slowly turning). */
-        showcase: Float = 0f,
     ): ShelfPose {
         val d = index - pos
         val a = nearness(index, pos, focus)
@@ -151,11 +146,8 @@ internal object ShelfMotion {
         // The sideways glide that brings the book back to the centre of the view happens only in
         // phase 2, when the book is in front of the row.
         val x = index * ShelfModel.GAP + d.coerceIn(-1f, 1f) * ShelfModel.PART - tanY * out * p2
-        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * 1.3f) * 1.8f * (1f - showcase * .4f)
-        // An exhibit turns slowly on its stand, so the light travels across the jacket.
-        val swayAmp = 1.5f + showcase * 3.5f
-        val swayRate = .9f - showcase * .45f
-        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * swayRate + .7f) * swayAmp
+        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * 1.3f) * 1.8f
+        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * .9f + .7f) * 1.5f
         // Standing books: a hair out of line in depth and angle. Fades as the book is picked.
         val rest = 1f - clamp01(a * 2f)
         val zJitter = rest * jitter(index, 1) * 1.6f
@@ -165,7 +157,7 @@ internal object ShelfMotion {
         val lean = if (p1 > .05f) 0f else LEAN_DEG * (gone(index + 1) - gone(index - 1)) * (1f - p1 * 20f).coerceIn(0f, 1f)
         return ShelfPose(
             x = x,
-            y = -ShelfModel.BOOK_H / 2f - p2 * (ShelfModel.LIFT + showcase * SHOWCASE_LIFT) + bob,
+            y = -ShelfModel.BOOK_H / 2f - p2 * ShelfModel.LIFT + bob,
             z = z + zJitter,
             rotY = p2 * ShelfModel.TURN_DEG + sway + rotJitter,
             near = a,
