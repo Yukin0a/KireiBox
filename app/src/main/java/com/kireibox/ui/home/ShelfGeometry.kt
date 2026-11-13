@@ -48,11 +48,14 @@ internal data class ShelfFrame(
     val centerX: Float,
     val rigTop: Float,
     val designHeight: Float,
+    /** Height of the perspective vanishing point, as a fraction of the view. */
+    val originY: Float = ShelfModel.ORIGIN_Y,
 ) {
     val landscape: Boolean get() = centerX != .5f
 
     companion object {
-        val PORTRAIT = ShelfFrame(centerX = .5f, rigTop = ShelfModel.RIG_TOP, designHeight = ShelfModel.DESIGN_HEIGHT)
+        // Portrait sits a little above the middle so the empty space above and below the book balances.
+        val PORTRAIT = ShelfFrame(centerX = .5f, rigTop = .595f, designHeight = ShelfModel.DESIGN_HEIGHT, originY = .375f)
         val LANDSCAPE = ShelfFrame(centerX = .62f, rigTop = .64f, designHeight = 480f)
 
         fun forView(
@@ -170,7 +173,7 @@ internal class ShelfCamera(
     private val designW = viewWidthPx / unit
     private val designH = viewHeightPx / unit
     private val originX = designW * frame.centerX
-    private val originY = designH * ShelfModel.ORIGIN_Y
+    private val originY = designH * frame.originY
     private val rigX = designW * frame.centerX
     private val rigY = designH * frame.rigTop
     private val cx = cos(Math.toRadians(ShelfModel.RIG_ROT_X.toDouble())).toFloat()
@@ -221,6 +224,18 @@ internal class ShelfCamera(
         out[at] = (originX + (w[0] - originX) * s) * unit
         out[at + 1] = (originY + (w[1] - originY) * s) * unit
         return w[2]
+    }
+
+    /** Projects one track-space point to screen px. */
+    fun point(
+        x: Float,
+        y: Float,
+        z: Float,
+    ): FloatArray {
+        val out = FloatArray(2)
+        rig(x, y, z, tmp)
+        project(tmp, out, 0)
+        return out
     }
 
     /** Projects four track-space corners (x,y,z triples) into a quad. */

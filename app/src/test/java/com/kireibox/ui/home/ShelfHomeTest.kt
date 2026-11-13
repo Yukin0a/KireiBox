@@ -73,6 +73,33 @@ class ShelfHomeTest {
         assertTrue("cover fits vertically $top..$bottom", top > 0f && bottom < h)
     }
 
+    @Test fun dragNeedsAFifthOfTheScreenPerBookAndFlingsScaleWithSpeed() {
+        val unit = 1080f / ShelfModel.DESIGN_WIDTH
+        val per = ShelfFeel.pxPerBook(1080f, unit)
+        assertTrue("px per book $per", per >= 1080f * .2f)
+        // A gentle release keeps to the nearest book or one more; a hard flick goes several, capped at 8.
+        assertTrue(abs(ShelfFeel.flingBooks(-800f, per)) < 1f)
+        assertTrue(ShelfFeel.flingBooks(-6000f, per) > 3f)
+        assertEquals(8f, ShelfFeel.flingBooks(-100_000f, per), 0f)
+        assertTrue(ShelfFeel.flingBooks(6000f, per) < 0f)
+    }
+
+    @Test fun scrubberMapsTheWholeWidthOntoTheLibrary() {
+        assertEquals(0, ShelfFeel.scrubIndex(0f, 300f, 33))
+        assertEquals(32, ShelfFeel.scrubIndex(300f, 300f, 33))
+        assertEquals(16, ShelfFeel.scrubIndex(150f, 300f, 33))
+        assertEquals(0, ShelfFeel.scrubIndex(-20f, 300f, 33))
+        assertEquals(0, ShelfFeel.scrubIndex(100f, 300f, 1))
+    }
+
+    @Test fun portraitSceneSitsAboveTheMiddle() {
+        val w = 1080f
+        val h = 2400f
+        val cover = ShelfCamera(w, h, 3f).book(ShelfMotion.pose(3, 3f, 0f, true)).cover!!
+        val cy = (cover.pts[1] + cover.pts[3] + cover.pts[5] + cover.pts[7]) / 4f
+        assertTrue("cover centre y ${cy / h}", cy / h in .38f..0.48f)
+    }
+
     @Test fun quadHitTestIsInsideOnly() {
         val q = ShelfQuad(floatArrayOf(0f, 0f, 10f, 0f, 10f, 10f, 0f, 10f), 0f, 1f)
         assertTrue(q.signedArea() > 0f)

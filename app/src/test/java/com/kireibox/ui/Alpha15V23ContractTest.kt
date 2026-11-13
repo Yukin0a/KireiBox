@@ -36,7 +36,8 @@ class Alpha15V23ContractTest {
 
     @Test
     fun artemisUsesOneAnchoredCheckedDropdownInsteadOfInlineActionRows() {
-        val source = UiSourceFiles.all()
+        // Scoped to the sheet that owns the Artemis row, so files sorted after it cannot leak into the block.
+        val source = UiSourceFiles.file("SheetsPages.kt")
         val block =
             source.substringAfter("if (game.engine == EngineType.ARTEMIS)")
                 .substringBefore("Spacer(Modifier.height(6.dp))")
