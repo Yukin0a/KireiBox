@@ -74,9 +74,17 @@ internal data class ShelfPose(
     val near: Float,
     /** 0..1, how far the selected book has turned to face the viewer. */
     val turn: Float,
+    /**
+     * Sideways lean in degrees (positive = the top tips towards +x). A book leans into the gap a
+     * pulled-out neighbour leaves, pivoting on the bottom corner on that side, as real books do.
+     */
+    val lean: Float = 0f,
 )
 
 internal object ShelfMotion {
+    /** How far a book tips into the gap its pulled-out neighbour leaves. */
+    const val LEAN_DEG = 2.2f
+
     fun clamp01(v: Float) = v.coerceIn(0f, 1f)
 
     fun smooth(v: Float): Float {
@@ -84,33 +92,77 @@ internal object ShelfMotion {
         return a * a * (3f - 2f * a)
     }
 
+    /** Smoother (C2) ease, so the pull-out starts and lands without a visible kink. */
+    fun smoother(v: Float): Float {
+        val a = clamp01(v)
+        return a * a * a * (a * (a * 6f - 15f) + 10f)
+    }
+
+    /** Small, stable per-book irregularity in -1..1 (real rows are never perfectly flush). */
+    private fun jitter(
+        index: Int,
+        salt: Int,
+    ): Float {
+        var h = index * 0x27D4EB2D + salt * 0x165667B1
+        h = (h xor (h ushr 15)) * 0x2C1B3C6D
+        h = h xor (h ushr 13)
+        return ((h and 0xFFFF) / 32767.5f) - 1f
+    }
+
+    private fun nearness(
+        index: Int,
+        pos: Float,
+        focus: Float,
+    ): Float = smooth(1f - abs(index - pos) * 1.5f) * focus
+
+    /** Pull-out progress (0 = in the row, 1 = fully out) for a given nearness. */
+    private fun pullOf(a: Float) = smoother(a * 1.8f)
+
     /**
-     * Pose of book [index] when the shelf scrolls to [pos]. The book first slides fully out of
-     * the row (phase 1), and only then turns (phase 2), so it never sweeps through its neighbours;
-     * neighbours also part sideways while it leaves.
+     * Pose of book [index] when the shelf scrolls to [pos]. The book first slides straight out of
+     * the row along its own depth (phase 1) — it never drifts sideways while any part of it is
+     * still between its neighbours, so it cannot cut through them — and only once it is clear does
+     * it turn and glide to the middle of the screen (phase 2). Neighbours part a little and tip
+     * into the gap it leaves.
+     *
+     * [focus] (0..1) scales the whole pull-out: while the shelf is flicked quickly it drops, so the
+     * row glides by with only a hint of the passing books, and the chosen one slides out as the
+     * shelf comes to rest.
      */
     fun pose(
         index: Int,
         pos: Float,
         timeSec: Float,
         reducedMotion: Boolean,
+        focus: Float = 1f,
     ): ShelfPose {
         val d = index - pos
-        val a = smooth(1f - abs(d) * 1.5f)
-        val p1 = smooth(a * 1.8f)
-        val p2 = smooth(a * 1.8f - .8f)
-        val z = p1 * (ShelfModel.BOOK_D + ShelfModel.PULL)
+        val a = nearness(index, pos, focus)
+        val p1 = pullOf(a)
+        val p2 = smoother(a * 1.8f - .8f)
+        val out = ShelfModel.BOOK_D + ShelfModel.PULL
+        val z = p1 * out
         val tanY = tan(Math.toRadians(ShelfModel.RIG_ROT_Y.toDouble())).toFloat()
-        val x = index * ShelfModel.GAP + d.coerceIn(-1f, 1f) * ShelfModel.PART - tanY * z
-        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * 1.5f) * 2.4f
-        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * 1.05f) * 2.4f
+        // The sideways glide that brings the book back to the centre of the view happens only in
+        // phase 2, when the book is in front of the row.
+        val x = index * ShelfModel.GAP + d.coerceIn(-1f, 1f) * ShelfModel.PART - tanY * out * p2
+        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * 1.3f) * 1.8f
+        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * .9f + .7f) * 1.5f
+        // Standing books: a hair out of line in depth and angle. Fades as the book is picked.
+        val rest = 1f - clamp01(a * 2f)
+        val zJitter = rest * jitter(index, 1) * 1.6f
+        val rotJitter = rest * jitter(index, 2) * .7f
+        // Lean into an emptied neighbour slot, once that neighbour has mostly left the row.
+        fun gone(j: Int) = smooth((pullOf(nearness(j, pos, focus)) - .35f) / .55f)
+        val lean = if (p1 > .05f) 0f else LEAN_DEG * (gone(index + 1) - gone(index - 1)) * (1f - p1 * 20f).coerceIn(0f, 1f)
         return ShelfPose(
             x = x,
             y = -ShelfModel.BOOK_H / 2f - p2 * ShelfModel.LIFT + bob,
-            z = z,
-            rotY = p2 * ShelfModel.TURN_DEG + sway,
+            z = z + zJitter,
+            rotY = p2 * ShelfModel.TURN_DEG + sway + rotJitter,
             near = a,
             turn = p2,
+            lean = lean,
         )
     }
 }
@@ -265,7 +317,16 @@ internal class ShelfCamera(
         val r = Math.toRadians(pose.rotY.toDouble())
         val c = cos(r).toFloat()
         val s = sin(r).toFloat()
-        fun place(lx: Float, ly: Float, lz: Float, out: FloatArray, at: Int) {
+        // Lean (about the depth axis) pivots on the bottom corner on the side the book tips to.
+        val lr = Math.toRadians(pose.lean.toDouble())
+        val lc = cos(lr).toFloat()
+        val ls = sin(lr).toFloat()
+        val pivotX = if (pose.lean >= 0f) hw else -hw
+        fun place(x0: Float, ly0: Float, lz: Float, out: FloatArray, at: Int) {
+            val rx = x0 - pivotX
+            val ry = ly0 - hh
+            val lx = rx * lc - ry * ls + pivotX
+            val ly = rx * ls + ry * lc + hh
             out[at] = lx * c + lz * s + pose.x
             out[at + 1] = ly + pose.y
             out[at + 2] = -lx * s + lz * c + pose.z

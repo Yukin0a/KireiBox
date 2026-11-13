@@ -34,8 +34,59 @@ class ShelfHomeTest {
         val turning = ShelfMotion.pose(3, 3.15f, 0f, reducedMotion = true)
         if (turning.turn > 0f) assertTrue(turning.z - ShelfModel.BOOK_D / 2f > ShelfModel.BOOK_D / 2f)
         val far = ShelfMotion.pose(6, 3f, 0f, reducedMotion = true)
-        assertEquals(0f, far.z, 1e-4f)
-        assertEquals(0f, far.rotY, 1e-4f)
+        // Standing books are only a hair out of line.
+        assertTrue(abs(far.z) < 2f)
+        assertTrue(abs(far.rotY) < 1f)
+    }
+
+    @Test fun aBookLeavesTheRowStraightOutSoItNeverCutsThroughANeighbour() {
+        // Sweep the scroll position and check every book that still overlaps the row in depth sits
+        // between its neighbours, apart from the parting slide.
+        var p = 2f
+        while (p <= 4f) {
+            for (i in 1..5) {
+                val pose = ShelfMotion.pose(i, p, 0f, true)
+                val stillInRow = pose.z - ShelfModel.BOOK_D / 2f < ShelfModel.BOOK_D / 2f
+                if (!stillInRow) continue
+                val slot = i * ShelfModel.GAP + (i - p).coerceIn(-1f, 1f) * ShelfModel.PART
+                assertEquals("book $i at $p", slot, pose.x, 1e-3f)
+                assertEquals("book $i at $p turns only once clear", 0f, pose.turn, 1e-4f)
+            }
+            p += .01f
+        }
+    }
+
+    @Test fun neighboursTipIntoTheGapAndSlowFlicksKeepBooksIn() {
+        assertTrue(ShelfMotion.pose(2, 3f, 0f, true).lean > 0f)
+        assertTrue(ShelfMotion.pose(4, 3f, 0f, true).lean < 0f)
+        assertEquals(0f, ShelfMotion.pose(3, 3f, 0f, true).lean, 0f)
+        // With the focus down (a fast flick) the nearest book only peeks out and does not turn.
+        val quick = ShelfMotion.pose(3, 3f, 0f, true, focus = .3f)
+        assertEquals(0f, quick.turn, 1e-4f)
+        assertTrue(quick.z < ShelfModel.BOOK_D)
+        assertEquals(1f, ShelfFeel.focusFor(0f), 1e-4f)
+        assertTrue(ShelfFeel.focusFor(12f) < .4f)
+    }
+
+    @Test fun theScrollSpringFeelsTheSameAtAnyRefreshRateAndDoesNotOvershoot() {
+        fun settle(hz: Int): Pair<Float, Float> {
+            val s = ShelfScroll(0f)
+            s.target = 1
+            var peak = 0f
+            var at = 0f
+            repeat(hz / 4) { s.step(1f / hz, false) }
+            at = s.pos
+            repeat(hz * 2) {
+                s.step(1f / hz, false)
+                peak = maxOf(peak, s.pos)
+            }
+            return at to peak
+        }
+        val (a60, p60) = settle(60)
+        val (a120, p120) = settle(120)
+        assertEquals(a60, a120, .01f)
+        assertTrue("overshoot $p60", p60 < 1.01f)
+        assertTrue("overshoot $p120", p120 < 1.01f)
     }
 
     @Test fun neighboursPartAroundTheSelectedBook() {

@@ -110,17 +110,39 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Scroll state of the shelf: a lightly under-damped spring toward [target]. */
+/**
+ * Scroll state of the shelf: a near-critically damped spring toward [target], integrated in real
+ * time (so it feels the same at 60, 90 or 120 Hz). [vel] is in books per second.
+ *
+ * [focus] says how much the books near [pos] are pulled out of the row: it dips while the shelf
+ * moves quickly, so a fast flick glides along the spines, and recovers gently as it settles.
+ */
 internal class ShelfScroll(start: Float) {
     var pos by mutableFloatStateOf(start)
     var target by mutableIntStateOf(start.roundToInt())
     var vel = 0f
     var dragging = false
     var scrubbing by mutableStateOf(false)
+    var focus = 1f
+        private set
+    private var speed = 0f
+    private var lastPos = start
 
-    /** Advances one 60 Hz step; returns true while still moving. */
-    fun step(reduced: Boolean): Boolean {
-        if (dragging) return true
+    /** Advances by [dtSec]; returns true while still moving. */
+    fun step(
+        dtSec: Float,
+        reduced: Boolean,
+    ): Boolean {
+        val dt = dtSec.coerceIn(0f, .05f)
+        val moving = if (dragging) true else spring(dt, reduced)
+        trackFocus(dt, reduced)
+        return moving
+    }
+
+    private fun spring(
+        dt: Float,
+        reduced: Boolean,
+    ): Boolean {
         val t = target.toFloat()
         if (reduced) {
             pos = t
@@ -128,22 +150,58 @@ internal class ShelfScroll(start: Float) {
             return false
         }
         // Far jumps (from the scrubber) travel faster so they never crawl past dozens of books.
-        val k = if (abs(t - pos) > 3f) .11f else .075f
-        vel += (t - pos) * k
-        vel *= .74f
-        val next = pos + vel
-        if (abs(t - next) < .0004f && abs(vel) < .0004f) {
+        val far = abs(t - pos) > 3f
+        val omega = if (far) ShelfFeel.OMEGA_FAR else ShelfFeel.OMEGA
+        val zeta = ShelfFeel.DAMPING
+        var p = pos
+        var v = vel
+        val n = (dt / (1f / 240f)).toInt().coerceAtLeast(1)
+        val h = dt / n
+        repeat(n) {
+            v += (omega * omega * (t - p) - 2f * zeta * omega * v) * h
+            p += v * h
+        }
+        if (abs(t - p) < .0008f && abs(v) < .02f) {
             pos = t
             vel = 0f
             return false
         }
-        pos = next
+        pos = p
+        vel = v
         return true
+    }
+
+    private fun trackFocus(
+        dt: Float,
+        reduced: Boolean,
+    ) {
+        if (reduced || dt <= 0f) {
+            focus = 1f
+            lastPos = pos
+            return
+        }
+        val instant = abs(pos - lastPos) / dt
+        lastPos = pos
+        speed += (instant - speed) * (1f - kotlin.math.exp(-dt / .06f))
+        val goal = ShelfFeel.focusFor(speed)
+        // Quick to tuck the books in when the shelf speeds up, unhurried when it lets one out.
+        val tau = if (goal < focus) .07f else .2f
+        focus += (goal - focus) * (1f - kotlin.math.exp(-dt / tau))
     }
 }
 
 /** Shelf drag tuning, pure so it can be tested: one book per [ShelfFeel.pxPerBook], flings travel further the faster they are. */
 internal object ShelfFeel {
+    /** Spring stiffness (rad/s) for ordinary moves and for long scrubber jumps. */
+    const val OMEGA = 13f
+    const val OMEGA_FAR = 19f
+
+    /** Just under critical: lands cleanly, without the overshoot that pulled the next book out. */
+    const val DAMPING = .94f
+
+    /** Focus (how far books are pulled out) at a scroll speed in books per second. */
+    fun focusFor(speedBooksPerSec: Float): Float = 1f - .72f * ShelfMotion.smooth((speedBooksPerSec - 1.6f) / 6f)
+
     fun pxPerBook(
         viewWidthPx: Float,
         unit: Float,
@@ -154,6 +212,12 @@ internal object ShelfFeel {
         velocityPxPerSec: Float,
         pxPerBook: Float,
     ): Float = (-velocityPxPerSec / pxPerBook * .2f).coerceIn(-8f, 8f)
+
+    /** Release speed in books per second, handed to the spring so the shelf carries on without a stall. */
+    fun releaseVelocity(
+        velocityPxPerSec: Float,
+        pxPerBook: Float,
+    ): Float = (-velocityPxPerSec / pxPerBook).coerceIn(-40f, 40f)
 
     /** Scrubber x → book index. */
     fun scrubIndex(
@@ -240,7 +304,7 @@ internal fun ShelfHome(
     LaunchedEffect(selected) {
         saved = selected
         // One light tick per book passed while the shelf is being moved.
-        if (scroll.dragging || scroll.scrubbing || abs(scroll.vel) > .01f) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (scroll.dragging || scroll.scrubbing || abs(scroll.vel) > .6f) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     val infos = remember(games) { bookInfos(games, System.currentTimeMillis()) }
     val textures = remember(variant, dark) { mutableStateMapOf<Long, ShelfTextures>() }
@@ -250,10 +314,9 @@ internal fun ShelfHome(
         var last = 0L
         while (true) {
             withFrameNanos { now ->
-                val dtMs = if (last == 0L) 16.7f else (now - last) / 1_000_000f
+                val dt = if (last == 0L) 1f / 60f else (now - last) / 1_000_000_000f
                 last = now
-                val steps = (dtMs / 16.7f).roundToInt().coerceIn(1, 4)
-                repeat(steps) { scroll.step(reduced) }
+                scroll.step(dt, reduced)
                 if (!reduced) timeSec = (now / 1_000_000_000.0 % 10_000.0).toFloat()
             }
         }
@@ -298,7 +361,7 @@ internal fun ShelfHome(
                     val c = pos.roundToInt()
                     val books =
                         ((c - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c + ShelfModel.DRAW_RADIUS).coerceAtMost(list.lastIndex)).map { i ->
-                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced), texturesNow[list[i].id])
+                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced, scroll.focus), texturesNow[list[i].id])
                         }
                     FilamentShelfFrame(pos, books)
                 }
@@ -384,6 +447,9 @@ internal fun ShelfHome(
                                 val v = tracker.calculateVelocity().x
                                 val fling = ShelfFeel.flingBooks(v, sens)
                                 scroll.target = (scroll.pos + fling).roundToInt().coerceIn(0, currentGames.lastIndex)
+                                // Past the ends the rubber band springs back from rest.
+                                val inside = scroll.pos >= 0f && scroll.pos <= currentGames.lastIndex
+                                scroll.vel = if (inside) ShelfFeel.releaseVelocity(v, sens) else 0f
                                 scroll.dragging = false
                             },
                             onDragCancel = {
@@ -411,7 +477,7 @@ internal fun ShelfHome(
                     val c0 = pos.roundToInt()
                     lastFrame.clear()
                     for (i in (c0 - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c0 + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion))
+                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus))
                     }
                     lastFrame.sortBy { it.second.depth }
                     return@Canvas
@@ -419,7 +485,7 @@ internal fun ShelfHome(
                 drawIntoCanvas { canvas ->
                     val nc = canvas.nativeCanvas
                     val sel = pos.roundToInt().coerceIn(0, games.lastIndex)
-                    val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion)
+                    val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus)
                     // 1. Key light: a soft pool behind the selected book (a spot from above in the dark).
                     val glowAt = cam.point(selPose.x, selPose.y, selPose.z)
                     drawGlow(nc, glowAt[0], glowAt[1], size.width, size.height, glowColor.toArgb(), dark, selPose.turn)
@@ -430,7 +496,7 @@ internal fun ShelfHome(
                     val drawn = ArrayList<Pair<Int, ShelfBookQuads>>()
                     val poses = HashMap<Int, ShelfPose>()
                     for (i in (center - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(center + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        val pose = ShelfMotion.pose(i, pos, t, reducedMotion)
+                        val pose = ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus)
                         poses[i] = pose
                         drawn += i to cam.book(pose)
                     }

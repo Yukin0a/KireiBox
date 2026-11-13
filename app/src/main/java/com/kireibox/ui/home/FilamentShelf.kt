@@ -90,7 +90,8 @@ internal class FilamentShelfRenderer(
     private val bookRanges: IntArray
     private val boardVb: VertexBuffer
     private val boardIb: IndexBuffer
-    private val boardCount: Int
+    private val boardRanges: IntArray
+    private val lipMi: MaterialInstance
     private val board: Int
     private val boardMi: MaterialInstance
     private val pagesMi: MaterialInstance
@@ -128,14 +129,21 @@ internal class FilamentShelfRenderer(
         view.camera = camera
         view.blendMode = View.BlendMode.TRANSLUCENT
         view.setShadowType(View.ShadowType.PCSS)
-        view.setSoftShadowOptions(View.SoftShadowOptions().apply { penumbraScale = 2.4f; penumbraRatioScale = 1.2f })
+        // Dark mode keeps the shadows short and tight: on a dark board a wide penumbra reads as a
+        // big black pool rather than a shadow.
+        view.setSoftShadowOptions(
+            View.SoftShadowOptions().apply {
+                penumbraScale = if (dark) 1.15f else 2.0f
+                penumbraRatioScale = if (dark) 1f else 1.15f
+            },
+        )
         view.ambientOcclusionOptions =
             View.AmbientOcclusionOptions().apply {
                 enabled = true
-                radius = 14f
+                radius = if (dark) 7f else 12f
                 bias = .6f
-                intensity = 1.1f
-                power = 1.2f
+                intensity = if (dark) .55f else 1f
+                power = if (dark) 1f else 1.15f
                 quality = View.QualityLevel.MEDIUM
             }
         view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
@@ -151,12 +159,13 @@ internal class FilamentShelfRenderer(
         // every book drops a soft shadow forward and to the right onto the board, where the camera
         // sees it; the jackets are lit from the front by the ambient light, which is biased towards
         // the viewer (a large soft fill), as in product photography.
-        val dir = normalize(.35f, -.75f, .55f)
+        // In the dark the key light stands higher (shorter shadows) and the fill is relatively stronger.
+        val dir = if (dark) normalize(.26f, -.9f, .34f) else normalize(.33f, -.79f, .5f)
         LightManager.Builder(LightManager.Type.SUN)
             .color(1f, .955f, .9f)
-            .intensity(if (dark) 45_000f else 70_000f)
+            .intensity(if (dark) 34_000f else 68_000f)
             .direction(dir[0], dir[1], dir[2])
-            .sunAngularRadius(2.2f)
+            .sunAngularRadius(if (dark) 1.4f else 2.0f)
             .castShadows(true)
             .shadowOptions(
                 LightManager.ShadowOptions().apply {
@@ -177,7 +186,7 @@ internal class FilamentShelfRenderer(
             sh[3 + c] = ambient[c] * .25f // L1-1: brighter from above
             sh[6 + c] = ambient[c] * .45f // L10: brighter from the viewer's side (front fill)
         }
-        indirect = IndirectLight.Builder().irradiance(3, sh).intensity(if (dark) 12_000f else 28_000f).build(engine)
+        indirect = IndirectLight.Builder().irradiance(3, sh).intensity(if (dark) 15_500f else 28_000f).build(engine)
         scene.indirectLight = indirect
 
         textured = loadMaterial("shelf_textured", ::buildTextured)
@@ -190,10 +199,11 @@ internal class FilamentShelfRenderer(
         val boardMesh = boardMesh()
         boardVb = boardMesh.vb
         boardIb = boardMesh.ib
-        boardCount = boardMesh.ranges[1]
+        boardRanges = boardMesh.ranges
 
         boardMi = plain.createInstance().apply { color(this, if (dark) 0xFF2A2B31.toInt() else 0xFFEDE9E2.toInt(), .62f) }
         edgeMi = plain.createInstance().apply { color(this, 0xFFF1EDE5.toInt(), .85f) }
+        lipMi = plain.createInstance().apply { color(this, if (dark) 0xFF3B3C43.toInt() else 0xFFF8F6F1.toInt(), .5f) }
         backMi = plain.createInstance().apply { color(this, if (dark) 0xFF3A3B42.toInt() else 0xFFD8D3C9.toInt(), .8f) }
         pagesTexture = upload(pagesBitmap())
         pagesMi = textured.createInstance().apply {
@@ -203,10 +213,12 @@ internal class FilamentShelfRenderer(
             setParameter("clearCoatRoughness", .6f)
         }
         board = EntityManager.get().create()
-        RenderableManager.Builder(1)
+        RenderableManager.Builder(2)
             .boundingBox(Box(0f, 0f, 0f, 2000f, 6f, ShelfModel.SHELF_DEPTH / 2f))
-            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, boardVb, boardIb, 0, boardCount)
+            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, boardVb, boardIb, boardRanges[0], boardRanges[1])
             .material(0, boardMi)
+            .geometry(1, RenderableManager.PrimitiveType.TRIANGLES, boardVb, boardIb, boardRanges[2], boardRanges[3])
+            .material(1, lipMi)
             .castShadows(false)
             .receiveShadows(true)
             .build(engine, board)
@@ -265,7 +277,7 @@ internal class FilamentShelfRenderer(
             keep += b.id
             val e = books.getOrPut(b.id) { createBook() }
             if (b.textures !== e.source && b.textures != null) applyTextures(e, b.textures)
-            designTransform(cam, b.pose.x, b.pose.y, b.pose.z, b.pose.rotY, withTrack = true)
+            designTransform(cam, b.pose.x, b.pose.y, b.pose.z, b.pose.rotY, withTrack = true, lean = b.pose.lean)
             setTransform(e.entity)
             if (!e.inScene) {
                 scene.addEntity(e.entity)
@@ -306,6 +318,7 @@ internal class FilamentShelfRenderer(
         z: Float,
         rotY: Float,
         withTrack: Boolean,
+        lean: Float = 0f,
     ) {
         android.opengl.Matrix.setIdentityM(m, 0)
         android.opengl.Matrix.translateM(m, 0, cam.rigX, cam.rigY, ShelfModel.RIG_Z)
@@ -314,6 +327,14 @@ internal class FilamentShelfRenderer(
         val tx = if (withTrack) x - lastPos * ShelfModel.GAP else x
         android.opengl.Matrix.translateM(m, 0, tx, y, z)
         if (rotY != 0f) android.opengl.Matrix.rotateM(m, 0, rotY, 0f, 1f, 0f)
+        if (lean != 0f) {
+            // Same pivot as ShelfCamera.book: the bottom corner on the side the book tips to.
+            val px = if (lean > 0f) ShelfModel.BOOK_W / 2f else -ShelfModel.BOOK_W / 2f
+            val py = ShelfModel.BOOK_H / 2f
+            android.opengl.Matrix.translateM(m, 0, px, py, 0f)
+            android.opengl.Matrix.rotateM(m, 0, lean, 0f, 0f, 1f)
+            android.opengl.Matrix.translateM(m, 0, -px, -py, 0f)
+        }
         // F · M · F with F = diag(1, -1, 1, 1).
         for (col in 0 until 4) {
             for (row in 0 until 4) {
@@ -394,7 +415,7 @@ internal class FilamentShelfRenderer(
         EntityManager.get().destroy(board)
         engine.destroyEntity(sun)
         EntityManager.get().destroy(sun)
-        for (mi in listOf(boardMi, pagesMi, edgeMi, backMi)) engine.destroyMaterialInstance(mi)
+        for (mi in listOf(boardMi, lipMi, pagesMi, edgeMi, backMi)) engine.destroyMaterialInstance(mi)
         engine.destroyTexture(pagesTexture)
         engine.destroyVertexBuffer(bookVb)
         engine.destroyIndexBuffer(bookIb)
@@ -654,10 +675,17 @@ internal class FilamentShelfRenderer(
         return mb.build(engine)
     }
 
+    /** The board, with its front top edge eased off by a small chamfer that catches the key light. */
     private fun boardMesh(): Mesh {
-        val mb = MeshBuilder(1)
+        val mb = MeshBuilder(2)
         val hd = ShelfModel.SHELF_DEPTH / 2f
-        mb.box(-2000f, -5f, -hd, 2000f, 5f, hd, px = 0, nx = 0, py = 0, ny = 0, pz = 0, nz = 0)
+        val c = 1.6f
+        val x0 = -2000f
+        val x1 = 2000f
+        mb.box(x0, -5f, -hd, x1, 5f, hd - c, px = 0, nx = 0, py = 0, ny = 0, pz = -1, nz = 0)
+        mb.box(x0, -5f, hd - c, x1, 5f - c, hd, px = 0, nx = 0, py = -1, ny = 0, pz = 0, nz = -1)
+        val k = 1f / sqrt(2f)
+        mb.quad(1, floatArrayOf(x0, 5f, hd - c, x1, 5f, hd - c, x1, 5f - c, hd, x0, 5f - c, hd), floatArrayOf(0f, k, k), floatArrayOf(1f, 0f, 0f))
         return mb.build(engine)
     }
 
