@@ -321,6 +321,21 @@ internal fun ShelfHome(
             }
         }
     }
+    // 书架3 「书斋」: time-of-day light, the opening, phone tilt, books just read sitting proud.
+    val mood = remember(dark) { ShelfMood.of(dark, java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) }
+    val introState = rememberShelfIntro(filament && !reducedMotion, mood == ShelfMood.NIGHT)
+    val tilt = rememberShelfTilt(filament && !reducedMotion)
+    val proud = remember(games) { ShelfStudy.proud(games) }
+    val proudNow by rememberUpdatedState(proud)
+    fun poseOf(
+        i: Int,
+        pos: Float,
+        t: Float,
+        reducedNow: Boolean,
+    ): ShelfPose {
+        val introFocus = ShelfMotion.smooth((introState.value - .42f) / .44f)
+        return ShelfMotion.pose(i, pos, t, reducedNow, scroll.focus * introFocus, proudNow.getOrElse(i) { 0f })
+    }
     val contactShadow = remember(dark) { shadowBitmap(if (dark) ShelfSurfaceInk.DARK.shadowColor else ShelfSurfaceInk.LIGHT.shadowColor, soft = false) }
     val softShadow = remember(dark) { shadowBitmap(if (dark) ShelfSurfaceInk.DARK.shadowColor else ShelfSurfaceInk.LIGHT.shadowColor, soft = true) }
     val pages = remember { pagesBitmap() }
@@ -351,19 +366,38 @@ internal fun ShelfHome(
     val context = LocalContext.current
     val gamesNow by rememberUpdatedState(games)
     val texturesNow by rememberUpdatedState(textures)
+    val infosNow by rememberUpdatedState(infos)
     val filamentRenderer =
         if (filament) {
-            remember(dark) {
-                FilamentShelfRenderer.createOrNull(context.applicationContext, dark) {
+            remember(dark, mood) {
+                FilamentShelfRenderer.createOrNull(context.applicationContext, dark, mood) {
                     val pos = scroll.pos
                     val t = timeSec
                     val list = gamesNow
+                    val info = infosNow
                     val c = pos.roundToInt()
                     val books =
                         ((c - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c + ShelfModel.DRAW_RADIUS).coerceAtMost(list.lastIndex)).map { i ->
-                            FilamentShelfBook(list[i].id, ShelfMotion.pose(i, pos, t, reduced, scroll.focus), texturesNow[list[i].id])
+                            val share = info.getOrNull(i)?.share ?: 0f
+                            FilamentShelfBook(
+                                list[i].id,
+                                poseOf(i, pos, t, reduced),
+                                texturesNow[list[i].id],
+                                wear = ShelfStudy.wear(share),
+                                ribbon = if (list[i].totalPlayTime > 0L) share else -1f,
+                            )
                         }
-                    FilamentShelfFrame(pos, books)
+                    FilamentShelfFrame(
+                        pos = pos,
+                        books = books,
+                        lastIndex = list.lastIndex,
+                        timeSec = t,
+                        intro = introState.value,
+                        tiltX = tilt.x,
+                        tiltY = tilt.y,
+                        reduced = reduced,
+                        focus = scroll.focus * ShelfMotion.smooth((introState.value - .42f) / .44f),
+                    )
                 }
             }
         } else {
@@ -396,7 +430,7 @@ internal fun ShelfHome(
         val currentGames by rememberUpdatedState(games)
         val launch by rememberUpdatedState(actions.launchGame)
         Box(Modifier.fillMaxSize().hazeSource(localHaze)) {
-            Box(
+            if (filamentRenderer == null) Box(
                 Modifier.fillMaxSize().background(
                     Brush.radialGradient(
                         0f to bgCenter,
@@ -409,7 +443,7 @@ internal fun ShelfHome(
             )
             if (filamentRenderer != null) {
                 AndroidView(
-                    factory = { ctx -> TextureView(ctx).apply { isOpaque = false }.also { filamentRenderer.attach(it) } },
+                    factory = { ctx -> TextureView(ctx).apply { isOpaque = true }.also { filamentRenderer.attach(it) } },
                     modifier = Modifier.fillMaxSize().testTag("shelf-filament"),
                 )
             }
@@ -477,7 +511,7 @@ internal fun ShelfHome(
                     val c0 = pos.roundToInt()
                     lastFrame.clear()
                     for (i in (c0 - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(c0 + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        lastFrame += i to cam.book(ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus))
+                        lastFrame += i to cam.book(poseOf(i, pos, t, reducedMotion))
                     }
                     lastFrame.sortBy { it.second.depth }
                     return@Canvas
@@ -485,7 +519,7 @@ internal fun ShelfHome(
                 drawIntoCanvas { canvas ->
                     val nc = canvas.nativeCanvas
                     val sel = pos.roundToInt().coerceIn(0, games.lastIndex)
-                    val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus)
+                    val selPose = poseOf(sel, pos, t, reducedMotion)
                     // 1. Key light: a soft pool behind the selected book (a spot from above in the dark).
                     val glowAt = cam.point(selPose.x, selPose.y, selPose.z)
                     drawGlow(nc, glowAt[0], glowAt[1], size.width, size.height, glowColor.toArgb(), dark, selPose.turn)
@@ -496,7 +530,7 @@ internal fun ShelfHome(
                     val drawn = ArrayList<Pair<Int, ShelfBookQuads>>()
                     val poses = HashMap<Int, ShelfPose>()
                     for (i in (center - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(center + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        val pose = ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus)
+                        val pose = poseOf(i, pos, t, reducedMotion)
                         poses[i] = pose
                         drawn += i to cam.book(pose)
                     }
@@ -539,8 +573,12 @@ internal fun ShelfHome(
                     lastFrame.addAll(drawn)
                 }
             }
-            // Soft vignette that keeps the eye on the middle.
-            Box(
+            if (filamentRenderer != null) {
+                ShelfStudyAtmosphere(mood, frame, { timeSec }, { introState.value }, tilt)
+                ShelfStudyScrims(Color(ShelfMoodLook(mood).room))
+            }
+            // Soft vignette that keeps the eye on the middle (the 3D study has its own lens vignette).
+            if (filamentRenderer == null) Box(
                 Modifier.fillMaxSize().background(
                     Brush.radialGradient(
                         0f to Color.Transparent,
@@ -552,7 +590,22 @@ internal fun ShelfHome(
                 ),
             )
         }
-        AnimatedContent(
+        val studyDark = filamentRenderer != null && mood != ShelfMood.DAY
+        val uiDark = if (filamentRenderer != null) studyDark else dark
+        val uiText = if (filamentRenderer != null) (if (studyDark) Color(0xFFF3EEE6) else Color(0xFF1E1A16)) else textColor
+        if (filamentRenderer != null) {
+            ShelfStudyHeader(
+                info = infos[selected],
+                mood = mood,
+                textColor = uiText,
+                accent = Color(if (studyDark) swatches.lightVibrant else swatches.darkVibrant),
+                intro = introState.value,
+                width = if (frame.landscape) .42f else 1f,
+                startPad = 26.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
+                endPad = 18.dp + safeDrawingPadding.calculateRightPadding(layoutDirection),
+                topPad = safeDrawingPadding.calculateTopPadding() + 20.dp,
+            )
+        } else AnimatedContent(
             targetState = infos[selected].title,
             transitionSpec = {
                 (fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 5 }) togetherWith fadeOut(tween(160))
@@ -595,14 +648,14 @@ internal fun ShelfHome(
                     count = games.size,
                     scroll = scroll,
                     titleOf = { infos[it].title },
-                    textColor = textColor,
-                    dark = dark,
+                    textColor = uiText,
+                    dark = uiDark,
                     haze = localHaze,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(14.dp))
             }
-            FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
+            FrostedStartButton(uiDark, uiText, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
         }
     }
 }

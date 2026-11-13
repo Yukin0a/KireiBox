@@ -208,4 +208,29 @@ class ShelfHomeTest {
             assertTrue(r[1] > 0f && r[3] < 1f - ShelfModel.OBI_FRACTION + .01f)
         }
     }
+
+    @Test fun studyMoodFollowsThemeAndHour() {
+        assertEquals(ShelfMood.NIGHT, ShelfMood.of(dark = true, hour = 14))
+        assertEquals(ShelfMood.DAY, ShelfMood.of(dark = false, hour = 10))
+        assertEquals(ShelfMood.DUSK, ShelfMood.of(dark = false, hour = 17))
+        assertEquals(ShelfMood.DAY, ShelfMood.of(dark = false, hour = 23))
+    }
+
+    @Test fun recentlyReadBooksSitProudOnlyWhileStanding() {
+        val standing = ShelfMotion.pose(6, 3f, 0f, true, proud = 7f)
+        val plain = ShelfMotion.pose(6, 3f, 0f, true)
+        assertEquals(7f, standing.z - plain.z, 1e-3f)
+        // The chosen book ends in the same place either way.
+        assertEquals(ShelfMotion.pose(3, 3f, 0f, true).z, ShelfMotion.pose(3, 3f, 0f, true, proud = 7f).z, 1e-3f)
+    }
+
+    @Test fun decorHashIsStableAndInRange() {
+        for (k in -50..50) {
+            val h = FilamentStudyDecor.hash(1, k, 2)
+            assertTrue(h in 0f..1f)
+            assertEquals(h, FilamentStudyDecor.hash(1, k, 2), 0f)
+        }
+        assertEquals(0x3C00.toShort(), FilamentStudyLights.half(1f))
+        assertEquals(0x4000.toShort(), FilamentStudyLights.half(2f))
+    }
 }

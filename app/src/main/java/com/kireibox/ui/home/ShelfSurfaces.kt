@@ -85,6 +85,36 @@ internal object ShelfSurfaces {
         return encode(h, size, strength = 2.4f, albedo = .9f)
     }
 
+    /**
+     * Tileable wood grain, 0..1 per pixel, [w] along the grain by [h] across it: long gently
+     * wandering growth rings with darker latewood lines, fine pores and an occasional figure.
+     */
+    fun woodGrain(
+        w: Int = 512,
+        h: Int = 128,
+    ): FloatArray {
+        val warp = Lattice(w, 4, 31)
+        val warpY = Lattice(h, 4, 32)
+        val pores = Lattice(w, 256, 33)
+        val figure = Lattice(w, 8, 34)
+        val out = FloatArray(w * h)
+        val rings = 9f
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val fx = x.toFloat()
+                val fy = y.toFloat()
+                // Ring coordinate across the board, pushed around along the grain.
+                val r = fy / h * rings + 1.6f * (warp.at(fx, fy * w / h.toFloat()) - .5f) + .6f * (warpY.at(fy, fx * h / w.toFloat()) - .5f)
+                val ring = r - floor(r)
+                val late = kotlin.math.exp(-((ring - .78f) * (ring - .78f)) / .006f)
+                val pore = pores.at(fx, fy * 16f)
+                val fig = figure.at(fx, fy * 4f)
+                out[y * w + x] = (.18f + .5f * late + .22f * (pore * pore) + .1f * fig).coerceIn(0f, 1f)
+            }
+        }
+        return out
+    }
+
     /** Height field → packed normal + albedo-variation map. */
     private fun encode(
         h: FloatArray,
@@ -121,7 +151,7 @@ internal object ShelfSurfaces {
     }
 
     /** Tileable smooth value noise on a [cells]-per-tile lattice; coordinates are in tile pixels. */
-    private class Lattice(
+    internal class Lattice(
         private val size: Int,
         private val cells: Int,
         seed: Long,

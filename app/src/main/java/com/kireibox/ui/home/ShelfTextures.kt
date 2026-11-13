@@ -36,6 +36,8 @@ internal class ShelfTextures(
     val cover: Bitmap,
     val spine: Bitmap,
     val swatches: ShelfSwatches,
+    /** White where the spine is hot-foil stamped (title, marks, brand); used by the 3D material only. */
+    val spineFoil: Bitmap? = null,
     /** The paper label on the spine as a uv rect (u0, v0, u1, v1, v down), for the 3D material. */
     val spineLabel: FloatArray = floatArrayOf(0f, 0f, 0f, 0f),
 )
@@ -127,10 +129,12 @@ internal object ShelfTexturePainter {
     ): ShelfTextures {
         val k = pxPerUnit.coerceIn(1f, 3.5f)
         val ink = ShelfInk(dark, swatches)
+        val foil = Bitmap.createBitmap((ShelfModel.BOOK_W * k).roundToInt(), (ShelfModel.BOOK_H * k).roundToInt(), Bitmap.Config.ARGB_8888)
         return ShelfTextures(
             cover = paintCover(info, cover, swatches, variant, ink, k),
-            spine = paintSpine(info, cover, swatches, variant, ink, k),
+            spine = paintSpine(info, cover, swatches, variant, ink, k, Canvas(foil)),
             swatches = swatches,
+            spineFoil = foil,
             spineLabel = ShelfSpineLayout.labelUv(variant),
         )
     }
@@ -332,7 +336,9 @@ internal object ShelfTexturePainter {
         variant: ShelfVariant,
         ink: ShelfInk,
         k: Float,
+        foil: Canvas,
     ): Bitmap {
+        foil.drawColor(Color.BLACK)
         val w = (ShelfModel.BOOK_W * k).roundToInt()
         val h = (ShelfModel.BOOK_H * k).roundToInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -363,6 +369,10 @@ internal object ShelfTexturePainter {
                 c.drawCircle(cx, y + markR, markR + .17f * em, ring)
                 val mk = text(ink.accent, .62f * em, serif).apply { textAlign = Paint.Align.CENTER }
                 c.drawText("K", cx, y + markR + mk.textSize * .36f, mk)
+                val whiteRing = Paint(ring).apply { color = Color.WHITE }
+                foil.drawCircle(cx, y + markR, markR, whiteRing)
+                foil.drawCircle(cx, y + markR, markR + .17f * em, whiteRing)
+                foil.drawText("K", cx, y + markR + mk.textSize * .36f, Paint(mk).apply { color = Color.WHITE })
                 y += markR * 2 + .45f * em + .17f * em
                 // Bottom: 游玩 N 小时 (author line) and No.xx.
                 val code = text(ink.sub, .36f * em, mono).apply { textAlign = Paint.Align.CENTER }
@@ -379,6 +389,7 @@ internal object ShelfTexturePainter {
                 y += .65f * em
                 val sq = .55f * em
                 c.drawRect(cx - sq / 2, y, cx + sq / 2, y + sq, paint(ink.accent))
+                foil.drawRect(cx - sq / 2, y, cx + sq / 2, y + sq, paint(Color.WHITE))
                 y += sq + .5f * em
                 // Bottom: accent rule over a big serif index.
                 val ix = text(ink.ink, 1.15f * em, serif, -.02f).apply { textAlign = Paint.Align.CENTER }
@@ -392,12 +403,15 @@ internal object ShelfTexturePainter {
         }
         val step = titlePaint.textSize * 1.16f
         val slots = floor((bottomBlock - y) / step).toInt()
-        drawStack(c, ShelfText.fitVertical(info.title, slots), cx, y, step, titlePaint)
+        val titleChars = ShelfText.fitVertical(info.title, slots)
+        drawStack(c, titleChars, cx, y, step, titlePaint)
+        drawStack(foil, titleChars, cx, y, step, Paint(titlePaint).apply { color = Color.WHITE })
         // Obi band on the spine.
         c.drawRect(0f, h - obh, wf, h.toFloat(), paint(ink.label))
         c.drawRect(0f, h - obh, wf, h - obh + max(1f, .5f * k), paint(0x14000000))
         val brand = text(ink.sub, .34f * em, mono).apply { textAlign = Paint.Align.CENTER }
         drawStack(c, "KIREI".map { it.toString() }, cx, h - obh + (obh - 5 * brand.textSize * 1.25f) / 2f, brand.textSize * 1.25f, brand)
+        drawStack(foil, "KIREI".map { it.toString() }, cx, h - obh + (obh - 5 * brand.textSize * 1.25f) / 2f, brand.textSize * 1.25f, Paint(brand).apply { color = Color.WHITE })
         // Rounded-spine shading across the whole spine.
         c.drawRect(0f, 0f, wf, h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, wf, 0f, intArrayOf(0x33000000, 0x0FFFFFFF, 0x03FFFFFF, 0x36000000), floatArrayOf(0f, .4f, .62f, 1f), Shader.TileMode.CLAMP) })
         matteFinish(c, wf, h.toFloat(), em, lift = false)
