@@ -154,7 +154,10 @@ internal class ShelfBookQuads(
     val spine: ShelfQuad?,
     val top: ShelfQuad?,
     val back: ShelfQuad?,
-    val shadow: ShelfQuad,
+    /** Tight, dark occlusion right under the book. */
+    val contact: ShelfQuad,
+    /** Wide penumbra, pushed away from the key light (to the right and back). */
+    val soft: ShelfQuad,
     val depth: Float,
 )
 
@@ -277,27 +280,32 @@ internal class ShelfCamera(
         val cover = quad(face(-hw, -hh, -hd, -hw, -hh, hd, -hw, hh, hd, -hw, hh, -hd), dir(-1f, 0f, 0f))
         val back = quad(face(hw, -hh, hd, hw, -hh, -hd, hw, hh, -hd, hw, hh, hd), dir(1f, 0f, 0f))
         val top = quad(face(-hw + 1.2f, -hh + 1.6f, -hd + 1.2f, hw - 1.2f, -hh + 1.6f, -hd + 1.2f, hw - 1.2f, -hh + 1.6f, hd - 1.4f, -hw + 1.2f, -hh + 1.6f, hd - 1.4f), dir(0f, -1f, 0f))
-        // Contact shadow on the shelf top, under the book's footprint.
-        val sw = (ShelfModel.BOOK_W + 36f) / 2f
-        val sd = (ShelfModel.BOOK_D + 22f) / 2f
+        // Shadows lie on the shelf top. The key light comes from the upper left and front, so the
+        // penumbra falls to the right and back, further the higher the book floats.
         val footY = -.2f
-        val sh = FloatArray(12)
-        fun foot(lx: Float, lz: Float, at: Int) {
-            sh[at] = lx * c + lz * s + pose.x
-            sh[at + 1] = footY
-            sh[at + 2] = -lx * s + lz * c + pose.z
+        fun footprint(halfW: Float, halfD: Float, offX: Float, offZ: Float): ShelfQuad {
+            val sh = FloatArray(12)
+            fun foot(lx: Float, lz: Float, at: Int) {
+                sh[at] = lx * c + lz * s + pose.x + offX
+                sh[at + 1] = footY
+                sh[at + 2] = -lx * s + lz * c + pose.z + offZ
+            }
+            foot(-halfW, -halfD, 0)
+            foot(halfW, -halfD, 3)
+            foot(halfW, halfD, 6)
+            foot(-halfW, halfD, 9)
+            return quad(sh, floatArrayOf(0f, -1f, 0f))
         }
-        foot(-sw, -sd, 0)
-        foot(sw, -sd, 3)
-        foot(sw, sd, 6)
-        foot(-sw, sd, 9)
-        val shadow = quad(sh, floatArrayOf(0f, -1f, 0f))
+        val lift = pose.turn
+        val contact = footprint(hw + 4f, hd + 4f, 1.5f, -1f)
+        val soft = footprint(hw + 22f + lift * 18f, hd + 16f + lift * 14f, 9f + lift * 10f, -7f - lift * 6f)
         return ShelfBookQuads(
             cover = cover.takeIf { it.signedArea() > 0f },
             spine = spine.takeIf { it.signedArea() > 0f },
             top = top.takeIf { it.signedArea() > 0f },
             back = back.takeIf { it.signedArea() > 0f },
-            shadow = shadow,
+            contact = contact,
+            soft = soft,
             depth = (spine.depth + cover.depth + back.depth) / 3f,
         )
     }

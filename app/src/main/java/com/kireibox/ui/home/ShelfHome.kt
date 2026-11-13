@@ -253,8 +253,9 @@ internal fun ShelfHome(
             }
         }
     }
-    val shadowBitmap = remember { ShelfTexturePainter.shadowBitmap() }
-    val glossBitmap = remember { glossBitmap() }
+    val contactShadow = remember(dark) { shadowBitmap(if (dark) ShelfSurfaceInk.DARK.shadowColor else ShelfSurfaceInk.LIGHT.shadowColor, soft = false) }
+    val softShadow = remember(dark) { shadowBitmap(if (dark) ShelfSurfaceInk.DARK.shadowColor else ShelfSurfaceInk.LIGHT.shadowColor, soft = true) }
+    val pages = remember { pagesBitmap() }
     val selectedGame = games[selected]
     val swatches = textures[selectedGame.id]?.swatches ?: ShelfPalette.DEFAULT
     // Light: warm paper with a breath of the cover's light muted tone. Dark: near-black lifted by the dark muted tone.
@@ -391,16 +392,20 @@ internal fun ShelfHome(
                         drawn += i to cam.book(pose)
                     }
                     drawn.sortBy { it.second.depth }
-                    // 3. Contact shadows, plus a wide soft drop shadow under the lifted book.
+                    // 3. Shadows: a wide penumbra away from the light, then tight contact occlusion that
+                    //    fades as the selected book lifts off the board.
                     val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
                     for ((i, q) in drawn) {
                         val p = poses.getValue(i)
-                        shadowPaint.alpha = ((ink.shadowAlpha - p.turn * .3f) * 255).roundToInt().coerceIn(0, 255)
-                        mapBitmap(nc, shadowBitmap, q.shadow, shadowPaint)
-                        if (p.turn > .01f) {
-                            shadowPaint.alpha = (ink.dropAlpha * p.turn * 255).roundToInt().coerceIn(0, 255)
-                            mapBitmap(nc, shadowBitmap, q.shadow.scaled(1.75f), shadowPaint)
-                        }
+                        shadowPaint.alpha = (ink.softAlpha * (.7f + .3f * p.turn) * 255).roundToInt().coerceIn(0, 255)
+                        mapBitmap(nc, softShadow, q.soft, shadowPaint)
+                    }
+                    for ((i, q) in drawn) {
+                        val p = poses.getValue(i)
+                        val a = ink.contactAlpha * (1f - p.turn * .85f)
+                        if (a < .01f) continue
+                        shadowPaint.alpha = (a * 255).roundToInt().coerceIn(0, 255)
+                        mapBitmap(nc, contactShadow, q.contact, shadowPaint)
                     }
                     // 4. Books, far to near.
                     val dimK = if (dark) .24f else .06f
@@ -409,16 +414,16 @@ internal fun ShelfHome(
                         val p = poses.getValue(i)
                         val tex = textures[games[i].id]
                         val dim = dimK * (1f - p.near)
-                        q.back?.let { fillQuad(nc, it, ink.back); shade(nc, it, dim) }
-                        q.top?.let { fillQuad(nc, it, ink.pages); shade(nc, it, dim) }
+                        val ao = 1f - p.turn
+                        q.back?.let { fillQuad(nc, it, ink.back); lightFace(nc, it, dim, ao) }
+                        q.top?.let { mapBitmap(nc, pages, it, bitmapPaint); lightFace(nc, it, dim, 0f) }
                         q.spine?.let {
                             if (tex != null) mapBitmap(nc, tex.spine, it, bitmapPaint) else fillQuad(nc, it, ink.placeholder)
-                            shade(nc, it, dim * 1.3f)
+                            lightFace(nc, it, dim * 1.3f, ao)
                         }
                         q.cover?.let {
                             if (tex != null) mapBitmap(nc, tex.cover, it, bitmapPaint) else fillQuad(nc, it, ink.placeholder)
-                            shade(nc, it, dim)
-                            if (p.turn > .02f && !reducedMotion) drawGloss(nc, glossBitmap, it, p.turn, sin(t * .7f))
+                            lightFace(nc, it, dim, ao)
                         }
                     }
                     lastFrame.clear()

@@ -120,8 +120,10 @@ internal class ShelfSurfaceInk(
     val pages: Int,
     val back: Int,
     val placeholder: Int,
-    val shadowAlpha: Float,
-    val dropAlpha: Float,
+    /** Shadow ink: warm brown on the light page (a grey-black shadow reads as dirt there), black in the dark. */
+    val shadowColor: Int,
+    val contactAlpha: Float,
+    val softAlpha: Float,
 ) {
     companion object {
         val LIGHT =
@@ -134,8 +136,9 @@ internal class ShelfSurfaceInk(
                 pages = 0xFFF3EEE3.toInt(),
                 back = 0xFFD9D6CF.toInt(),
                 placeholder = 0xFFD2CFC8.toInt(),
-                shadowAlpha = .5f,
-                dropAlpha = .22f,
+                shadowColor = 0xFF5B4737.toInt(),
+                contactAlpha = .5f,
+                softAlpha = .26f,
             )
         val DARK =
             ShelfSurfaceInk(
@@ -147,8 +150,9 @@ internal class ShelfSurfaceInk(
                 pages = 0xFFCFC9BC.toInt(),
                 back = 0xFF2A2B30.toInt(),
                 placeholder = 0xFF2E2F35.toInt(),
-                shadowAlpha = .8f,
-                dropAlpha = .5f,
+                shadowColor = 0xFF000000.toInt(),
+                contactAlpha = .85f,
+                softAlpha = .55f,
             )
     }
 }
@@ -157,7 +161,6 @@ private val quadPath = Path()
 private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 private val gradPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 private val quadMatrix = Matrix()
-private val glossPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN) }
 
 private fun quadToPath(q: ShelfQuad): Path {
     quadPath.reset()
@@ -169,16 +172,6 @@ private fun quadToPath(q: ShelfQuad): Path {
     return quadPath
 }
 
-internal fun ShelfQuad.scaled(f: Float): ShelfQuad {
-    val cx = (pts[0] + pts[2] + pts[4] + pts[6]) / 4f
-    val cy = (pts[1] + pts[3] + pts[5] + pts[7]) / 4f
-    val out = FloatArray(8)
-    for (i in 0 until 4) {
-        out[i * 2] = cx + (pts[i * 2] - cx) * f
-        out[i * 2 + 1] = cy + (pts[i * 2 + 1] - cy) * f
-    }
-    return ShelfQuad(out, depth, light)
-}
 
 internal fun fillQuad(
     c: NativeCanvas,
@@ -222,7 +215,7 @@ internal fun drawGlow(
     turn: Float,
 ) {
     val r = max(w, h) * (if (dark) .42f else .5f)
-    val a = if (dark) .2f + .1f * turn else .75f
+    val a = if (dark) .2f + .1f * turn else .5f
     val inner = android.graphics.Color.argb((a * 255).roundToInt(), android.graphics.Color.red(color), android.graphics.Color.green(color), android.graphics.Color.blue(color))
     val clear = inner and 0x00FFFFFF
     gradPaint.shader = RadialGradient(x, y, r, intArrayOf(inner, clear), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
@@ -241,57 +234,74 @@ internal fun drawGlow(
     gradPaint.shader = null
 }
 
-/** Specular sweep across the jacket as it turns towards the viewer, then a slow idle drift. */
-internal fun drawGloss(
-    c: NativeCanvas,
-    gloss: Bitmap,
-    q: ShelfQuad,
-    turn: Float,
-    drift: Float,
-) {
-    val third = gloss.width / 3f
-    val h = gloss.height.toFloat()
-    // Window into the 3×-wide gloss strip: the band crosses the jacket while it turns.
-    val ox = third * (2f - 1.75f * turn + drift * .06f)
-    val ok = quadMatrix.setPolyToPoly(floatArrayOf(ox, 0f, ox + third, 0f, ox + third, h, ox, h), 0, q.pts, 0, 4)
-    if (!ok) return
-    c.save()
-    c.clipPath(quadToPath(q))
-    glossPaint.alpha = (110 * (.35f + .65f * turn)).roundToInt()
-    c.drawBitmap(gloss, quadMatrix, glossPaint)
-    c.restore()
-}
-
-internal fun glossBitmap(): Bitmap {
-    val w = 192
-    val h = 128
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    p.shader =
-        LinearGradient(
-            w * .38f,
-            0f,
-            w * .62f,
-            h.toFloat(),
-            intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0xB3FFFFFF.toInt(), 0x00FFFFFF, 0x00FFFFFF),
-            floatArrayOf(0f, .42f, .5f, .58f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    NativeCanvas(bmp).drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
-    return bmp
-}
-
-/** Lambert-ish shading from the face's light term plus the "not selected" dim. */
-internal fun shade(
+/**
+ * Matte lighting for one face: a flat Lambert term (plus the "not selected" dim), a gentle falloff
+ * away from the upper-left key light, ambient occlusion where the face meets the shelf, and a
+ * hairline that keeps the book's edges crisp. No specular: printed paper is matte.
+ */
+internal fun lightFace(
     c: NativeCanvas,
     q: ShelfQuad,
     dim: Float,
+    ao: Float,
 ) {
-    val lightShade = (1f - q.light.coerceIn(0f, 1f)) * .32f
+    val path = quadToPath(q)
+    val p = q.pts
+    val lightShade = (1f - q.light.coerceIn(0f, 1f)) * .22f
     val a = 1f - (1f - lightShade) * (1f - dim)
-    if (a < .004f) return
-    fillPaint.color = android.graphics.Color.argb((a * 255).roundToInt().coerceIn(0, 255), 0, 0, 0)
-    c.drawPath(quadToPath(q), fillPaint)
+    if (a > .004f) {
+        fillPaint.color = android.graphics.Color.argb((a * 255).roundToInt().coerceIn(0, 255), 0, 0, 0)
+        c.drawPath(path, fillPaint)
+    }
+    gradPaint.shader = LinearGradient(p[0], p[1], p[4], p[5], 0x00000000, 0x1A000000, Shader.TileMode.CLAMP)
+    c.drawPath(path, gradPaint)
+    if (ao > .01f) {
+        val bx = (p[4] + p[6]) / 2f
+        val by = (p[5] + p[7]) / 2f
+        val tx = bx + ((p[0] + p[2]) / 2f - bx) * .16f
+        val ty = by + ((p[1] + p[3]) / 2f - by) * .16f
+        gradPaint.shader = LinearGradient(bx, by, tx, ty, android.graphics.Color.argb((ao * .3f * 255).roundToInt(), 0, 0, 0), 0, Shader.TileMode.CLAMP)
+        c.drawPath(path, gradPaint)
+    }
+    gradPaint.shader = null
+    fillPaint.style = Paint.Style.STROKE
+    fillPaint.strokeWidth = 1f
+    fillPaint.color = 0x24000000
+    c.drawPath(path, fillPaint)
+    fillPaint.style = Paint.Style.FILL
+}
+
+/** A soft elliptical shadow in [color]; [soft] spreads the falloff for the penumbra. */
+internal fun shadowBitmap(
+    color: Int,
+    soft: Boolean,
+): Bitmap {
+    val s = 128
+    val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    fun ink(alpha: Float) = (color and 0x00FFFFFF) or ((alpha * 255).roundToInt() shl 24)
+    val (alphas, stops) =
+        if (soft) {
+            floatArrayOf(1f, .62f, .3f, .1f, 0f) to floatArrayOf(0f, .3f, .55f, .8f, 1f)
+        } else {
+            floatArrayOf(1f, .88f, .5f, .14f, 0f) to floatArrayOf(0f, .45f, .7f, .88f, 1f)
+        }
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.shader = RadialGradient(s / 2f, s / 2f, s / 2f, alphas.map { ink(it) }.toIntArray(), stops, Shader.TileMode.CLAMP)
+    NativeCanvas(bmp).drawRect(0f, 0f, s.toFloat(), s.toFloat(), p)
+    return bmp
+}
+
+/** The page block seen from above: fine cream leaves, a little darker towards the spine. */
+internal fun pagesBitmap(): Bitmap {
+    val w = 64
+    val h = 16
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = NativeCanvas(bmp)
+    val light = Paint().apply { color = 0xFFF6F1E6.toInt() }
+    val dark = Paint().apply { color = 0xFFE2D9C8.toInt() }
+    for (x in 0 until w) c.drawRect(x.toFloat(), 0f, x + 1f, h.toFloat(), if (x % 2 == 0) light else dark)
+    c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0x14000000, 0x00000000, Shader.TileMode.CLAMP) })
+    return bmp
 }
 
 internal fun mapBitmap(

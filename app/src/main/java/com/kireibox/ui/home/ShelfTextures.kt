@@ -110,6 +110,40 @@ internal object ShelfTexturePainter {
 
     private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
+    /** Fine paper grain: a fixed noise tile of faint light and dark specks. */
+    private val grain: Bitmap by lazy {
+        val n = 96
+        val rnd = java.util.Random(7)
+        val px = IntArray(n * n) {
+            val v = rnd.nextInt(256)
+            when {
+                v > 214 -> ((v - 214) * 9 / 41 shl 24) or 0xFFFFFF
+                v < 42 -> ((42 - v) * 10 / 42) shl 24
+                else -> 0
+            }
+        }
+        Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * Turns a printed surface matte: lifts the blacks a little (ink on uncoated stock never reaches
+     * pure black), adds paper grain, a catch-light on the top edge and a soft darkening on the others.
+     */
+    private fun matteFinish(
+        c: Canvas,
+        w: Float,
+        h: Float,
+        em: Float,
+        lift: Boolean,
+    ) {
+        if (lift) c.drawRect(0f, 0f, w, h, paint(0x0DF4EFE6))
+        c.drawRect(0f, 0f, w, h, Paint().apply { shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
+        val e = .28f * em
+        c.drawRect(0f, 0f, w, e, Paint().apply { shader = LinearGradient(0f, 0f, 0f, e, 0x40FFFFFF, 0, Shader.TileMode.CLAMP) })
+        c.drawRect(0f, h - e, w, h, Paint().apply { shader = LinearGradient(0f, h - e, 0f, h, 0, 0x26000000, Shader.TileMode.CLAMP) })
+        c.drawRect(0f, 0f, e, h, Paint().apply { shader = LinearGradient(0f, 0f, e, 0f, 0x1A000000, 0, Shader.TileMode.CLAMP) })
+    }
+
     private fun text(
         color: Int,
         sizePx: Float,
@@ -167,6 +201,7 @@ internal object ShelfTexturePainter {
         // Light from the left, hinge crease on the right (the spine side of a right-bound bunko).
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(0x14FFFFFF, 0, 0, 0x1F000000), floatArrayOf(0f, .3f, .9f, 1f), Shader.TileMode.CLAMP) })
         c.drawRect(w - .45f * em, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(w - .45f * em, 0f, w.toFloat(), 0f, 0, 0x59000000, Shader.TileMode.CLAMP) })
+        matteFinish(c, w.toFloat(), h.toFloat(), em, lift = true)
         val obh = ShelfModel.obiHeight * k
         val top = h - obh
         c.save()
@@ -178,7 +213,10 @@ internal object ShelfTexturePainter {
             ShelfVariant.LAYERED -> obiLayered(c, info, ink, w.toFloat(), obh, em, k)
         }
         // A soft top sheen, as on a printed paper band.
-        c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { shader = LinearGradient(0f, 0f, 0f, obh, intArrayOf(0x1FFFFFFF, 0, 0x0F000000), floatArrayOf(0f, .3f, 1f), Shader.TileMode.CLAMP) })
+        c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { shader = LinearGradient(0f, 0f, 0f, obh, intArrayOf(0x14FFFFFF, 0, 0x0F000000), floatArrayOf(0f, .3f, 1f), Shader.TileMode.CLAMP) })
+        c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
+        // The obi is a separate band: a thin shadow line where it wraps over the jacket.
+        c.drawRect(0f, 0f, w.toFloat(), max(1f, .9f * k), paint(0x2E000000))
         c.restore()
         return bmp
     }
@@ -337,7 +375,8 @@ internal object ShelfTexturePainter {
         val brand = text(ink.sub, .34f * em, mono).apply { textAlign = Paint.Align.CENTER }
         drawStack(c, "KIREI".map { it.toString() }, cx, h - obh + (obh - 5 * brand.textSize * 1.25f) / 2f, brand.textSize * 1.25f, brand)
         // Rounded-spine shading across the whole spine.
-        c.drawRect(0f, 0f, wf, h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, wf, 0f, intArrayOf(0x38000000, 0x29FFFFFF, 0x05FFFFFF, 0x38000000), floatArrayOf(0f, .38f, .62f, 1f), Shader.TileMode.CLAMP) })
+        c.drawRect(0f, 0f, wf, h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, wf, 0f, intArrayOf(0x33000000, 0x0FFFFFFF, 0x03FFFFFF, 0x36000000), floatArrayOf(0f, .4f, .62f, 1f), Shader.TileMode.CLAMP) })
+        matteFinish(c, wf, h.toFloat(), em, lift = false)
         return bmp
     }
 
@@ -355,19 +394,5 @@ internal object ShelfTexturePainter {
             c.drawText(ch, cx, baseline, p)
             baseline += step
         }
-    }
-
-    /** A soft radial blob used for contact shadows. */
-    fun shadowBitmap(): Bitmap {
-        val s = 96
-        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
-        Canvas(bmp).drawRect(
-            0f,
-            0f,
-            s.toFloat(),
-            s.toFloat(),
-            Paint().apply { shader = RadialGradient(s / 2f, s / 2f, s / 2f, intArrayOf(0xFF000000.toInt(), 0x00000000), null, Shader.TileMode.CLAMP) },
-        )
-        return bmp
     }
 }
