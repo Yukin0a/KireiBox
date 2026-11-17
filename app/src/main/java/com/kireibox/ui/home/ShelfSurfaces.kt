@@ -122,7 +122,10 @@ internal object ShelfSurfaces {
         val out = IntArray(size * size)
         for (y in 0 until size) {
             for (x in 0 until size) {
-                fun at(ix: Int, iy: Int) = (h[Math.floorMod(iy, size) * size + Math.floorMod(ix, size)] - lo) / span
+                fun at(
+                    ix: Int,
+                    iy: Int
+                ) = (h[Math.floorMod(iy, size) * size + Math.floorMod(ix, size)] - lo) / span
                 val dx = (at(x + 1, y) - at(x - 1, y)) * strength
                 val dy = (at(x, y + 1) - at(x, y - 1)) * strength
                 val l = sqrt(dx * dx + dy * dy + 1f)
@@ -146,7 +149,11 @@ internal object ShelfSurfaces {
         private val cells: Int,
         seed: Long,
     ) {
-        private val v = FloatArray(cells * cells).also { arr -> val r = java.util.Random(seed); for (i in arr.indices) arr[i] = r.nextFloat() }
+        private val v =
+            FloatArray(cells * cells).also { arr ->
+                val r = java.util.Random(seed)
+                for (i in arr.indices) arr[i] = r.nextFloat()
+            }
 
         fun at(
             x: Float,

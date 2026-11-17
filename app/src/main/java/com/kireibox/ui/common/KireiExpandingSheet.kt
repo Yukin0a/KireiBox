@@ -158,6 +158,7 @@ internal fun KireiExpandingSheet(
             val full by remember { derivedStateOf { expansion >= .999f } }
             val pageLike by remember { derivedStateOf { expansion > .5f } }
             LaunchedEffect(full) { if (full) haptics.tick() }
+
             fun settle(velocityY: Float) {
                 scope.launch {
                     val target = ExpandingSheetStops.target(top.value, velocityY, peekTop, windowHeight)
@@ -170,6 +171,7 @@ internal fun KireiExpandingSheet(
                     }
                 }
             }
+
             fun close() {
                 if (closing[0]) return
                 closing[0] = true
@@ -178,6 +180,7 @@ internal fun KireiExpandingSheet(
                     onDismiss()
                 }
             }
+
             fun dragBy(dy: Float) {
                 scope.launch { top.snapTo((top.value + dy).coerceIn(0f, windowHeight)) }
             }

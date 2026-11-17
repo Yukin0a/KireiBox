@@ -150,6 +150,7 @@ internal object ShelfMotion {
         val rest = 1f - clamp01(a * 2f)
         val zJitter = rest * jitter(index, 1) * 1.6f
         val rotJitter = rest * jitter(index, 2) * .7f
+
         // Lean into an emptied neighbour slot, once that neighbour has mostly left the row.
         fun gone(j: Int) = smooth((pullOf(nearness(j, pos, focus)) - .35f) / .55f)
         val lean = if (p1 > .05f) 0f else LEAN_DEG * (gone(index + 1) - gone(index - 1)) * (1f - p1 * 20f).coerceIn(0f, 1f)
@@ -341,9 +342,20 @@ internal class ShelfQuad(
         for (i in 0 until 4) {
             val j = (i + 1) % 4
             val cross = (pts[j * 2] - pts[i * 2]) * (y - pts[i * 2 + 1]) - (pts[j * 2 + 1] - pts[i * 2 + 1]) * (x - pts[i * 2])
-            val s = if (cross > 0f) 1 else if (cross < 0f) -1 else 0
+            val s =
+                if (cross > 0f) {
+                    1
+                } else if (cross < 0f) {
+                    -1
+                } else {
+                    0
+                }
             if (s == 0) continue
-            if (sign == 0) sign = s else if (s != sign) return false
+            if (sign == 0) {
+                sign = s
+            } else if (s != sign) {
+                return false
+            }
         }
         return true
     }
@@ -489,9 +501,21 @@ internal class ShelfCamera(
         for (i in 0 until 4) {
             rig(corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2], tmp)
             when (i) {
-                0 -> { world[0] = tmp[0]; world[1] = tmp[1]; world[2] = tmp[2] }
-                1 -> { world[3] = tmp[0]; world[4] = tmp[1]; world[5] = tmp[2] }
-                3 -> { world[6] = tmp[0]; world[7] = tmp[1]; world[8] = tmp[2] }
+                0 -> {
+                    world[0] = tmp[0]
+                    world[1] = tmp[1]
+                    world[2] = tmp[2]
+                }
+                1 -> {
+                    world[3] = tmp[0]
+                    world[4] = tmp[1]
+                    world[5] = tmp[2]
+                }
+                3 -> {
+                    world[6] = tmp[0]
+                    world[7] = tmp[1]
+                    world[8] = tmp[2]
+                }
             }
             depth += project(tmp, pts, i * 2)
         }
@@ -527,7 +551,14 @@ internal class ShelfCamera(
         val lc = cos(lr).toFloat()
         val ls = sin(lr).toFloat()
         val pivotX = if (pose.lean >= 0f) hw else -hw
-        fun place(x0: Float, ly0: Float, lz: Float, out: FloatArray, at: Int) {
+
+        fun place(
+            x0: Float,
+            ly0: Float,
+            lz: Float,
+            out: FloatArray,
+            at: Int
+        ) {
             val rx = x0 - pivotX
             val ry = ly0 - hh
             val lx = rx * lc - ry * ls + pivotX
@@ -536,12 +567,18 @@ internal class ShelfCamera(
             out[at + 1] = if (mirror) -(ly + pose.y) else ly + pose.y
             out[at + 2] = -lx * s + lz * c + pose.z
         }
+
         fun face(vararg local: Float): FloatArray {
             val out = FloatArray(12)
             for (i in 0 until 4) place(local[i * 3], local[i * 3 + 1], local[i * 3 + 2], out, i * 3)
             return out
         }
-        fun dir(lx: Float, ly: Float, lz: Float) = floatArrayOf(lx * c + lz * s, ly, -lx * s + lz * c)
+
+        fun dir(
+            lx: Float,
+            ly: Float,
+            lz: Float
+        ) = floatArrayOf(lx * c + lz * s, ly, -lx * s + lz * c)
         val spine = quad(face(-hw, -hh, hd, hw, -hh, hd, hw, hh, hd, -hw, hh, hd), dir(0f, 0f, 1f))
         val cover = quad(face(-hw, -hh, -hd, -hw, -hh, hd, -hw, hh, hd, -hw, hh, -hd), dir(-1f, 0f, 0f))
         val back = quad(face(hw, -hh, hd, hw, -hh, -hd, hw, hh, -hd, hw, hh, hd), dir(1f, 0f, 0f))
@@ -549,9 +586,20 @@ internal class ShelfCamera(
         // Shadows lie on the shelf top. The key light comes from the upper left and front, so the
         // penumbra falls to the right and back, further the higher the book floats.
         val footY = -.2f
-        fun footprint(halfW: Float, halfD: Float, offX: Float, offZ: Float): ShelfQuad {
+
+        fun footprint(
+            halfW: Float,
+            halfD: Float,
+            offX: Float,
+            offZ: Float
+        ): ShelfQuad {
             val sh = FloatArray(12)
-            fun foot(lx: Float, lz: Float, at: Int) {
+
+            fun foot(
+                lx: Float,
+                lz: Float,
+                at: Int
+            ) {
                 sh[at] = lx * c + lz * s + pose.x + offX
                 sh[at + 1] = footY
                 sh[at + 2] = -lx * s + lz * c + pose.z + offZ
@@ -565,6 +613,7 @@ internal class ShelfCamera(
         val lift = pose.turn
         val contact = footprint(hw + 3f, hd + 3f, .8f, -.6f)
         val soft = footprint(hw + 13f + lift * 16f, hd + 10f + lift * 12f, 6f + lift * 12f, -5f - lift * 9f)
+
         // A mirror reverses the winding, so its visible faces are the clockwise ones.
         fun visible(q: ShelfQuad) = if (mirror) q.signedArea() < 0f else q.signedArea() > 0f
         return ShelfBookQuads(
@@ -591,7 +640,12 @@ internal class ShelfCamera(
         val c = cos(r).toFloat()
         val s = sin(r).toFloat()
         val out = FloatArray(12)
-        fun foot(lx: Float, lz: Float, at: Int) {
+
+        fun foot(
+            lx: Float,
+            lz: Float,
+            at: Int
+        ) {
             out[at] = lx * c + lz * s + pose.x + offX
             out[at + 1] = y
             out[at + 2] = -lx * s + lz * c + pose.z + offZ

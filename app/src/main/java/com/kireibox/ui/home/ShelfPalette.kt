@@ -73,6 +73,7 @@ internal object ShelfPalette {
             maxCount = max(maxCount, n)
         }
         val used = HashSet<Bucket>()
+
         fun pick(t: Target): FloatArray? {
             var best: Bucket? = null
             var bestScore = -1f
@@ -86,7 +87,10 @@ internal object ShelfPalette {
                     best = b
                 }
             }
-            return best?.let { used += it; it.hsl.copyOf() }
+            return best?.let {
+                used += it
+                it.hsl.copyOf()
+            }
         }
         val v = pick(VIBRANT)
         val dv = pick(DARK_VIBRANT)
@@ -95,8 +99,8 @@ internal object ShelfPalette {
         val dm = pick(DARK_MUTED)
         val lm = pick(LIGHT_MUTED)
         val base = v ?: m ?: dv ?: dm ?: lv ?: lm ?: return DEFAULT
-        fun fallback(t: Target): FloatArray =
-            floatArrayOf(base[0], if (t.sTarget >= 1f) max(base[1], .45f) else min(base[1], .3f), t.lTarget)
+
+        fun fallback(t: Target): FloatArray = floatArrayOf(base[0], if (t.sTarget >= 1f) max(base[1], .45f) else min(base[1], .3f), t.lTarget)
         val vibrant = v ?: fallback(VIBRANT)
         // Role refinement: soften the muted swatches and keep the accents legible on labels.
         val darkVibrant = (dv ?: fallback(DARK_VIBRANT)).let { floatArrayOf(it[0], min(it[1], .75f), it[2].coerceIn(.28f, .4f)) }
@@ -142,6 +146,7 @@ internal object ShelfPalette {
         val h = hsl[0]
         val s = hsl[1]
         val l = hsl[2]
+
         fun hue(
             p: Float,
             q: Float,
@@ -165,6 +170,7 @@ internal object ShelfPalette {
                 val p = 2f * l - q
                 Triple(hue(p, q, h + 1f / 3f), hue(p, q, h), hue(p, q, h - 1f / 3f))
             }
+
         fun ch(x: Float) = (x * 255f).toInt().coerceIn(0, 255)
         return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
     }

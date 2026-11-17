@@ -5,15 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.sqrt
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** What a book's jacket, spine and obi print; everything comes from the library record. */
 internal data class ShelfBookInfo(
@@ -103,7 +102,6 @@ internal object ShelfText {
         if (chars.size <= slots) return chars
         return chars.take(max(0, slots - 1)) + VERTICAL_ELLIPSIS
     }
-
 }
 
 /**
@@ -175,6 +173,7 @@ internal object ShelfTexturePainter {
         val hx = lx / hl
         val hy = ly / hl
         val hz = (lz + 1f) / hl
+
         fun glint(d: Float): Float {
             val d3 = d * d * d
             val d6 = d3 * d3
@@ -214,21 +213,21 @@ internal object ShelfTexturePainter {
         bmp.setPixels(px, 0, w, 0, 0, w, h)
     }
 
-
     private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
     /** Fine paper grain: a fixed noise tile of faint light and dark specks. */
     private val grain: Bitmap by lazy {
         val n = 96
         val rnd = java.util.Random(7)
-        val px = IntArray(n * n) {
-            val v = rnd.nextInt(256)
-            when {
-                v > 214 -> ((v - 214) * 9 / 41 shl 24) or 0xFFFFFF
-                v < 42 -> ((42 - v) * 10 / 42) shl 24
-                else -> 0
+        val px =
+            IntArray(n * n) {
+                val v = rnd.nextInt(256)
+                when {
+                    v > 214 -> ((v - 214) * 9 / 41 shl 24) or 0xFFFFFF
+                    v < 42 -> ((42 - v) * 10 / 42) shl 24
+                    else -> 0
+                }
             }
-        }
         Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
     }
 
@@ -254,7 +253,13 @@ internal object ShelfTexturePainter {
         c: Canvas,
         r: RectF,
     ) {
-        c.drawRect(r, Paint().apply { alpha = 24; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
+        c.drawRect(
+            r,
+            Paint().apply {
+                alpha = 24
+                shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            }
+        )
     }
 
     private fun text(

@@ -2,7 +2,6 @@ package com.kireibox.ui.home
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.graphics.Canvas as NativeCanvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -10,6 +9,10 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import android.graphics.Canvas as NativeCanvas
+
+/** The material where the device can run it (Android 13+), otherwise null: the baked textures are used. */
+internal fun shelfBookMaterialOrNull(dark: Boolean): ShelfBookMaterial? = if (Build.VERSION.SDK_INT >= 33) runCatching { ShelfBookMaterial.create(dark) }.getOrNull() else null
 
 /**
  * 书架's book material on Android 13+: every visible book face is lit per pixel, the way a PBR
@@ -28,15 +31,12 @@ import androidx.annotation.RequiresApi
  * Per frame this is a handful of uniform updates per face; the per-pixel cost is a few texture
  * reads and some arithmetic, over the books' area only.
  */
-/** The material where the device can run it (Android 13+), otherwise null: the baked textures are used. */
-internal fun shelfBookMaterialOrNull(dark: Boolean): ShelfBookMaterial? =
-    if (Build.VERSION.SDK_INT >= 33) runCatching { ShelfBookMaterial.create(dark) }.getOrNull() else null
-
 @RequiresApi(33)
 internal class ShelfBookMaterial private constructor(private val dark: Boolean) {
     private val shader = RuntimeShader(AGSL)
     private val laminate = tile(ShelfSurfaces.laminate())
     private val paper = tile(ShelfSurfaces.paper())
+
     /**
      * Shaders for the bitmaps drawn recently, least recently used dropped first. A WeakHashMap
      * never let go: each shader holds its bitmap, so the key stays reachable. Sized for the
@@ -106,7 +106,14 @@ internal class ShelfBookMaterial private constructor(private val dark: Boolean) 
         val w = q.world ?: return false
         val bw = bmp.width.toFloat()
         val bh = bmp.height.toFloat()
-        src[0] = 0f; src[1] = 0f; src[2] = bw; src[3] = 0f; src[4] = bw; src[5] = bh; src[6] = 0f; src[7] = bh
+        src[0] = 0f
+        src[1] = 0f
+        src[2] = bw
+        src[3] = 0f
+        src[4] = bw
+        src[5] = bh
+        src[6] = 0f
+        src[7] = bh
         if (!matrix.setPolyToPoly(src, 0, q.pts, 0, 4)) return false
         val image = images.getOrPut(bmp) { BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR } }
         shader.setInputShader("image", image)

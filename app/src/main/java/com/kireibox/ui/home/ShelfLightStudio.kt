@@ -1,7 +1,6 @@
 package com.kireibox.ui.home
 
 import android.graphics.Bitmap
-import android.graphics.Canvas as NativeCanvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -11,6 +10,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import android.graphics.Canvas as NativeCanvas
 
 /**
  * 书架's backdrop, in the manner of a product shot: an infinite seamless studio sweep (no floor
@@ -27,7 +27,10 @@ internal class ShelfLightStudio(private val dark: Boolean) {
     private var bloom: Shader? = null
     private var shade: Shader? = null
 
-    private fun build(width: Float, height: Float) {
+    private fun build(
+        width: Float,
+        height: Float
+    ) {
         if (width == w && height == h && sweep != null) return
         w = width
         h = height
@@ -36,8 +39,11 @@ internal class ShelfLightStudio(private val dark: Boolean) {
         sweep =
             LinearGradient(
                 0f, 0f, 0f, h,
-                if (dark) intArrayOf(0xFF060708.toInt(), 0xFF0D0E10.toInt(), 0xFF141518.toInt(), 0xFF070809.toInt())
-                else intArrayOf(0xFFE4E9EC.toInt(), 0xFFF0F3F4.toInt(), 0xFFF7F8F8.toInt(), 0xFFE8ECEE.toInt()),
+                if (dark) {
+                    intArrayOf(0xFF060708.toInt(), 0xFF0D0E10.toInt(), 0xFF141518.toInt(), 0xFF070809.toInt())
+                } else {
+                    intArrayOf(0xFFE4E9EC.toInt(), 0xFFF0F3F4.toInt(), 0xFFF7F8F8.toInt(), 0xFFE8ECEE.toInt())
+                },
                 floatArrayOf(0f, .34f, .62f, 1f),
                 Shader.TileMode.CLAMP,
             )
@@ -47,8 +53,11 @@ internal class ShelfLightStudio(private val dark: Boolean) {
         bloom =
             RadialGradient(
                 lx, ly, r,
-                if (dark) intArrayOf(0x3DDCE8FF, 0x14B8CCF0, 0x00B8CCF0)
-                else intArrayOf(0xFFFFFFFF.toInt(), 0x8CFFFFFF.toInt(), 0x00FFFFFF),
+                if (dark) {
+                    intArrayOf(0x3DDCE8FF, 0x14B8CCF0, 0x00B8CCF0)
+                } else {
+                    intArrayOf(0xFFFFFFFF.toInt(), 0x8CFFFFFF.toInt(), 0x00FFFFFF)
+                },
                 floatArrayOf(0f, .38f, 1f),
                 Shader.TileMode.CLAMP,
             )
@@ -191,9 +200,9 @@ internal class ShelfLightStudio(private val dark: Boolean) {
                 }
                 col[y] =
                     ((a.coerceIn(0f, 1f) * 255).roundToInt() shl 24) or
-                        ((r * 255).roundToInt().coerceIn(0, 255) shl 16) or
-                        ((g * 255).roundToInt().coerceIn(0, 255) shl 8) or
-                        (b * 255).roundToInt().coerceIn(0, 255)
+                    ((r * 255).roundToInt().coerceIn(0, 255) shl 16) or
+                    ((g * 255).roundToInt().coerceIn(0, 255) shl 8) or
+                    (b * 255).roundToInt().coerceIn(0, 255)
             }
             // Along the shelf the glint fades out both ways: a pool of light, not a stripe.
             for (x in 0 until m) {

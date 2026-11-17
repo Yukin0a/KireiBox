@@ -1,111 +1,21 @@
 package com.kireibox.ui.home
 
 import android.graphics.Bitmap
-import android.graphics.Canvas as NativeCanvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.RadialGradient
 import android.graphics.Shader
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kireibox.data.Game
-import com.kireibox.ui.KireiActions
-import com.kireibox.ui.common.CoverImageRole
-import com.kireibox.ui.common.KireiColors
-import com.kireibox.ui.common.LocalNsfwBlurEnabled
-import com.kireibox.ui.common.rememberCover
-import com.kireibox.ui.library.LibraryLastPlayedLabel
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
+import android.graphics.Canvas as NativeCanvas
 
 // 书架首页每帧的 Canvas 绘制：书架板、光晕、阴影、高光与贴图映射。
 
@@ -177,7 +87,6 @@ private fun quadToPath(q: ShelfQuad): Path {
     quadPath.close()
     return quadPath
 }
-
 
 internal fun fillQuad(
     c: NativeCanvas,
@@ -274,11 +183,12 @@ internal fun shadowBitmap(
     // keeps the book's square shape with soft edges, as a real one does, rather than an ellipse.
     val s = 128
     val edge = if (soft) .46f else .3f
-    val ramp = FloatArray(s) { i ->
-        val t = ((minOf(i + .5f, s - i - .5f) / s) / edge).coerceIn(0f, 1f)
-        val k = t * t * (3f - 2f * t)
-        if (soft) k * k else k
-    }
+    val ramp =
+        FloatArray(s) { i ->
+            val t = ((minOf(i + .5f, s - i - .5f) / s) / edge).coerceIn(0f, 1f)
+            val k = t * t * (3f - 2f * t)
+            if (soft) k * k else k
+        }
     val rgb = color and 0x00FFFFFF
     val px = IntArray(s * s) { i -> rgb or ((ramp[i % s] * ramp[i / s] * 255f).roundToInt() shl 24) }
     return Bitmap.createBitmap(px, s, s, Bitmap.Config.ARGB_8888)
@@ -310,13 +220,16 @@ internal fun mapBitmap(
     c.drawBitmap(bmp, quadMatrix, paint)
 }
 
-
 private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 private val glassFill = Paint(Paint.ANTI_ALIAS_FLAG)
 
 /** Solid-coloured fills (bookends, dust) use their own paint: a shader is multiplied by its paint's alpha. */
 private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+private val rimPaint =
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
 private val glassStops = floatArrayOf(.18f, .3f, .38f, .46f, .6f)
 private val boardBounds = android.graphics.RectF()
 private val fadePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
@@ -334,7 +247,11 @@ private fun screenPathOf(
 ): Path {
     var poly = ArrayList<Float>(16).apply { for (v in q.pts) add(v) }
     val m = 32f
-    fun clip(inside: (Float, Float) -> Boolean, cross: (Float, Float, Float, Float) -> Pair<Float, Float>) {
+
+    fun clip(
+        inside: (Float, Float) -> Boolean,
+        cross: (Float, Float, Float, Float) -> Pair<Float, Float>
+    ) {
         val out = ArrayList<Float>(16)
         val n = poly.size / 2
         for (i in 0 until n) {
@@ -344,12 +261,22 @@ private fun screenPathOf(
             val by = poly[((i + 1) % n) * 2 + 1]
             val ai = inside(ax, ay)
             val bi = inside(bx, by)
-            if (ai) { out += ax; out += ay }
-            if (ai != bi) cross(ax, ay, bx, by).let { out += it.first; out += it.second }
+            if (ai) {
+                out += ax
+                out += ay
+            }
+            if (ai != bi) {
+                cross(ax, ay, bx, by).let {
+                    out += it.first
+                    out += it.second
+                }
+            }
         }
         poly = out
     }
+
     fun atX(x: Float) = { ax: Float, ay: Float, bx: Float, by: Float -> x to ay + (by - ay) * (x - ax) / (bx - ax) }
+
     fun atY(y: Float) = { ax: Float, ay: Float, bx: Float, by: Float -> ax + (bx - ax) * (y - ay) / (by - ay) to y }
     clip({ x, _ -> x >= -m }, atX(-m))
     if (poly.size >= 6) clip({ x, _ -> x <= w + m }, atX(w + m))
@@ -395,6 +322,7 @@ private fun windowReflection(
     val sx = p[0] - dx * o
     val sy = p[1] - dy * o
     val tone = if (dark) 0xC9DAFF else 0xFFFFFF
+
     fun pane(k: Float) = (((alpha * k).coerceIn(0f, 1f) * 255f).roundToInt() shl 24) or tone
     glassPaint.shader =
         LinearGradient(
@@ -497,4 +425,3 @@ internal fun drawGlassBoard(
     line(c, f[0], f[1], f[2], f[3], if (dark) 0x40CFE8E0 else 0xB3FFFFFF.toInt(), 1.2f)
     line(c, f[6], f[7], f[4], f[5], if (dark) 0x1FCFE8E0 else 0x80E9F1EE.toInt(), 1f)
 }
-
