@@ -257,7 +257,7 @@ class ShelfHomeTest {
     @Test fun spineLabelUvSitsAboveTheObi() {
         for (v in ShelfVariant.entries) {
             val r = ShelfSpineLayout.labelUv(v)
-            assertTrue(r[0] > 0f && r[2] < 1f && r[0] < r[2])
+            assertTrue(r[0] >= 0f && r[2] <= 1f && r[0] < r[2])
             assertTrue(r[1] > 0f && r[3] < 1f - ShelfModel.OBI_FRACTION + .01f)
         }
     }

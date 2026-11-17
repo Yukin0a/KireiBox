@@ -446,7 +446,9 @@ internal fun drawGlassBoard(
     glassFill.shader =
         LinearGradient(
             0f, (t[1] + t[3]) / 2f, 0f, (t[5] + t[7]) / 2f,
-            if (dark) 0x0A9FD6CB else 0x1C6F8C85, if (dark) 0x149FD6CB else 0x0F6F8C85,
+            // Clear at the back, so the plate melts into the studio behind it; a breath of light,
+            // brighter in the light studio, gathering towards the front.
+            if (dark) 0x0A9FD6CB else 0x0FF2F9F7, if (dark) 0x269FD6CB else 0x5CEAF6F2,
             Shader.TileMode.CLAMP,
         )
     c.drawPath(topPath, glassFill)
@@ -463,7 +465,7 @@ internal fun drawGlassBoard(
         c.restoreToCount(layer)
     }
     // The lamp and window mirrored in the plate.
-    windowReflection(c, top, w, dark, if (dark) .05f else .1f)
+    windowReflection(c, top, w, dark, if (dark) .05f else .2f)
     // Where the plate meets the wall: a hairline of light along its back edge.
     line(c, t[0], t[1], t[2], t[3], if (dark) 0x33FFFFFF else 0x99FFFFFF.toInt(), 1.2f)
     // The front edge, seen through the plate's thickness: bright lips where the light inside is
