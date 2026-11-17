@@ -9,11 +9,11 @@ import org.junit.Test
 import kotlin.math.abs
 
 class ShelfHomeTest {
-    @Test fun studioFramingKeepsTheSelectedCoverCentredAndTappableInBothOrientations() {
+    @Test fun framingKeepsTheSelectedCoverCentredAndTappableInBothOrientations() {
         for ((w, h) in listOf(1080f to 2400f, 2400f to 1080f, 1600f to 2560f)) {
-            val frame = ShelfFrame.forView(w, h, studio = true)
+            val frame = ShelfFrame.forView(w, h)
             val cam = ShelfCamera(w, h, 3f, frame)
-            val cover = cam.book(ShelfMotion.pose(3, 3f, 0f, true, studio = true)).cover!!
+            val cover = cam.book(ShelfMotion.pose(3, 3f, 0f, true)).cover!!
             val cx = cover.pts.filterIndexed { i, _ -> i % 2 == 0 }.average().toFloat()
             val cy = cover.pts.filterIndexed { i, _ -> i % 2 == 1 }.average().toFloat()
             assertTrue(cover.contains(cx, cy))
@@ -26,27 +26,15 @@ class ShelfHomeTest {
         }
     }
 
-    @Test fun studioReducedMotionStaysStillAndTheAnimatedBookRemainsClearOfItsNeighbours() {
-        val fixed = ShelfMotion.pose(3, 3f, 0f, true, studio = true)
-        assertEquals(fixed, ShelfMotion.pose(3, 3f, 99f, true, studio = true))
-        repeat(240) { tick ->
-            val pose = ShelfMotion.pose(3, 3f, tick / 12f, false, studio = true)
-            assertTrue(abs(pose.y - fixed.y) < .6f)
-            assertTrue(abs(pose.rotY - fixed.rotY) < .8f)
-            assertTrue(pose.z - ShelfModel.BOOK_D / 2f > ShelfModel.BOOK_D / 2f)
-        }
-    }
-
     @Test fun shelfModesRoundTripAndRouteToTheShelfRenderer() {
-        assertEquals(HomePresentationMode.SHELF_LAYERED, HomePresentationMode.fromStored("shelf1"))
-        assertEquals(HomePresentationMode.SHELF_REFINED, HomePresentationMode.fromStored("shelf2"))
-        assertEquals(HomePresentationMode.SHELF_FILAMENT, HomePresentationMode.fromStored("shelf3"))
-        assertEquals("书架1", HomePresentationMode.SHELF_LAYERED.displayName)
-        assertEquals("书架2", HomePresentationMode.SHELF_REFINED.displayName)
-        for (mode in listOf(HomePresentationMode.SHELF_LAYERED, HomePresentationMode.SHELF_REFINED, HomePresentationMode.SHELF_FILAMENT)) {
-            assertEquals(HomeRenderKind.SHELF, HomePresentationPolicy.renderKind(mode, 852f, 1846f, HomeSizeClass.COMPACT))
-            assertEquals(HomeRenderKind.SHELF, HomePresentationPolicy.renderKind(mode, 1846f, 852f, HomeSizeClass.WIDE))
+        // The old 书架1/2/3 values all land on the one shelf.
+        for (stored in listOf("shelf", "shelf1", "shelf2", "shelf3")) {
+            assertEquals(HomePresentationMode.SHELF, HomePresentationMode.fromStored(stored))
         }
+        assertEquals("shelf", HomePresentationMode.SHELF.storedValue)
+        assertEquals("书架", HomePresentationMode.SHELF.displayName)
+        assertEquals(HomeRenderKind.SHELF, HomePresentationPolicy.renderKind(HomePresentationMode.SHELF, 852f, 1846f, HomeSizeClass.COMPACT))
+        assertEquals(HomeRenderKind.SHELF, HomePresentationPolicy.renderKind(HomePresentationMode.SHELF, 1846f, 852f, HomeSizeClass.WIDE))
     }
 
     @Test fun theSelectedBookSlidesFullyOutBeforeItTurns() {
@@ -255,10 +243,8 @@ class ShelfHomeTest {
     }
 
     @Test fun spineLabelUvSitsAboveTheObi() {
-        for (v in ShelfVariant.entries) {
-            val r = ShelfSpineLayout.labelUv(v)
-            assertTrue(r[0] >= 0f && r[2] <= 1f && r[0] < r[2])
-            assertTrue(r[1] > 0f && r[3] < 1f - ShelfModel.OBI_FRACTION + .01f)
-        }
+        val r = ShelfSpineLayout.labelUv()
+        assertTrue(r[0] >= 0f && r[2] <= 1f && r[0] < r[2])
+        assertTrue(r[1] > 0f && r[3] < 1f - ShelfModel.OBI_FRACTION + .01f)
     }
 }

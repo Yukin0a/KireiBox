@@ -10,11 +10,10 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import java.util.WeakHashMap
 
 /**
- * 书架1/2's book material on Android 13+: every visible book face is lit per pixel, the way 书架3's
- * PBR material is, but in one small AGSL shader on the ordinary Canvas.
+ * 书架's book material on Android 13+: every visible book face is lit per pixel, the way a PBR
+ * material is, but in one small AGSL shader on the ordinary Canvas.
  *
  * - The painted jacket/spine bitmap is the albedo.
  * - Tangent-space normal maps drawn on the CPU once ([ShelfSurfaces.laminate] for the glossy
@@ -38,7 +37,15 @@ internal class ShelfBookMaterial private constructor(private val dark: Boolean) 
     private val shader = RuntimeShader(AGSL)
     private val laminate = tile(ShelfSurfaces.laminate())
     private val paper = tile(ShelfSurfaces.paper())
-    private val images = WeakHashMap<Bitmap, BitmapShader>()
+    /**
+     * Shaders for the bitmaps drawn recently, least recently used dropped first. A WeakHashMap
+     * never let go: each shader holds its bitmap, so the key stays reachable. Sized for the
+     * cover and spine of each of 2 × DRAW_RADIUS + 1 books, plus the page block.
+     */
+    private val images =
+        object : LinkedHashMap<Bitmap, BitmapShader>(32, .75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Bitmap, BitmapShader>) = size > 4 * ShelfModel.DRAW_RADIUS + 4
+        }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val matrix = Matrix()
     private val path = Path()

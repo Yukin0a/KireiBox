@@ -225,7 +225,7 @@ internal fun lightFace(
 }
 
 /**
- * The jacket laminate catching the softbox, as 书架3's clear coat does: a broad soft band that
+ * The jacket laminate catching the softbox, as a clear coat does: a broad soft band that
  * sweeps across the face as the book turns, bright only near the mirror angle. [extent] is the
  * glossy part of the face from its top (the obi below it is matte paper).
  */
@@ -448,7 +448,7 @@ internal fun drawGlassBoard(
             0f, (t[1] + t[3]) / 2f, 0f, (t[5] + t[7]) / 2f,
             // Clear at the back, so the plate melts into the studio behind it; a breath of light,
             // brighter in the light studio, gathering towards the front.
-            if (dark) 0x0A9FD6CB else 0x0FF2F9F7, if (dark) 0x269FD6CB else 0x5CEAF6F2,
+            if (dark) 0x009FD6CB else 0x00F2F9F7, if (dark) 0x269FD6CB else 0x5CEAF6F2,
             Shader.TileMode.CLAMP,
         )
     c.drawPath(topPath, glassFill)
@@ -466,8 +466,6 @@ internal fun drawGlassBoard(
     }
     // The lamp and window mirrored in the plate.
     windowReflection(c, top, w, dark, if (dark) .05f else .2f)
-    // Where the plate meets the wall: a hairline of light along its back edge.
-    line(c, t[0], t[1], t[2], t[3], if (dark) 0x33FFFFFF else 0x99FFFFFF.toInt(), 1.2f)
     // The front edge, seen through the plate's thickness: bright lips where the light inside is
     // totally reflected, the deep green of the glass between them, the wall faintly through it.
     val f = front.pts

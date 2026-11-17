@@ -8,7 +8,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Tileable surface maps for the 书架3 materials, generated once on the CPU. Each map is an ARGB
+ * Tileable surface maps for the shelf's book materials, generated once on the CPU. Each map is an ARGB
  * pixel array: rgb holds a tangent-space normal (0.5 + 0.5·n) and alpha a faint albedo variation.
  *
  * - [jacket]: the printed jacket — a fine linen emboss (warp and weft threads with a little
@@ -44,7 +44,7 @@ internal object ShelfSurfaces {
     }
 
     /**
-     * 书架1/2's jacket laminate: a film-laminated print is mirror-smooth up close, but the film
+     * The jacket laminate: a film-laminated print is mirror-smooth up close, but the film
      * lies in long, shallow waves over the board. Only those waves are drawn (no fine tooth, which
      * would speckle the highlight): they bend the clear-coat reflection's edge gently, which is
      * what makes a glossy jacket read as real.

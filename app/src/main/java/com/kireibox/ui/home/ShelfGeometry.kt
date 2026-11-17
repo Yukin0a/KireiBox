@@ -7,9 +7,6 @@ import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.tan
 
-/** The two shelf homes: 书架1 (信息层次) and 书架2 (精修细节). Same scene, different labels. */
-internal enum class ShelfVariant { LAYERED, REFINED }
-
 /**
  * Design-space constants of the bunko shelf. Units are "design px" on a 284-wide portrait canvas
  * (the prototype's phone); [ShelfCamera] scales them to the real view.
@@ -62,11 +59,7 @@ internal data class ShelfFrame(
         fun forView(
             widthPx: Float,
             heightPx: Float,
-            studio: Boolean = false,
-        ): ShelfFrame {
-            val frame = if (widthPx > heightPx) LANDSCAPE else PORTRAIT
-            return if (studio) frame.copy(sceneScale = .9f) else frame
-        }
+        ): ShelfFrame = if (widthPx > heightPx) LANDSCAPE else PORTRAIT
     }
 }
 
@@ -140,7 +133,6 @@ internal object ShelfMotion {
         timeSec: Float,
         reducedMotion: Boolean,
         focus: Float = 1f,
-        studio: Boolean = false,
     ): ShelfPose {
         val d = index - pos
         val a = nearness(index, pos, focus)
@@ -152,10 +144,8 @@ internal object ShelfMotion {
         // The sideways glide that brings the book back to the centre of the view happens only in
         // phase 2, when the book is in front of the row.
         val x = index * ShelfModel.GAP + d.coerceIn(-1f, 1f) * ShelfModel.PART - tanY * out * p2
-        val bobRate = if (studio) .65f else 1.3f
-        val swayRate = if (studio) .45f else .9f
-        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * bobRate) * (if (studio) .45f else 1.8f)
-        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * swayRate + .7f) * (if (studio) .65f else 1.5f)
+        val bob = if (reducedMotion) 0f else p2 * sin(timeSec * 1.3f) * 1.8f
+        val sway = if (reducedMotion) 0f else p2 * sin(timeSec * .9f + .7f) * 1.5f
         // Standing books: a hair out of line in depth and angle. Fades as the book is picked.
         val rest = 1f - clamp01(a * 2f)
         val zJitter = rest * jitter(index, 1) * 1.6f

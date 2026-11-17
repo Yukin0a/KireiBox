@@ -40,13 +40,13 @@ Projects consulted or used for the in-game menu and the super resolution (超分
 
 ## Home shelf references
 
-Projects used or consulted for the 书架1 / 书架2 / 书架3 home (`app/src/main/java/com/kireibox/ui/home/Shelf*.kt`, `FilamentShelf.kt`). No source from these projects was copied into this repository.
+Projects used or consulted for the 书架 home (`app/src/main/java/com/kireibox/ui/home/Shelf*.kt`). Earlier builds had three shelf homes (书架1 / 书架2 / 书架3); only 书架 (formerly 书架1) remains. No source from these projects was copied into this repository.
 
 | Project | Upstream | License | How KireiBox uses it |
 | --- | --- | --- | --- |
-| Filament (filament-android, filamat-android 1.56.0) | [google/filament](https://github.com/google/filament) | Apache-2.0, Copyright (C) 2015-2024 The Android Open Source Project | Used as a dependency for the experimental 书架3 home: `FilamentShelf.kt` builds its book meshes, lights and two small materials (compiled on the device with filamat) with the public Java API. No Filament source is copied; the AARs ship their own native libraries |
+| Filament (filament-android, filamat-android 1.56.0) | [google/filament](https://github.com/google/filament) | Apache-2.0, Copyright (C) 2015-2024 The Android Open Source Project | No longer a dependency. Earlier builds used it for the experimental 书架3 home (since removed), building book meshes, lights and two small materials with the public Java API; its studio lighting is what the Canvas shelf's per-pixel material was matched to. No Filament source was copied |
 | AndroidX Palette | [androidx/palette](https://developer.android.com/jetpack/androidx/releases/palette) | Apache-2.0 | Reference only: the idea of six target swatches (vibrant / muted × dark / normal / light) with saturation and lightness targets. `ShelfPalette.kt` is KireiBox's own bucketing and scoring; the library is not a dependency and no source is copied |
-| Wenku8_Flutter | [mikufoxxx/Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) | GPL-3.0 | Design reference only: its README screenshots (light, airy 3D bookshelf with editorial labels) were looked at as an example of the mood the user finds acceptable for the 书架3 home. No code, assets, layout values or artwork were taken, and KireiBox deliberately uses its own visual style |
+| Wenku8_Flutter | [mikufoxxx/Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) | GPL-3.0 | Design reference only: its README screenshots (light, airy 3D bookshelf with editorial labels) were looked at as an example of the mood the user finds acceptable for the shelf home. No code, assets, layout values or artwork were taken, and KireiBox deliberately uses its own visual style |
 | Japanese bunko spine and obi conventions (電撃文庫, MF文庫J, 新潮文庫, 岩波文庫) | Printed books, observed | — | Reference only for the label layout (publisher mark, vertical title, catalogue number, obi band). No artwork, logos or text from these imprints are used |
 
 ## Native binary inventory

@@ -11,14 +11,11 @@ coroutines = "1.10.2"
 junit = "4.13.2"
 composeBom = "2024.12.01"
 haze = "1.5.4"
-filament = "1.56.0"
 shizuku = "13.1.5"
 detekt = "1.23.8"
 ktlint = "12.1.1"
 
 [libraries]
-filament-android = { group = "com.google.android.filament", name = "filament-android", version.ref = "filament" }
-filamat-android = { group = "com.google.android.filament", name = "filamat-android", version.ref = "filament" }
 appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
 activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity" }

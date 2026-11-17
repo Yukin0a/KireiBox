@@ -51,7 +51,6 @@ import com.kireibox.data.DashboardLayout
 import com.kireibox.data.DashboardLayouts
 import com.kireibox.data.DashboardProfile
 import com.kireibox.data.DashboardWidgetType
-import com.kireibox.data.HomePresentationMode
 import com.kireibox.data.ImmersiveGallerySettings
 import com.kireibox.data.MotionMode
 import com.kireibox.data.SpotlightSource
@@ -116,13 +115,6 @@ internal fun HomePage(
         if (kind == HomeRenderKind.SHELF) {
             ShelfHome(
                 games = LibraryOverviewPolicy.sorted(state.games, LibraryOverviewSort.RECENT),
-                variant =
-                    if (state.settings?.homePresentationMode == HomePresentationMode.SHELF_LAYERED) {
-                        ShelfVariant.LAYERED
-                    } else {
-                        ShelfVariant.REFINED
-                    },
-                filament = state.settings?.homePresentationMode == HomePresentationMode.SHELF_FILAMENT,
                 colors = colors,
                 actions = actions,
                 safeDrawingPadding = safeDrawingPadding,

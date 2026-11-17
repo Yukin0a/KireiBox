@@ -265,9 +265,6 @@ dependencies {
     implementation libs.compose.foundation
     implementation libs.compose.runtime
     implementation libs.haze
-    // 书架3 (experimental): PBR book shelf rendered with Filament; materials are built at runtime with filamat.
-    implementation libs.filament.android
-    implementation libs.filamat.android
     implementation libs.shizuku.api
     implementation libs.shizuku.provider
     debugImplementation libs.compose.ui.tooling

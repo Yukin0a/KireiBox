@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * 书架1/2's backdrop, in the manner of a product shot: an infinite seamless studio sweep (no floor
+ * 书架's backdrop, in the manner of a product shot: an infinite seamless studio sweep (no floor
  * line, no props), lit by one large soft light just out of frame at the upper left. Its bloom, a
  * few very faint broad rays fanning from it, and a breath of the selected book's colour behind the
  * book are the only things on it.

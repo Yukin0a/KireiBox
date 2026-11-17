@@ -46,12 +46,11 @@ internal object ShelfTextureCache {
     fun key(
         game: Game,
         info: ShelfBookInfo,
-        variant: ShelfVariant,
         dark: Boolean,
         bake: Boolean,
         pxPerUnit: Float,
         blurred: Boolean,
-    ): String = "v$VERSION|${game.coverUri}|$blurred|$info|$variant|$dark|$bake|${(pxPerUnit.coerceIn(1f, 3.5f) * 100).roundToInt()}"
+    ): String = "v$VERSION|${game.coverUri}|$blurred|$info|$dark|$bake|${(pxPerUnit.coerceIn(1f, 3.5f) * 100).roundToInt()}"
 
     /** The finished textures if they are in memory; never blocks. */
     fun peek(key: String?): ShelfTextures? = key?.let { memory.get(it) }
@@ -65,7 +64,6 @@ internal object ShelfTextureCache {
         key: String,
         game: Game,
         info: ShelfBookInfo,
-        variant: ShelfVariant,
         dark: Boolean,
         bake: Boolean,
         pxPerUnit: Float,
@@ -93,7 +91,7 @@ internal object ShelfTextureCache {
                         if (small !== it) small.recycle()
                         ShelfPalette.extract(px)
                     } ?: ShelfPalette.DEFAULT
-                ShelfTexturePainter.paint(info, soft, swatches, variant, dark, pxPerUnit, bake)
+                ShelfTexturePainter.paint(info, soft, swatches, dark, pxPerUnit, bake)
             }
         if (remember) memory.put(key, built)
         withContext(Dispatchers.IO) { write(context, files, built) }
