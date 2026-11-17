@@ -229,6 +229,31 @@ class ShelfHomeTest {
         }
     }
 
+    @Test fun aBookSlidingOutIsDrawnBehindTheNeighbourThatStillHidesPartOfIt() {
+        val w = 1080f
+        val h = 2400f
+        // Through every step of a pull-out and a push-in, the book's left neighbour (nearer the
+        // eye, which looks along the row from the left) must be drawn after it while the book is
+        // still partly between its neighbours, and its right neighbour before it.
+        for (step in 0..40) {
+            val pos = 3f + step / 40f * .5f
+            val cam = ShelfCamera(w, h, pos)
+            val poses = (0..6).associateWith { ShelfMotion.pose(it, pos, 0f, true) }
+            val items = poses.map { (i, p) -> i to cam.book(p) }.toMutableList()
+            items.shuffle(java.util.Random(step.toLong()))
+            ShelfDrawOrder().sort(items, poses, cam.eyeTrack)
+            val order = items.map { it.first }
+            for (i in 1..6) {
+                val book = poses.getValue(i)
+                val left = poses.getValue(i - 1)
+                // Still overlapping its left neighbour in depth: the neighbour comes later.
+                if (book.z - ShelfModel.BOOK_D / 2f < left.z + ShelfModel.BOOK_D / 2f - 1f && book.turn < .01f && left.turn < .01f) {
+                    assertTrue("pos=$pos: book $i must be drawn before ${i - 1}, got $order", order.indexOf(i) < order.indexOf(i - 1))
+                }
+            }
+        }
+    }
+
     @Test fun spineLabelUvSitsAboveTheObi() {
         for (v in ShelfVariant.entries) {
             val r = ShelfSpineLayout.labelUv(v)

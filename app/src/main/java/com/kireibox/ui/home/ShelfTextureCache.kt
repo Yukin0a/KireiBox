@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  */
 internal object ShelfTextureCache {
     /** Bump when the painter or the bake changes what a texture looks like. */
-    private const val VERSION = 6
+    private const val VERSION = 7
     private const val DISK_BUDGET_BYTES = 96L * 1024 * 1024
 
     private val memory =

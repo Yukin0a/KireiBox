@@ -143,8 +143,8 @@ internal class ShelfSurfaceInk(
                 back = 0xFFD8DDE1.toInt(),
                 placeholder = 0xFFE9EDF0.toInt(),
                 shadowColor = 0xFF243140.toInt(),
-                contactAlpha = .3f,
-                softAlpha = .14f,
+                contactAlpha = .16f,
+                softAlpha = .07f,
             )
         val DARK =
             ShelfSurfaceInk(
@@ -157,8 +157,8 @@ internal class ShelfSurfaceInk(
                 back = 0xFF353943.toInt(),
                 placeholder = 0xFF3A3F49.toInt(),
                 shadowColor = 0xFF0B0E14.toInt(),
-                contactAlpha = .55f,
-                softAlpha = .3f,
+                contactAlpha = .34f,
+                softAlpha = .15f,
             )
     }
 }
@@ -190,8 +190,8 @@ internal fun fillQuad(
 
 /**
  * Matte lighting for one face: a flat Lambert term (plus the "not selected" dim), a gentle falloff
- * away from the upper-left key light, ambient occlusion where the face meets the shelf, and a
- * hairline that keeps the book's edges crisp. No specular: printed paper is matte.
+ * away from the upper-left key light and a little occlusion where the face meets the shelf. No
+ * outline: a real book has none, its faces part by their light alone.
  */
 internal fun lightFace(
     c: NativeCanvas,
@@ -215,25 +215,13 @@ internal fun lightFace(
     if (ao > .01f) {
         val bx = (p[4] + p[6]) / 2f
         val by = (p[5] + p[7]) / 2f
-        val tx = bx + ((p[0] + p[2]) / 2f - bx) * .16f
-        val ty = by + ((p[1] + p[3]) / 2f - by) * .16f
-        gradPaint.shader = LinearGradient(bx, by, tx, ty, android.graphics.Color.argb((ao * .3f * soft * 255).roundToInt(), 0, 0, 0), 0, Shader.TileMode.CLAMP)
+        // Measured on the path-traced reference: about 5% in the last few percent of the height.
+        val tx = bx + ((p[0] + p[2]) / 2f - bx) * .06f
+        val ty = by + ((p[1] + p[3]) / 2f - by) * .06f
+        gradPaint.shader = LinearGradient(bx, by, tx, ty, android.graphics.Color.argb((ao * .06f * 255).roundToInt(), 0, 0, 0), 0, Shader.TileMode.CLAMP)
         c.drawPath(path, gradPaint)
     }
     gradPaint.shader = null
-    edgeLine(c, q)
-}
-
-/** The hairline that keeps a book's edges crisp. */
-internal fun edgeLine(
-    c: NativeCanvas,
-    q: ShelfQuad,
-) {
-    fillPaint.style = Paint.Style.STROKE
-    fillPaint.strokeWidth = 1f
-    fillPaint.color = 0x24000000
-    c.drawPath(quadToPath(q), fillPaint)
-    fillPaint.style = Paint.Style.FILL
 }
 
 /**
@@ -458,7 +446,7 @@ internal fun drawGlassBoard(
     glassFill.shader =
         LinearGradient(
             0f, (t[1] + t[3]) / 2f, 0f, (t[5] + t[7]) / 2f,
-            if (dark) 0x0D9FD6CB else 0x1AE9F5F1, if (dark) 0x269FD6CB else 0x47E2F2EC,
+            if (dark) 0x0A9FD6CB else 0x1C6F8C85, if (dark) 0x149FD6CB else 0x0F6F8C85,
             Shader.TileMode.CLAMP,
         )
     c.drawPath(topPath, glassFill)
@@ -475,7 +463,7 @@ internal fun drawGlassBoard(
         c.restoreToCount(layer)
     }
     // The lamp and window mirrored in the plate.
-    windowReflection(c, top, w, dark, if (dark) .05f else .16f)
+    windowReflection(c, top, w, dark, if (dark) .05f else .1f)
     // Where the plate meets the wall: a hairline of light along its back edge.
     line(c, t[0], t[1], t[2], t[3], if (dark) 0x33FFFFFF else 0x99FFFFFF.toInt(), 1.2f)
     // The front edge, seen through the plate's thickness: bright lips where the light inside is
@@ -490,21 +478,23 @@ internal fun drawGlassBoard(
     val mx = (f[0] + f[2]) / 2f
     val my = (f[1] + f[3]) / 2f
     val thick = ((f[6] + f[4]) / 2f - mx) * nx + ((f[7] + f[5]) / 2f - my) * ny
+    // As the path-traced reference shows it: the plate's thickness is an even, translucent glass
+    // green, a little deeper towards its lower edge (light runs further inside), with only a fine
+    // lip of light along the top. In the dark studio it is a dark green-black with a faint lip.
     glassFill.shader =
         LinearGradient(
             mx, my, mx + nx * thick, my + ny * thick,
             intArrayOf(
-                if (dark) 0xB3E6F4F1.toInt() else 0xF2FFFFFF.toInt(),
-                if (dark) 0x666E9A92.toInt() else 0x80D4ECE6.toInt(),
-                if (dark) 0x803E6660.toInt() else 0x99B7DCD3.toInt(),
-                if (dark) 0x99C8E6E0.toInt() else 0xE6FFFFFF.toInt(),
+                if (dark) 0xE6121B19.toInt() else 0xB3A9CBBF.toInt(),
+                if (dark) 0xE60E1715.toInt() else 0xC2A6C9BC.toInt(),
+                if (dark) 0xF0080F0E.toInt() else 0xD19BC2B4.toInt(),
             ),
-            floatArrayOf(0f, .22f, .72f, 1f),
+            floatArrayOf(0f, .55f, 1f),
             Shader.TileMode.CLAMP,
         )
     c.drawPath(screenPathOf(front, w, h), glassFill)
     glassFill.shader = null
-    line(c, f[0], f[1], f[2], f[3], 0xFFFFFFFF.toInt(), if (dark) 1.2f else 2f)
-    line(c, f[6], f[7], f[4], f[5], if (dark) 0x80000000.toInt() else 0x4D2C4A42, 1.2f)
+    line(c, f[0], f[1], f[2], f[3], if (dark) 0x40CFE8E0 else 0xB3FFFFFF.toInt(), 1.2f)
+    line(c, f[6], f[7], f[4], f[5], if (dark) 0x1FCFE8E0 else 0x80E9F1EE.toInt(), 1f)
 }
 

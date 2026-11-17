@@ -47,16 +47,27 @@ internal class ShelfBookMaterial private constructor(private val dark: Boolean) 
     init {
         shader.setInputShader("laminate", laminate)
         shader.setInputShader("paper", paper)
+        // Diffuse terms are irradiance (1 = a white face fully lit). The reflection terms are the
+        // radiance of what the clear coat mirrors, in the same units, worked out from the softboxes'
+        // size and distance and checked against a path-traced reference of this scene: a softbox
+        // that lights a face to k has a radiance of about k / 0.12 (its solid angle over pi), the
+        // strip kicker about k / 0.084.
         if (dark) {
             shader.setFloatUniform("amb", .34f, .35f, .38f)
             shader.setFloatUniform("keyCol", .78f, .77f, .75f)
             shader.setFloatUniform("fillCol", .1f, .13f, .19f)
-            shader.setFloatUniform("specK", .55f)
+            shader.setFloatUniform("keyRad", 6.5f, 6.4f, 6.25f)
+            shader.setFloatUniform("kickRad", 1.2f, 1.55f, 2.26f)
+            // A dark studio: next to nothing to mirror besides the lights.
+            shader.setFloatUniform("envRad", .03f, .032f, .04f)
         } else {
-            shader.setFloatUniform("amb", .69f, .695f, .71f)
+            shader.setFloatUniform("amb", .75f, .755f, .77f)
             shader.setFloatUniform("keyCol", .4f, .395f, .385f)
             shader.setFloatUniform("fillCol", .1f, .105f, .115f)
-            shader.setFloatUniform("specK", .6f)
+            shader.setFloatUniform("keyRad", 3.33f, 3.29f, 3.21f)
+            shader.setFloatUniform("kickRad", 1.19f, 1.25f, 1.37f)
+            // A white high-key studio all round: what gives a glossy jacket its soft veil.
+            shader.setFloatUniform("envRad", .66f, .67f, .69f)
         }
         // Fill from the right and a little behind (a rim in the dark), in world space (y down).
         shader.setFloatUniform("fillDir", .78f, -.25f, -.12f)
@@ -153,7 +164,9 @@ uniform float3 keyCol;
 uniform float3 fillDir;
 uniform float3 fillCol;
 uniform float3 amb;
-uniform float specK;
+uniform float3 keyRad;
+uniform float3 kickRad;
+uniform float3 envRad;
 uniform float4 paperA;
 uniform float4 paperB;
 uniform float tileLam;
@@ -173,12 +186,12 @@ half4 main(float2 p) {
     float tone = 1.0;
     if (onPaper) {
         m = float3(paper.eval(p * tilePaper).rgb);
-        // Fibres: a little relief, and a little tone.
-        tone = 1.0 + (m.b - 0.5) * 0.07;
+        // Fibres: a little relief, and a breath of tone.
+        tone = 1.0 + (m.b - 0.5) * 0.03;
     } else {
         m = float3(laminate.eval(p * tileLam).rgb);
     }
-    float2 txy = (m.rg * 2.0 - 1.0) * (onPaper ? 0.15 : 0.075);
+    float2 txy = (m.rg * 2.0 - 1.0) * (onPaper ? 0.08 : 0.06);
     float3 tn = float3(txy, sqrt(max(1.0 - dot(txy, txy), 0.0)));
     float3 T = normalize(du);
     float3 B = normalize(dv);
@@ -190,41 +203,35 @@ half4 main(float2 p) {
     // Wrapped diffuse: a large softbox lights well past the terminator.
     float wrap = clamp((dot(n, L) + 0.35) / 1.35, 0.0, 1.0);
     float3 light = amb + keyCol * (0.55 * ndl + 0.45 * wrap) + fillCol * max(dot(n, normalize(fillDir)), 0.0);
-    // Contact shadow where the book stands on the shelf.
-    light *= 1.0 - ao * 0.3 * smoothstep(0.82, 1.0, uv.y);
-    float3 col = float3(base.rgb) * tone * light * (1.0 - dim);
+    // Occlusion where the book stands on the glass: about 5% in the last few percent of its
+    // height (the path-traced reference), not a band.
+    light *= 1.0 - ao * 0.06 * smoothstep(0.93, 1.0, uv.y);
+    // Fresnel of the coat (laminate film) or of bare paper, which scatters most of it.
     float nv = max(dot(n, V), 0.0);
-    float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-    // What the surface mirrors: the studio's softboxes, seen along the reflected view ray.
+    float f0 = onPaper ? 0.03 : 0.04;
+    float F = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
+    if (onPaper) F = min(F, 0.12);
+    // What the coat reflects is not diffused: the print under it gets the rest.
+    float3 col = float3(base.rgb) * tone * light * (1.0 - F) * (1.0 - dim);
+    // What the surface mirrors, at the lights' real positions: the key softbox (round, about
+    // 0.2 rad of falloff with the film's roughness), the tall strip kicker on the right, and the
+    // studio itself, a little brighter overhead. Paper blurs all of it into a faint sheen.
     float3 R = reflect(-V, n);
-    float az = atan(R.x, max(R.z, 0.001));
+    float key = exp(-(1.0 - dot(R, L)) / (onPaper ? 0.36 : 0.045)) * (onPaper ? 0.12 : 1.0);
+    float3 Fd = normalize(fillDir);
+    float da = atan(R.x, R.z) - atan(Fd.x, Fd.z);
+    da -= 6.2831853 * floor((da + 3.1415927) / 6.2831853);
     float el = asin(clamp(-R.y, -1.0, 1.0));
-    // A large softbox at the left (the key) and a smaller kicker at the right, with Gaussian
-    // falloff: no hard edge, so the sheen drifts across a turning jacket instead of switching.
-    float ka = (az + 0.55) / 0.3;
-    float ke = (el + 0.1) / 0.62;
-    float key = exp(-(ka * ka + ke * ke));
-    float ca = (az - 0.75) / 0.22;
-    float ce = (el + 0.05) / 0.6;
-    float kick = exp(-(ca * ca + ce * ce)) * 0.35;
-    // The bright ceiling of the studio, a broad gradient.
-    float sky = smoothstep(-0.2, 0.9, el) * 0.06;
-    float env = key + kick + sky;
-    float spec;
-    if (onPaper) {
-        // Uncoated paper scatters it: only a faint broad sheen.
-        spec = env * 0.05;
-    } else {
-        // Laminate clear coat: a mirror of the softboxes, stronger at grazing angles.
-        spec = env * (0.16 + 0.8 * fres);
-    }
-    // The highlight is blended in screen-like: it brightens what is under it towards white
-    // smoothly and never clips, so the print stays visible through it and nothing burns out.
-    col = clamp(col, 0.0, 1.0);
-    float3 add = keyCol * spec * specK * (1.0 - dim);
-    float3 room = max(1.0 - col, 0.04);
-    col += room * (1.0 - exp(-add / room));
-    return half4(half3(col), 1.0) * base.a;
+    float de = el - asin(clamp(-Fd.y, -1.0, 1.0));
+    float kick = exp(-(da * da / (onPaper ? 0.25 : 0.012) + de * de / 0.2)) * (onPaper ? 0.15 : 1.0);
+    float3 env = envRad * (0.85 + 0.3 * smoothstep(-0.4, 1.0, el));
+    float3 spec = F * (keyRad * key + kickRad * kick + env) * (1.0 - dim);
+    // Added in (roughly) linear light, with a soft shoulder so it never clips: the print stays
+    // visible through the reflection.
+    float3 lin = col * col;
+    float3 room = max(1.0 - lin, 0.02);
+    lin += room * (1.0 - exp(-spec / room));
+    return half4(half3(sqrt(lin)), 1.0) * base.a;
 }
 """
     }

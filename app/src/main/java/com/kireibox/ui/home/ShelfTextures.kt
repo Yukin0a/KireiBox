@@ -257,7 +257,7 @@ internal object ShelfTexturePainter {
         c: Canvas,
         r: RectF,
     ) {
-        c.drawRect(r, Paint().apply { alpha = 55; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
+        c.drawRect(r, Paint().apply { alpha = 24; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
     }
 
     private fun text(
@@ -413,6 +413,41 @@ internal object ShelfTexturePainter {
 
     // ---------------------------------------------------------------- spine
 
+    private fun mix(
+        a: Int,
+        b: Int,
+        t: Float,
+    ): Int {
+        fun ch(sh: Int) = (((a shr sh) and 0xFF) * (1f - t) + ((b shr sh) and 0xFF) * t).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    private fun luma(c: Int) = (.2126f * Color.red(c) + .7152f * Color.green(c) + .0722f * Color.blue(c)) / 255f
+
+    /**
+     * The spine's printed colour, picked from the cover: a clean pale tint in light mode, a deep
+     * quiet tone in the dark. One flat colour, like a modern bunko spine: the light does the shading.
+     */
+    internal fun spineColor(
+        swatches: ShelfSwatches,
+        dark: Boolean,
+    ): Int =
+        if (dark) {
+            mix(swatches.darkMuted, 0xFF141519.toInt(), .42f)
+        } else {
+            // The cover's light vibrant swatch, washed towards white: a clean pastel, never grey.
+            var c = mix(mix(swatches.lightVibrant, swatches.lightMuted, .25f), 0xFFFFFFFF.toInt(), .45f)
+            while (luma(c) < .84f) c = mix(c, 0xFFFFFFFF.toInt(), .2f)
+            c
+        }
+
+    /**
+     * The spine: one printed colour from the cover, the title set vertically in the middle, a small
+     * accent mark at the head, the shelf number at the foot, and the obi band continuing round from
+     * the jacket. No paper label, no frames, no shading painted in: the 3D lighting shades it.
+     * 书架1 (层次) marks the head with a dot and sets a big serif number; 书架2 (精修) uses a short
+     * rule and a quiet mono number.
+     */
     private fun paintSpine(
         info: ShelfBookInfo,
         cover: Bitmap?,
@@ -427,68 +462,52 @@ internal object ShelfTexturePainter {
         val c = Canvas(bmp)
         val em = ShelfModel.BOOK_H / 20f * k
         val wf = w.toFloat()
-        // The jacket art wraps onto the spine: its leftmost strip.
-        drawCoverCrop(c, cover, RectF(0f, 0f, wf, h.toFloat()), swatches.darkMuted, alignLeft = true)
+        val hf = h.toFloat()
+        val dark = luma(ink.label) < .5f
+        val body = spineColor(swatches, dark)
+        c.drawColor(body)
+        // Ink that reads on the body colour.
+        val onBody = if (luma(body) > .55f) 0xFF1E1F23.toInt() else 0xFFEDEBE6.toInt()
+        val quiet = withAlpha(onBody, .55f)
+        val accent = if (dark) swatches.lightVibrant else swatches.darkVibrant
+        val cx = wf / 2f
         val obh = ShelfModel.obiHeight * k
-        val panel = ShelfSpineLayout.panel(variant, wf, h.toFloat(), em, obh).let { RectF(it[0], it[1], it[2], it[3]) }
-        // The paper label, pasted flat: only a hairline of shade under its lower edge.
-        c.drawRect(panel.left, panel.bottom, panel.right, panel.bottom + max(1f, .05f * em), paint(0x0F000000))
-        c.drawRoundRect(panel, .1f * em, .1f * em, paint(ink.label))
-        paperGrain(c, panel)
-        val cx = panel.centerX()
-        val titlePaint = text(ink.ink, .86f * em, serifBold).apply { textAlign = Paint.Align.CENTER }
-        var y = panel.top
+        val titlePaint = text(onBody, .84f * em, serifBold).apply { textAlign = Paint.Align.CENTER }
+        var y: Float
         val bottomBlock: Float
         when (variant) {
-            ShelfVariant.REFINED -> {
-                // Accent rule inside the label, double-ring publisher mark.
-                c.drawRect(panel.left + .35f * em, panel.top + .3f * em, panel.right - .35f * em, panel.top + .3f * em + max(1f, .07f * em), paint(ink.accent))
-                y += .75f * em
-                val markR = .42f * em
-                val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1f, .05f * em); color = ink.accent }
-                c.drawCircle(cx, y + markR, markR, ring)
-                c.drawCircle(cx, y + markR, markR + .17f * em, ring)
-                val mk = text(ink.accent, .62f * em, serif).apply { textAlign = Paint.Align.CENTER }
-                c.drawText("K", cx, y + markR + mk.textSize * .36f, mk)
-                y += markR * 2 + .45f * em + .17f * em
-                // Bottom: 游玩 N 小时 (author line) and No.xx.
-                val code = text(ink.sub, .36f * em, mono).apply { textAlign = Paint.Align.CENTER }
-                val codeY = panel.bottom - .5f * em
-                c.drawText("No.%02d".format(info.index), cx, codeY, code)
-                val au = text(ink.sub, .42f * em, sansLight).apply { textAlign = Paint.Align.CENTER }
-                val auChars = "游玩${info.playNumber}${info.playUnit}".codePoints().toArray().map { String(Character.toChars(it)) }
-                val auStep = au.textSize * 1.2f
-                val auTop = codeY - code.textSize - .45f * em - auChars.size * auStep
-                drawStack(c, auChars, cx, auTop, auStep, au)
-                bottomBlock = auTop - .45f * em
-            }
             ShelfVariant.LAYERED -> {
-                y += .65f * em
-                val sq = .55f * em
-                c.drawRect(cx - sq / 2, y, cx + sq / 2, y + sq, paint(ink.accent))
-                y += sq + .5f * em
-                // Bottom: accent rule over a big serif index.
-                val ix = text(ink.ink, 1.15f * em, serif, -.02f).apply { textAlign = Paint.Align.CENTER }
-                val ixBase = panel.bottom - .55f * em
-                val ruleY = ixBase - ix.textSize * .78f - .4f * em
-                val ruleW = ix.measureText("%02d".format(info.index))
-                c.drawRect(cx - ruleW / 2, ruleY, cx + ruleW / 2, ruleY + max(1f, .06f * em), paint(ink.accent))
+                val r = .17f * em
+                c.drawCircle(cx, 1.05f * em, r, paint(accent))
+                y = 1.05f * em + r + .75f * em
+                val ix = text(onBody, 1.0f * em, serif, -.02f).apply { textAlign = Paint.Align.CENTER }
+                val ixBase = hf - obh - .75f * em
                 c.drawText("%02d".format(info.index), cx, ixBase, ix)
-                bottomBlock = ruleY - .5f * em
+                val ruleY = ixBase - ix.textSize * .8f - .45f * em
+                c.drawRect(cx - .45f * em, ruleY, cx + .45f * em, ruleY + max(1f, .05f * em), paint(quiet))
+                bottomBlock = ruleY - .55f * em
+            }
+            ShelfVariant.REFINED -> {
+                c.drawRect(cx - .5f * em, .95f * em, cx + .5f * em, .95f * em + max(1.5f, .09f * em), paint(accent))
+                y = .95f * em + 1f * em
+                val code = text(quiet, .34f * em, mono, .1f).apply { textAlign = Paint.Align.CENTER }
+                val codeBase = hf - obh - .8f * em
+                drawStack(c, "%02d".format(info.index).map { it.toString() }, cx, codeBase - 2 * code.textSize * 1.2f, code.textSize * 1.2f, code)
+                bottomBlock = codeBase - 2 * code.textSize * 1.2f - .7f * em
             }
         }
-        val step = titlePaint.textSize * 1.16f
+        val step = titlePaint.textSize * 1.18f
         val slots = floor((bottomBlock - y) / step).toInt()
-        drawStack(c, ShelfText.fitVertical(info.title, slots), cx, y, step, titlePaint)
-        // Obi band on the spine.
-        c.drawRect(0f, h - obh, wf, h.toFloat(), paint(ink.label))
-        paperGrain(c, RectF(0f, h - obh, wf, h.toFloat()))
-        c.drawRect(0f, h - obh, wf, h - obh + max(1f, .5f * k), paint(0x0F000000))
-        val brand = text(ink.sub, .34f * em, mono).apply { textAlign = Paint.Align.CENTER }
-        drawStack(c, "KIREI".map { it.toString() }, cx, h - obh + (obh - 5 * brand.textSize * 1.25f) / 2f, brand.textSize * 1.25f, brand)
-        // The spine's slight roundness: a gentle falloff at both edges, not a dark frame.
-        c.drawRect(0f, 0f, wf, h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, wf, 0f, intArrayOf(0x14000000, 0x0AFFFFFF, 0x03FFFFFF, 0x17000000), floatArrayOf(0f, .35f, .65f, 1f), Shader.TileMode.CLAMP) })
-        matteFinish(c, wf, em, lift = false, h = h.toFloat())
+        val chars = ShelfText.fitVertical(info.title, slots)
+        // The title block sits centred in the space between the head mark and the number.
+        y += ((bottomBlock - y) - chars.size * step) / 2f * .5f
+        drawStack(c, chars, cx, y, step, titlePaint)
+        // The obi band, wrapping round from the jacket.
+        c.drawRect(0f, hf - obh, wf, hf, paint(ink.label))
+        paperGrain(c, RectF(0f, hf - obh, wf, hf))
+        c.drawRect(0f, hf - obh, wf, hf - obh + max(1f, .4f * k), paint(0x12000000))
+        val brand = text(ink.sub, .32f * em, mono).apply { textAlign = Paint.Align.CENTER }
+        drawStack(c, "KIREI".map { it.toString() }, cx, hf - obh + (obh - 5 * brand.textSize * 1.3f) / 2f, brand.textSize * 1.3f, brand)
         return bmp
     }
 

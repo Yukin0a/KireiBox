@@ -538,7 +538,9 @@ internal fun ShelfHome(
                         poses[i] = pose
                         drawn += i to quads
                     }
-                    drawn.sortBy { it.second.depth }
+                    // Exact back-to-front order, so a book sliding out of the row is never painted
+                    // over the neighbour that still hides part of it.
+                    frameBuf.order.sort(drawn, poses, cam.eyeTrack)
                     val track = pos * ShelfModel.GAP
                     // 2. The floor under the floating glass shelf: the plate's own faint shadow, the
                     //    books' shadows through it, and the bright line its front edge bends there.
@@ -585,7 +587,7 @@ internal fun ShelfHome(
                         mapBitmap(nc, contactShadow, q.contact, shadowPaint)
                     }
                     // 4. Books, far to near.
-                    val dimK = if (dark) .24f else .05f
+                    val dimK = if (dark) .24f else .03f
                     val soft = if (dark) 1f else .45f
                     val bitmapPaint = frameBuf.bitmapPaint
                     material?.begin(cam)
@@ -599,9 +601,7 @@ internal fun ShelfHome(
                         val ao = 1f - p.turn
                         q.back?.let { fillQuad(nc, it, ink.back); lightFace(nc, it, dim, ao, soft) }
                         q.top?.let {
-                            if (material?.face(nc, pages, it, ShelfBookMaterial.ALL, ShelfBookMaterial.NONE, ShelfModel.BOOK_W / pages.width, dim, 0f, 255) == true) {
-                                edgeLine(nc, it)
-                            } else {
+                            if (material?.face(nc, pages, it, ShelfBookMaterial.ALL, ShelfBookMaterial.NONE, ShelfModel.BOOK_W / pages.width, dim, 0f, 255) != true) {
                                 bitmapPaint.alpha = 255
                                 mapBitmap(nc, pages, it, bitmapPaint)
                                 lightFace(nc, it, dim, 0f, soft)
@@ -611,18 +611,15 @@ internal fun ShelfHome(
                         // A blank volume until the texture arrives, then the texture fades in over it.
                         q.spine?.let {
                             if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
-                            if (tex != null && material?.face(nc, tex.spine, it, obi, tex.spineLabel, ShelfModel.BOOK_H / tex.spine.height, dim * 1.3f, ao, texAlpha) == true) {
-                                edgeLine(nc, it)
-                            } else {
+                            // The spine is printed jacket (laminate) down to the obi: no paper label.
+                            if (tex == null || material?.face(nc, tex.spine, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.spine.height, dim * 1.3f, ao, texAlpha) != true) {
                                 if (tex != null) mapBitmap(nc, tex.spine, it, bitmapPaint)
                                 lightFace(nc, it, dim * 1.3f, ao, soft)
                             }
                         }
                         q.cover?.let {
                             if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
-                            if (tex != null && material?.face(nc, tex.cover, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.cover.height, dim, ao, texAlpha) == true) {
-                                edgeLine(nc, it)
-                            } else {
+                            if (tex == null || material?.face(nc, tex.cover, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.cover.height, dim, ao, texAlpha) != true) {
                                 if (tex != null) mapBitmap(nc, tex.cover, it, bitmapPaint)
                                 lightFace(nc, it, dim, ao, soft)
                                 sheen(nc, it, 1f - ShelfModel.OBI_FRACTION, dark)
@@ -710,6 +707,7 @@ private class ShelfFrameBuffers {
     val reflectPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    val order = ShelfDrawOrder()
 }
 
 /** The obi band's uv rect (u0, v0, u1, v1) on jacket and spine: matte paper. */

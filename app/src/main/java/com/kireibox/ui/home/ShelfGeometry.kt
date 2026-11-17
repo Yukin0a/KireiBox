@@ -175,6 +175,146 @@ internal object ShelfMotion {
     }
 }
 
+/**
+ * Back-to-front order of the books, exact for boxes that do not intersect. Each book's footprint
+ * on the shelf is a rectangle; two disjoint rectangles always have a separating line along one of
+ * their edge normals, and of two books standing either side of a vertical plane, the one on the
+ * eye's side is in front. Sorting by mean depth is not enough: while a book slides out of the row,
+ * its centre comes nearer than its neighbour's long before the part of it still between them does,
+ * and it would be painted over that neighbour. Allocation-free; one instance is reused per frame.
+ */
+internal class ShelfDrawOrder(capacity: Int = 2 * ShelfModel.DRAW_RADIUS + 1) {
+    private var cap = capacity
+    private var corners = FloatArray(cap * 8)
+    private var axes = FloatArray(cap * 4)
+    private var depth = FloatArray(cap)
+    private var front = Array(cap) { BooleanArray(cap) }
+    private var used = BooleanArray(cap)
+    private var out = IntArray(cap)
+    private val scratch = ArrayList<Pair<Int, ShelfBookQuads>>(cap)
+
+    private fun ensure(n: Int) {
+        if (n <= cap) return
+        cap = n
+        corners = FloatArray(cap * 8)
+        axes = FloatArray(cap * 4)
+        depth = FloatArray(cap)
+        front = Array(cap) { BooleanArray(cap) }
+        used = BooleanArray(cap)
+        out = IntArray(cap)
+    }
+
+    /** Footprint corners (x, z) of a book in [pose], with a hair of margin. */
+    private fun footprint(
+        k: Int,
+        pose: ShelfPose,
+    ) {
+        val r = Math.toRadians(pose.rotY.toDouble())
+        val c = cos(r).toFloat()
+        val s = sin(r).toFloat()
+        val hw = ShelfModel.BOOK_W / 2f
+        val hd = ShelfModel.BOOK_D / 2f
+        var i = 0
+        for ((lx, lz) in CORNERS) {
+            corners[k * 8 + i] = lx * hw * c + lz * hd * s + pose.x
+            corners[k * 8 + i + 1] = -lx * hw * s + lz * hd * c + pose.z
+            i += 2
+        }
+        // Edge normals: the book's local x and z axes.
+        axes[k * 4] = c
+        axes[k * 4 + 1] = -s
+        axes[k * 4 + 2] = s
+        axes[k * 4 + 3] = c
+    }
+
+    /** True when book [b] is in front of book [a] as seen from ([ex], [ez]); null if undecided. */
+    private fun bInFront(
+        a: Int,
+        b: Int,
+        ex: Float,
+        ez: Float,
+    ): Boolean? {
+        for (o in 0 until 2) {
+            val owner = if (o == 0) a else b
+            for (j in 0 until 2) {
+                val nx = axes[owner * 4 + j * 2]
+                val nz = axes[owner * 4 + j * 2 + 1]
+                var minA = Float.MAX_VALUE
+                var maxA = -Float.MAX_VALUE
+                var minB = Float.MAX_VALUE
+                var maxB = -Float.MAX_VALUE
+                for (q in 0 until 4) {
+                    val pa = corners[a * 8 + q * 2] * nx + corners[a * 8 + q * 2 + 1] * nz
+                    val pb = corners[b * 8 + q * 2] * nx + corners[b * 8 + q * 2 + 1] * nz
+                    minA = minOf(minA, pa)
+                    maxA = maxOf(maxA, pa)
+                    minB = minOf(minB, pb)
+                    maxB = maxOf(maxB, pb)
+                }
+                val e = ex * nx + ez * nz
+                if (maxA <= minB) return e > (maxA + minB) / 2f
+                if (maxB <= minA) return e < (maxB + minA) / 2f
+            }
+        }
+        return null
+    }
+
+    /** Reorders [items] (book index to its faces) back to front; [poses] holds each book's pose. */
+    fun sort(
+        items: MutableList<Pair<Int, ShelfBookQuads>>,
+        poses: Map<Int, ShelfPose>,
+        eye: FloatArray,
+    ) {
+        val n = items.size
+        if (n < 2) return
+        ensure(n)
+        for (k in 0 until n) {
+            footprint(k, poses.getValue(items[k].first))
+            depth[k] = items[k].second.depth
+            used[k] = false
+        }
+        for (a in 0 until n) {
+            front[a][a] = false
+            for (b in a + 1 until n) {
+                val r = bInFront(a, b, eye[0], eye[1])
+                // Undecided (touching or overlapping footprints): fall back to mean depth.
+                val bf = r ?: (depth[b] > depth[a])
+                front[a][b] = bf
+                front[b][a] = !bf
+            }
+        }
+        for (slot in 0 until n) {
+            // Next to draw: the farthest book that no remaining book is behind.
+            var pick = -1
+            for (k in 0 until n) {
+                if (used[k]) continue
+                var blocked = false
+                for (j in 0 until n) {
+                    // front[j][k]: k is in front of j, so j has to be drawn first.
+                    if (j != k && !used[j] && front[j][k]) {
+                        blocked = true
+                        break
+                    }
+                }
+                if (!blocked && (pick < 0 || depth[k] < depth[pick])) pick = k
+            }
+            if (pick < 0) {
+                // A cycle (cannot happen for disjoint boxes): take the farthest.
+                for (k in 0 until n) if (!used[k] && (pick < 0 || depth[k] < depth[pick])) pick = k
+            }
+            used[pick] = true
+            out[slot] = pick
+        }
+        scratch.clear()
+        scratch.addAll(items)
+        for (slot in 0 until n) items[slot] = scratch[out[slot]]
+    }
+
+    private companion object {
+        val CORNERS = arrayOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)
+    }
+}
+
 /** A projected quad: four screen points (TL, TR, BR, BL as seen from outside) plus mean depth. */
 internal class ShelfQuad(
     val pts: FloatArray,
@@ -294,6 +434,20 @@ internal class ShelfCamera(
         out[0] = x1 + rigX
         out[1] = y2 + rigY
         out[2] = z2 + ShelfModel.RIG_Z
+    }
+
+    /**
+     * The eye in track space (x, z): the point every face is seen from. Used to order the books
+     * exactly ([ShelfDrawOrder]) instead of by their mean depth.
+     */
+    val eyeTrack: FloatArray by lazy {
+        val dx = originX - rigX
+        val dy = originY - rigY
+        val dz = ShelfModel.PERSPECTIVE - ShelfModel.RIG_Z
+        val z1 = -dy * sx + dz * cx
+        val tx = dx * cy - z1 * sy
+        val z = dx * sy + z1 * cy
+        floatArrayOf(tx + pos * ShelfModel.GAP, z)
     }
 
     /** Rotates a direction by the rig only (for normals). */
