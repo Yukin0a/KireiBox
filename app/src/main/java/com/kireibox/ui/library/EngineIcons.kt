@@ -7,78 +7,119 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-// One glyph per engine, drawn on a 24dp grid: KRKR a fish, ONS a scroll, Tyrano a T-rex head, Artemis a moon and star.
+// One glyph per engine on a 24dp grid with about 2dp of margin: solid silhouettes whose details (eyes, holes, teeth) are
+// cut out rather than stroked, so they still read at 16dp in a filter chip. Diagonal glyphs (Artemis, Siglus) are drawn
+// level and their coordinates baked after a 45° turn, so no transform is left in the vector. Parts that overlap sit on
+// separate layers, because inside one even-odd path an overlap would punch a hole.
 
 internal object EngineIcons {
+    /** Kirikiri: a koi with a forked tail, a gill line and two bubbles rising from its mouth. */
     val Kirikiri: ImageVector by lazy {
         glyph(
             "Kirikiri",
-            "M2 12C4.5 7.6 9 6 12.8 7C14.8 7.5 16.3 8.8 17.3 10.3L22 7V17L17.3 13.7C16.3 15.2 14.8 16.5 12.8 17" +
-                "C9 18 4.5 16.4 2 12Z M5.3 11a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z " +
-                "M9 9.2C10 10.3 10.3 11.5 10.2 12.6C10.1 13.7 9.6 14.7 9 15.4C10.8 15.2 11.9 14.1 12.1 12.4C12.3 10.8 11.4 9.5 9 9.2Z",
-            PathFillType.EvenOdd,
+            layer(
+                "M3 13C3 9.6 6.4 7.2 10.4 7.2C13.2 7.2 15.2 8.5 16.4 10.3C17.8 8.1 19.6 6.6 21.8 6.2C20.6 8.6 20 10.8 19.6 13" +
+                    "C20 15.2 20.6 17.4 21.8 19.8C19.6 19.4 17.8 17.9 16.4 15.7C15.2 17.5 13.2 18.8 10.4 18.8C6.4 18.8 3 16.4 3 13Z " +
+                    "M6 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0 -2.2 0Z " +
+                    "M10 9.9C11 10.8 11.5 11.9 11.5 13C11.5 14.1 11 15.2 10 16.1C10.6 15.1 10.8 14.1 10.8 13C10.8 11.9 10.6 10.9 10 9.9Z " +
+                    "M2.7 5.2a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0Z " +
+                    "M6.05 2.9a0.85 0.85 0 1 0 1.7 0a0.85 0.85 0 1 0 -1.7 0Z",
+                PathFillType.EvenOdd,
+            ),
         )
     }
 
+    /** ONScripter: a pen nib (the scripter); its round breather hole is the O. */
     val Ons: ImageVector by lazy {
         glyph(
             "Ons",
-            "M4 2.8H20A1.6 1.6 0 0 1 20 6H4A1.6 1.6 0 0 1 4 2.8Z M6 6H18V18H6Z M4 18H20A1.6 1.6 0 0 1 20 21.2H4A1.6 1.6 0 0 1 4 18Z " +
-                "M8.5 8.4H15.5V9.9H8.5Z M8.5 11.2H15.5V12.7H8.5Z M8.5 14H12.5V15.5H8.5Z",
-            PathFillType.EvenOdd,
+            layer(
+                "M8.4 2.4H15.6A0.8 0.8 0 0 1 16.4 3.2V4.4A0.8 0.8 0 0 1 15.6 5.2H8.4A0.8 0.8 0 0 1 7.6 4.4V3.2A0.8 0.8 0 0 1 8.4 2.4Z " +
+                    "M7.3 6.4H16.7C17.1 8.6 19 10.4 19 13C19 15.9 16 18.6 12 21.8C8 18.6 5 15.9 5 13C5 10.4 6.9 8.6 7.3 6.4Z " +
+                    "M10.1 11.4a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0Z " +
+                    "M11.45 13.5H12.55V19.4H11.45Z",
+                PathFillType.EvenOdd,
+            ),
         )
     }
 
+    /** TyranoScript: a little T-rex, jaw open on a row of teeth, with its famous tiny arm. */
     val Tyrano: ImageVector by lazy {
         glyph(
             "Tyrano",
-            "M2.5 12C2.5 7.5 6 4.5 10.5 4.2C14 4 17 4.8 19.5 6.2C21 7 22 8 22 9.5V11.5L20.6 11.1L20 12.9L18.7 11.9L17.5 13.7L16.2 12.5" +
-                "L14.8 13.9L13.2 12.6C11 13.3 7 13 2.5 12Z M9.2 7.8a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0Z " +
-                "M3.4 14.4C7.8 15.5 13.2 15.4 16.4 14.4L17.3 15.8L18.6 14.8L19.7 16.2L20.8 15.2L21.6 15.8C20.3 18.6 17 20.2 13 20.4" +
-                "C8.2 20.6 4.6 18.6 3.4 14.4Z",
-            PathFillType.EvenOdd,
+            layer(
+                "M3.5 21V11C3.5 6.5 7 3.5 12 3.5H16.5C19.5 3.5 21.5 5.5 21.5 8.5V10.1H20.4L19.85 11.1L19.3 10.1H18.1L17.55 11.1L17 10.1" +
+                    "H15.8L15.25 11.1L14.7 10.1H13.4C12.8 10.1 12.6 11 13.2 11.7H21.5V13C21.5 14.4 20.4 15.5 19 15.5H13.5" +
+                    "C12.4 15.5 11.5 16.4 11.5 17.5V21Z " +
+                    "M15.3 7a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z " +
+                    "M12.7 17.3H15.7C16.4 17.3 16.9 17.8 16.9 18.5V19.5H15.6V18.6H12.7Z",
+                PathFillType.EvenOdd,
+            ),
         )
     }
 
+    /** Artemis, moon goddess and huntress: a crescent moon pierced by an arrow flying to the upper right. */
     val Artemis: ImageVector by lazy {
         glyph(
             "Artemis",
-            "M12 3C7.03 3 3 7.03 3 12S7.03 21 12 21S21 16.97 21 12C21 11.54 20.96 11.08 20.9 10.64C19.92 12.01 18.32 12.9 16.5 12.9" +
-                "C13.52 12.9 11.1 10.48 11.1 7.5C11.1 5.69 11.99 4.08 13.36 3.1C12.92 3.04 12.46 3 12 3Z " +
-                "M17.3 3.6L18.1 5.7L20.2 6.5L18.1 7.3L17.3 9.4L16.5 7.3L14.4 6.5L16.5 5.7Z",
-            PathFillType.NonZero,
+            layer("M3.04 10.65A8.5 8.5 0 1 1 13.35 20.96A7.5 7.5 0 1 0 3.04 10.65Z", PathFillType.NonZero),
+            layer("M6.34 16.81L13.77 9.38L14.62 10.23L7.19 17.66Z", PathFillType.NonZero),
+            layer("M19.78 4.22L15.96 4.79L19.21 8.04Z", PathFillType.NonZero),
+            layer("M8.18 15.82L4.72 15.61L3.3 17.02L6.77 17.23L6.98 20.7L8.39 19.28Z", PathFillType.NonZero),
         )
     }
 
-    /** SiglusEngine: a key (the engine's best-known home), its bow ring cut out. */
+    /** SiglusEngine (Key): an old-fashioned key with a quatrefoil bow, laid on the diagonal. */
     val Siglus: ImageVector by lazy {
         glyph(
             "Siglus",
-            "M2.4 12a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0Z M5 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z " +
-                "M11.6 10.8H21.6V13.2H20.4V16H18V13.2H16.6V15H14.4V13.2H11.6Z",
-            PathFillType.EvenOdd,
+            layer(
+                "M7.47 4.3A2.25 2.25 0 0 1 10.65 7.47A2.25 2.25 0 0 1 7.47 10.65A2.25 2.25 0 0 1 4.3 7.47A2.25 2.25 0 0 1 7.47 4.3Z " +
+                    "M6.56 6.56A1.3 1.3 0 1 0 8.39 8.39A1.3 1.3 0 1 0 6.56 6.56Z",
+                PathFillType.EvenOdd,
+            ),
+            layer(
+                "M10.94 9.38L19.57 18.01L18.01 19.57L9.38 10.94Z " +
+                    "M12.78 9.67L13.91 10.8L10.8 13.91L9.67 12.78Z " +
+                    "M14.33 15.89L12.57 17.66L13.77 18.86L14.55 18.08L15.46 19L14.12 20.34L15.68 21.9L18.01 19.57Z",
+                PathFillType.NonZero,
+            ),
         )
     }
 
-    /** FVP (Favorite): a heart with a four-point sparkle cut through it. */
+    /** FVP (Favorite): a heart with a four-point star and a small dot of starlight beside it. */
     val Fvp: ImageVector by lazy {
         glyph(
             "Fvp",
-            "M12 20.5L10.6 19.2C5.6 14.7 2.5 11.9 2.5 8.4C2.5 5.6 4.7 3.5 7.4 3.5C9 3.5 10.5 4.2 12 5.6" +
-                "C13.5 4.2 15 3.5 16.6 3.5C19.3 3.5 21.5 5.6 21.5 8.4C21.5 11.9 18.4 14.7 13.4 19.2Z " +
-                "M12 7.6L12.9 10.3L15.6 11.2L12.9 12.1L12 14.8L11.1 12.1L8.4 11.2L11.1 10.3Z",
-            PathFillType.EvenOdd,
+            layer(
+                "M9.4 21.2C4.7 17.4 2 14.8 2 11.4C2 8.8 3.95 6.8 6.5 6.8C7.65 6.8 8.65 7.3 9.4 8.2C10.15 7.3 11.15 6.8 12.3 6.8" +
+                    "C14.85 6.8 16.8 8.8 16.8 11.4C16.8 14.8 14.1 17.4 9.4 21.2Z",
+                PathFillType.NonZero,
+            ),
+            layer(
+                "M18.6 1.4C18.95 3.6 19.9 4.6 22.1 4.9C19.9 5.2 18.95 6.2 18.6 8.4C18.25 6.2 17.3 5.2 15.1 4.9" +
+                    "C17.3 4.6 18.25 3.6 18.6 1.4Z " +
+                    "M20 10.6a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0Z",
+                PathFillType.NonZero,
+            ),
         )
     }
 
-    private fun glyph(
-        name: String,
+    private class Layer(val pathData: String, val fillType: PathFillType)
+
+    private fun layer(
         pathData: String,
         fillType: PathFillType,
-    ): ImageVector =
-        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
-            PathParser().parsePathString(pathData).toNodes(),
-            pathFillType = fillType,
-            fill = SolidColor(Color.Black),
-        ).build()
+    ) = Layer(pathData, fillType)
+
+    private fun glyph(
+        name: String,
+        vararg layers: Layer,
+    ): ImageVector {
+        val builder = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        layers.forEach {
+            builder.addPath(PathParser().parsePathString(it.pathData).toNodes(), pathFillType = it.fillType, fill = SolidColor(Color.Black))
+        }
+        return builder.build()
+    }
 }
