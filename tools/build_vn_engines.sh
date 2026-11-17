@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Rebuilds the two Rust visual-novel engines KireiBox bundles, Android arm64 only:
-#   libsiglus.so  <- siglus_rs (game_launcher crate), MPL-2.0, with tools/patches/siglus_rs-localized-scene.patch
-#   librfvp.so    <- rfvp (rfvp crate), MPL-2.0, unmodified
+#   libsiglus.so  <- siglus_rs (siglus_scene_vm crate), MPL-2.0, with
+#                    tools/patches/siglus_rs-localized-scene.patch and siglus_rs-android-system-font.patch
+#   librfvp.so    <- rfvp (rfvp crate), MPL-2.0, with tools/patches/rfvp-android-system-font.patch
+# Siglus is built from siglus_scene_vm, which holds the siglus_android_* host ABI the bridge
+# calls; the upstream game_launcher crate would also link RealLive, AVG32 and UK2 we never call.
+# On Android neither library embeds fonts (MS Gothic/Mincho, ~34 MiB): both map the device's
+# Noto CJK JP from /system/fonts instead. Desktop builds of the same sources are unchanged.
 # Upstream sources are checked out into $WORK (outside this repository); only the stripped
 # Android libraries are copied into engine/src/main/jniLibs/arm64-v8a. No source of the other
 # platforms (desktop, iOS, consoles, wasm ...) enters the repository or the APK.
@@ -35,11 +40,15 @@ rustup target add aarch64-linux-android >/dev/null
 
 checkout "${SIGLUS_RS_URL}" "${SIGLUS_RS_REV}" "${WORK}/siglus_rs"
 git -C "${WORK}/siglus_rs" apply "${REPO}/tools/patches/siglus_rs-localized-scene.patch"
-(cd "${WORK}/siglus_rs" && cargo ndk -t arm64-v8a -o "${OUT}/siglus" build --release -p game_launcher)
-"${STRIP}" --strip-unneeded -o "${JNI}/libsiglus.so" "${OUT}/siglus/arm64-v8a/libgame_launcher.so"
+git -C "${WORK}/siglus_rs" apply "${REPO}/tools/patches/siglus_rs-android-system-font.patch"
+(cd "${WORK}/siglus_rs" && cargo ndk -t arm64-v8a -o "${OUT}/siglus" build --release -p siglus_scene_vm --lib)
+"${STRIP}" --strip-unneeded -o "${JNI}/libsiglus.so" "${OUT}/siglus/arm64-v8a/libsiglus_scene_vm.so"
 
 checkout "${RFVP_URL}" "${RFVP_REV}" "${WORK}/rfvp"
-(cd "${WORK}/rfvp" && cargo ndk -t arm64-v8a -o "${OUT}/rfvp" build --release -p rfvp --lib)
+git -C "${WORK}/rfvp" apply "${REPO}/tools/patches/rfvp-android-system-font.patch"
+# rfvp has no release profile of its own: thin LTO drops code the Android ABI never reaches.
+(cd "${WORK}/rfvp" && CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+  cargo ndk -t arm64-v8a -o "${OUT}/rfvp" build --release -p rfvp --lib)
 "${STRIP}" --strip-unneeded -o "${JNI}/librfvp.so" "${OUT}/rfvp/arm64-v8a/librfvp.so"
 
 shasum -a 256 "${JNI}/libsiglus.so" "${JNI}/librfvp.so"

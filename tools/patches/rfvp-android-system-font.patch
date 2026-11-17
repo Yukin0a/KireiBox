@@ -1,0 +1,107 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 4a31c7d..6d7eeb7 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6161,6 +6161,7 @@ dependencies = [
+  "kira 0.10.8",
+  "lazy_static",
+  "log 0.4.34",
++ "memmap2",
+  "mimalloc",
+  "miniz_oxide 0.7.4",
+  "mp4",
+diff --git a/crates/rfvp/Cargo.toml b/crates/rfvp/Cargo.toml
+index 5078831..8582b31 100644
+--- a/crates/rfvp/Cargo.toml
++++ b/crates/rfvp/Cargo.toml
+@@ -339,6 +339,7 @@ web-sys = { version = "0.3.72", optional = true, features = [
+ wgpu = { version = "0.19.1", features = ["webgl"], optional = true }
+ 
+ [target.'cfg(target_os = "android")'.dependencies]
++memmap2 = "0.9"
+ android-activity = { version = "0.6", features = ["game-activity"], optional = true }
+ ndk-context = { version = "0.1.1", optional = true }
+ 
+diff --git a/crates/rfvp/src/subsystem/resources/text_manager.rs b/crates/rfvp/src/subsystem/resources/text_manager.rs
+index 35eccd8..0215b28 100644
+--- a/crates/rfvp/src/subsystem/resources/text_manager.rs
++++ b/crates/rfvp/src/subsystem/resources/text_manager.rs
+@@ -487,6 +487,29 @@ fn is_cjk_fallback_font_candidate(path: &Path) -> bool {
+     .any(|needle| name.contains(needle))
+ }
+ 
++/// The first of `names` under /system/fonts that parses, memory-mapped for the life of the
++/// process (face 0 of a collection; for Noto CJK that is the Japanese face). Mapping keeps
++/// only the pages of glyphs actually drawn resident, unlike reading the 20-30 MiB file.
++#[cfg(all(not(feature = "no_std"), target_os = "android"))]
++fn android_system_font(names: &[&str]) -> Option<Font> {
++    for name in names {
++        let path = Path::new("/system/fonts").join(name);
++        let Ok(file) = fs::File::open(&path) else {
++            continue;
++        };
++        // SAFETY: system font files are read-only and never replaced while the process runs.
++        let Ok(map) = (unsafe { memmap2::Mmap::map(&file) }) else {
++            continue;
++        };
++        let bytes: &'static [u8] = &**Box::leak(Box::new(map));
++        if let Ok(font) = Font::from_static(bytes) {
++            log::info!("Using system font {} for the built-in MS faces", path.display());
++            return Some(font);
++        }
++    }
++    None
++}
++
+ #[cfg(all(not(feature = "no_std"), not(target_arch = "wasm32")))]
+ fn system_font_dirs() -> Vec<PathBuf> {
+     let mut dirs = Vec::new();
+@@ -720,16 +743,38 @@ impl FontEnumerator {
+         // ab_glyph parses the font header lazily and only outlines glyphs on
+         // demand, so this is cheap (~MB of resident bytes vs ~80 MB of
+         // pre-outlined geometry under fontdue).
+-        let msgothic_b = include_bytes!("./fonts/MSGOTHIC.TTF") as &[u8];
+-        let msmincho_b = include_bytes!("./fonts/MSMINCHO.TTF") as &[u8];
+-        let mspgothic_b = include_bytes!("./fonts/MS-PGothic.ttf") as &[u8];
+-        let mspmincho_b = include_bytes!("./fonts/MS-PMincho-2.ttf") as &[u8];
+-
+-        let msgothic = Font::from_static(msgothic_b).expect("MSGOTHIC.TTF must be valid");
+-        // Cloning a `Font` is a refcount bump, not a deep copy.
+-        let msmincho = Font::from_static(msmincho_b).unwrap_or_else(|_| msgothic.clone());
+-        let mspgothic = Font::from_static(mspgothic_b).unwrap_or_else(|_| msgothic.clone());
+-        let mspmincho = Font::from_static(mspmincho_b).unwrap_or_else(|_| msgothic.clone());
++        #[cfg(not(target_os = "android"))]
++        let (msgothic, msmincho, mspgothic, mspmincho) = {
++            let msgothic_b = include_bytes!("./fonts/MSGOTHIC.TTF") as &[u8];
++            let msmincho_b = include_bytes!("./fonts/MSMINCHO.TTF") as &[u8];
++            let mspgothic_b = include_bytes!("./fonts/MS-PGothic.ttf") as &[u8];
++            let mspmincho_b = include_bytes!("./fonts/MS-PMincho-2.ttf") as &[u8];
++
++            let msgothic = Font::from_static(msgothic_b).expect("MSGOTHIC.TTF must be valid");
++            // Cloning a `Font` is a refcount bump, not a deep copy.
++            let msmincho = Font::from_static(msmincho_b).unwrap_or_else(|_| msgothic.clone());
++            let mspgothic = Font::from_static(mspgothic_b).unwrap_or_else(|_| msgothic.clone());
++            let mspmincho = Font::from_static(mspmincho_b).unwrap_or_else(|_| msgothic.clone());
++            (msgothic, msmincho, mspgothic, mspmincho)
++        };
++        // Android does not embed the four MS faces (~27 MiB): every device ships a Japanese
++        // CJK font. Gothic faces map to Noto Sans CJK JP, Mincho faces to Noto Serif CJK JP.
++        #[cfg(target_os = "android")]
++        let (msgothic, msmincho, mspgothic, mspmincho) = {
++            let sans = android_system_font(&[
++                "NotoSansCJK-Regular.ttc",
++                "NotoSansCJKjp-Regular.otf",
++                "NotoSansJP-Regular.otf",
++                "DroidSansJapanese.ttf",
++                "DroidSansFallbackFull.ttf",
++                "DroidSansFallback.ttf",
++                "Roboto-Regular.ttf",
++            ])
++            .expect("no usable font in /system/fonts");
++            let serif = android_system_font(&["NotoSerifCJK-Regular.ttc", "NotoSerifCJKjp-Regular.otf"])
++                .unwrap_or_else(|| sans.clone());
++            (sans.clone(), serif.clone(), sans, serif)
++        };
+ 
+         Self {
+             default_font: msgothic.clone(),

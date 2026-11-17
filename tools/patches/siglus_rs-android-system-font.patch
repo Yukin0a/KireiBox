@@ -1,0 +1,106 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index f78aa26..0c29cbf 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4677,6 +4677,7 @@ dependencies = [
+  "js-sys",
+  "kira",
+  "log",
++ "memmap2",
+  "na_mpeg2_decoder",
+  "ndk-context",
+  "pollster",
+diff --git a/crates/siglus_scene_vm/Cargo.toml b/crates/siglus_scene_vm/Cargo.toml
+index 6fc41a0..67ae821 100644
+--- a/crates/siglus_scene_vm/Cargo.toml
++++ b/crates/siglus_scene_vm/Cargo.toml
+@@ -69,6 +69,7 @@ kira = { version = "0.9", default-features = false, features = ["mp3", "ogg", "f
+ vitasdk-sys = { version = "=0.3.3", default-features = false, features = ["SceGxm_stub", "SceSysmem_stub"] }
+ 
+ [target.'cfg(target_os = "android")'.dependencies]
++memmap2 = "0.9"
+ ndk-context = "0.1.1"
+ android_logger = "0.14"
+ winit = { workspace = true, features = ["android-game-activity"] }
+diff --git a/crates/siglus_scene_vm/src/text_render.rs b/crates/siglus_scene_vm/src/text_render.rs
+index 5e45aa3..ead28d1 100644
+--- a/crates/siglus_scene_vm/src/text_render.rs
++++ b/crates/siglus_scene_vm/src/text_render.rs
+@@ -15,6 +15,9 @@ use std::sync::{Mutex, OnceLock};
+ static MISSING_CONFIGURED_FONTS_LOGGED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+ 
+ // Share one embedded font allocation between game text and desktop dialogs.
++// Android builds do not embed it: every Android device ships a Japanese CJK font, which is
++// memory-mapped from /system/fonts instead (see `platform_font_candidates`).
++#[cfg(not(target_os = "android"))]
+ pub(crate) static DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/default.ttf");
+ 
+ fn log_missing_configured_font_once(requested_name: &str, fallback: Option<&Path>) {
+@@ -46,8 +49,14 @@ fn log_missing_configured_font_once(requested_name: &str, fallback: Option<&Path
+ }
+ 
+ mod embedded_font {
++    #[cfg(not(target_os = "android"))]
+     pub const EMBEDDED_DEFAULT_FONT: Option<&'static [u8]> = Some(super::DEFAULT_FONT_BYTES);
++    #[cfg(not(target_os = "android"))]
+     pub const EMBEDDED_DEFAULT_FONT_SOURCE: Option<&'static str> = Some("assets/fonts/default.ttf");
++    #[cfg(target_os = "android")]
++    pub const EMBEDDED_DEFAULT_FONT: Option<&'static [u8]> = None;
++    #[cfg(target_os = "android")]
++    pub const EMBEDDED_DEFAULT_FONT_SOURCE: Option<&'static str> = None;
+     pub const EMBEDDED_DEFAULT_FONT_ALIASES: &[&str] = &[
+         "ＭＳ Ｐゴシック",
+         "MS PGothic",
+@@ -2242,6 +2251,13 @@ fn font_file_face(path: &Path, normalized_name: &str) -> Option<(&'static [u8],
+         };
+         return Some((data, face_index));
+     }
++    #[cfg(target_os = "android")]
++    if let Some(data) = mapped_system_font(path) {
++        let face_names = font_face_names(data);
++        let face_index = matching_face_in_names(&face_names, normalized_name);
++        files.insert(path.to_path_buf(), FontFileInfo { face_names, data: Some(data) });
++        return Some((data, face_index?));
++    }
+     let bytes = crate::resource::read_file_bytes(path).ok()?;
+     let face_names = font_face_names(&bytes);
+     let face_index = matching_face_in_names(&face_names, normalized_name);
+@@ -2441,9 +2457,38 @@ fn platform_font_candidates_for_name(name: &str) -> Vec<PathBuf> {
+     out
+ }
+ 
++/// A font under /system, memory-mapped for the life of the process: system CJK collections
++/// are 20-30 MiB, and mapping them keeps only the pages of glyphs actually drawn resident.
++#[cfg(target_os = "android")]
++fn mapped_system_font(path: &Path) -> Option<&'static [u8]> {
++    if !path.starts_with("/system/") && !path.starts_with("/product/") {
++        return None;
++    }
++    let file = std::fs::File::open(path).ok()?;
++    // SAFETY: system font files are read-only and never replaced while the process runs.
++    let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
++    Some(&**Box::leak(Box::new(map)))
++}
++
+ fn platform_font_candidates() -> Vec<PathBuf> {
+     let mut out = Vec::new();
+ 
++    // Android: face 0 of NotoSansCJK-Regular.ttc is "Noto Sans CJK JP"; older or vendor
++    // images may only have the Japanese OTF or Droid fallback.
++    #[cfg(target_os = "android")]
++    {
++        for name in [
++            "NotoSansCJK-Regular.ttc",
++            "NotoSansCJKjp-Regular.otf",
++            "NotoSansJP-Regular.otf",
++            "DroidSansJapanese.ttf",
++            "DroidSansFallbackFull.ttf",
++            "DroidSansFallback.ttf",
++        ] {
++            out.push(PathBuf::from("/system/fonts").join(name));
++        }
++    }
++
+     #[cfg(target_os = "windows")]
+     {
+         let windir = std::env::var_os("WINDIR")

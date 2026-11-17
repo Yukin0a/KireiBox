@@ -12,8 +12,8 @@ KireiBox contains source code, assets, and prebuilt Native libraries derived fro
 | Tyrano launch integration | [RinneMobile engine snapshot](https://github.com/Weiss-UltimateSavior/RinneMobile/tree/main/engine) | Retains the upstream project notices and the licenses of any game/runtime content it loads |
 | Artemis launch integration | [RinneMobile engine snapshot](https://github.com/Weiss-UltimateSavior/RinneMobile/tree/main/engine) | Distributed as an upstream-derived binary snapshot; KireiBox does not claim authorship |
 | FFmpeg / IJKPlayer binaries | Bundled through the [RinneMobile Native snapshot](https://github.com/Weiss-UltimateSavior/RinneMobile/tree/main/engine/src/main/jniLibs/arm64-v8a) | FFmpeg, IJKPlayer and their linked components retain their respective LGPL/GPL-compatible notices |
-| SiglusEngine runtime | [xmoezzz/siglus_rs](https://github.com/xmoezzz/siglus_rs), revision `d34d98021bec19ce4c9fa533df507f37079454bd` | MPL-2.0. Built from source for Android arm64 only (`game_launcher` crate) as `libsiglus.so` by `tools/build_vn_engines.sh`; KireiBox's modifications are in `tools/patches/siglus_rs-localized-scene.patch` (MPL-2.0, source form of the modified files). No source of other platforms is included |
-| FVP runtime | [xmoezzz/rfvp](https://github.com/xmoezzz/rfvp), revision `fa53713017da3efb936404c82bc673367b9b608b` | MPL-2.0. Built unmodified from source for Android arm64 only (`rfvp` crate) as `librfvp.so` by `tools/build_vn_engines.sh`. No source of other platforms is included |
+| SiglusEngine runtime | [xmoezzz/siglus_rs](https://github.com/xmoezzz/siglus_rs), revision `d34d98021bec19ce4c9fa533df507f37079454bd` | MPL-2.0. Built from source for Android arm64 only (`siglus_scene_vm` crate, without the RealLive/AVG32/UK2 engines of `game_launcher`) as `libsiglus.so` by `tools/build_vn_engines.sh`; KireiBox's modifications are in `tools/patches/siglus_rs-localized-scene.patch` and `tools/patches/siglus_rs-android-system-font.patch` (MPL-2.0, source form of the modified files). On Android it embeds no font; it maps the device's Noto Sans CJK JP. No source of other platforms is included |
+| FVP runtime | [xmoezzz/rfvp](https://github.com/xmoezzz/rfvp), revision `fa53713017da3efb936404c82bc673367b9b608b` | MPL-2.0. Built from source for Android arm64 only (`rfvp` crate) as `librfvp.so` by `tools/build_vn_engines.sh`; KireiBox's modification is in `tools/patches/rfvp-android-system-font.patch` (MPL-2.0, source form of the modified file): on Android the upstream's four embedded MS Gothic/Mincho faces are not compiled in, and the device's Noto Sans/Serif CJK JP are mapped instead. No source of other platforms is included |
 | DroidSansFallback font | Android Open Source Project-derived font bundled by the upstream engine | Retains its upstream Apache-2.0/font notices |
 
 The Native files under `engine/src/main/jniLibs/arm64-v8a` match the public RinneMobile engine snapshot except `libgame.so`, `libsiglus.so` and `librfvp.so` (the latter two are built from siglus_rs / rfvp, see above). `libgame.so`: that file is the stock KRKR 1.3.9 runtime from Kirikiroid2Yuri. The ONS runtime files under `engine/src/main/assets/libs/Yuri_0.7.6` originate from OnscripterYuri as integrated by RinneMobile/YukiHub.
@@ -73,7 +73,7 @@ The following SHA-256 values identify every committed prebuilt `.so` file. Sizes
 | `engine/src/main/jniLibs/arm64-v8a/libmmkv.so` | 597000 | `3850acf55b2c29bd3a3714ac84b7ab6ef402fedc61d9646209dd273d604d1bd1` |
 | `engine/src/main/jniLibs/arm64-v8a/libONSPatch.so` | 6216064 | `ab99923f0be7a69c1ffd52dcc526d6ab80c88481a2a9ca2bac1574aeb103cfe1` |
 | `engine/src/main/assets/libs/Yuri_0.7.6/libonsyuri.so` | 745280 | `16edab5ddfcdc0e32c85e73fc51a1d81762f7965cafbb456dde131a5b1aca7fa` |
-| `engine/src/main/jniLibs/arm64-v8a/librfvp.so` | 41524432 | `8530a9817056de85cf8fee43027390c398603aa67ead2ff51f4481d283cbd403` |
+| `engine/src/main/jniLibs/arm64-v8a/librfvp.so` | 11508184 | `f6eef4d9d1fa4ce696defbf84efe14ea9238d44415ad8e6e6cdd60985f4f0dd9` |
 | `engine/src/main/assets/libs/Yuri_0.7.6/libSDL2.so` | 1411840 | `3d1358ef74d5079bf69ce4f3926a7f489b80b583694aa209189b9dbe42a11508` |
 | `engine/src/main/jniLibs/arm64-v8a/libSDL2.so` | 1138192 | `4138eaf40d578e4e4146c07df9ec8dca218c375d395f10b6093aad9b06553903` |
 | `engine/src/main/assets/libs/Yuri_0.7.6/libSDL2_image.so` | 171184 | `240e0a0668adfafdced09c839b884f06a13b45f10d47a968a5cb8a1fbeb5e28c` |
@@ -81,7 +81,7 @@ The following SHA-256 values identify every committed prebuilt `.so` file. Sizes
 | `engine/src/main/assets/libs/Yuri_0.7.6/libSDL2_ttf.so` | 749512 | `4dd8dfa46bd77b294a5bdc2ed26ee238068c232d7b555e44ccfd7639972dee19` |
 | `engine/src/main/jniLibs/arm64-v8a/libshadowhook.so` | 79464 | `5afb272443eafb5c6ccabf4bb019e49840aa0a22698930164a8ac0fd25de684a` |
 | `engine/src/main/jniLibs/arm64-v8a/libshadowhook_nothing.so` | 1112 | `f2cc6a6f94d7361be915daafff1d25b7b3af34972e7308ac540982cfd608bd32` |
-| `engine/src/main/jniLibs/arm64-v8a/libsiglus.so` | 24779992 | `34f15cba4ff1e967ce68f4849cc3464860cb96c93faf07286c3ea9f5db08a068` |
+| `engine/src/main/jniLibs/arm64-v8a/libsiglus.so` | 13327056 | `78e68d27629a780bee4288574acc966bccf14aaa54c72668a2f678cb5692c8be` |
 
 Inventory total: 27 files, 207,778,632 bytes (198.15 MiB).
 
