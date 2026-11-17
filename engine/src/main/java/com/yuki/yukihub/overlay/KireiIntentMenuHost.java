@@ -28,13 +28,42 @@ public abstract class KireiIntentMenuHost implements KireiMenuHost {
 
     /** The game folder or file, for the fallback title and the settings key. */
     protected String gamePath() {
-        Intent intent = activity.getIntent();
+        return gamePathOf(activity.getIntent());
+    }
+
+    /** {@link #gamePath()} before the host exists (an engine reading its settings in onCreate). */
+    public static String gamePathOf(Intent intent) {
         if (intent == null) return null;
         for (String key : new String[] {"path", "gamePath", "rootUri", "gamedir"}) {
             String value = intent.getStringExtra(key);
             if (value != null && !value.trim().isEmpty()) return value.trim();
         }
         return null;
+    }
+
+    /** The per-game settings key {@link #gameKey()} gives, from the launch intent alone. */
+    public static String gameKeyOf(Intent intent, String engineLabel) {
+        String path = gamePathOf(intent);
+        return path == null ? engineLabel : path;
+    }
+
+    /**
+     * Screen engines (super resolution rebuilt from the screen): once it is on, waits until the
+     * picture was learnt and calls {@code onFiltered} if the engine filters it beyond a plain
+     * upscale, where its own pixels cannot be recovered and super resolution stays out.
+     */
+    protected void watchScreenModel(Runnable onFiltered) {
+        watchScreenModel(onFiltered, 0);
+    }
+
+    private void watchScreenModel(Runnable onFiltered, int attempt) {
+        if (activity.isFinishing()) return;
+        int model = KireiScreenUpscale.screenModel();
+        if (model == KireiScreenUpscale.MODEL_OTHER) {
+            onFiltered.run();
+        } else if (model == KireiScreenUpscale.MODEL_UNKNOWN && attempt < 30) {
+            activity.getWindow().getDecorView().postDelayed(() -> watchScreenModel(onFiltered, attempt + 1), 1000L);
+        }
     }
 
     @Override
@@ -83,8 +112,7 @@ public abstract class KireiIntentMenuHost implements KireiMenuHost {
 
     @Override
     public String gameKey() {
-        String path = gamePath();
-        return path == null ? engineLabel : path;
+        return gameKeyOf(activity.getIntent(), engineLabel);
     }
 
     /** Whether the launcher was in dark mode; the panel follows it. */

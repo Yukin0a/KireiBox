@@ -1,6 +1,7 @@
 #include "kirei_upscale.h"
 
 #include "kirei_anime4k_shaders.h"
+#include "kirei_screen_fit.h"
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace kirei_upscale {
 namespace {
@@ -24,9 +26,7 @@ constexpr int kDiffSlots = 4;            // change queries in flight
 constexpr int kHotFrames = 8;            // keep rebuilding this many frames after a change
 
 std::atomic<bool> gEnabled{false};
-// Screen engines with super resolution off: still redraw the rebuilt game pixels with a crisp
-// (sharp bilinear) scaler, so the picture never ends up softer than the engine's own pixels.
-std::atomic<bool> gPlainScreen{false};
+std::atomic<int> gScreenModel{kirei_screen_fit::kUnknown};
 std::atomic<int> gTier{kTierClear};
 
 // One triangle covering the viewport; no vertex buffers, so the engine's attribute state is never
@@ -200,38 +200,84 @@ void main() {
 }
 )";
 
-// Engines without an accessible game texture: the picture as it is on screen (scaled up by the
-// engine) -> the game's own pixel grid. Each game pixel takes the one screen pixel under its
-// center, unfiltered: with the engine's nearest-neighbour upscale (ONScripter) that pixel is
-// exactly the game's, and with a bilinear one it is the closest sample there is. Filtering here
-// (as before) blended neighbouring game pixels and left the result softer than no upscale at all.
+// Engines without an accessible game texture, scaling with nearest neighbour (ONScripter): the
+// picture copied off the screen -> the game's own pixel grid. Each game pixel takes the one
+// screen pixel under its center, which is exactly the game's. Where the picture sits and how wide
+// it is comes from kirei_screen_fit, measured on the screen: engines round it their own way.
 constexpr const char* kNative = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uSrc;
-uniform vec2 uScale;  // screen pixels per game pixel
+uniform vec2 uOrigin;  // the picture's first edge inside the copy, in screen pixels
+uniform vec2 uScale;   // screen pixels per game pixel
 out vec4 outColor;
 void main() {
     ivec2 size = textureSize(uSrc, 0);
-    ivec2 p = clamp(ivec2(floor(gl_FragCoord.xy * uScale)), ivec2(0), size - 1);
+    ivec2 p = clamp(ivec2(floor(uOrigin + gl_FragCoord.xy * uScale)), ivec2(0), size - 1);
     outColor = vec4(texelFetch(uSrc, p, 0).rgb, 1.0);
 }
 )";
 
-// Super resolution off on a screen engine: the game's pixels -> screen with sharp bilinear. Each
-// game pixel stays a solid block; only the one screen pixel straddling a block edge is blended, so
-// edges are crisp without the uneven widths of a plain nearest-neighbour upscale.
-constexpr const char* kSharp = R"(#version 300 es
+// Engines scaling with bilinear filtering: the copy -> the game's own pixels along one axis (run
+// twice, x then y). Picking the screen pixel nearest each game pixel's center, as for nearest
+// neighbour, leaves up to a third of a neighbour mixed in and the rebuilt picture as soft as the
+// engine's. That mix is known exactly, so it is undone: kirei_screen_fit::undoLinear, same math.
+constexpr const char* kUnlinear = R"(#version 300 es
 precision highp float;
-uniform highp sampler2D uSrc;  // game pixels, linear filtering, rows in screen order
-uniform ivec2 uOrigin;
-uniform vec2 uScale;           // screen pixels per game pixel
+uniform highp sampler2D uSrc;
+uniform int uAxis;      // 0: along x, 1: along y
+uniform float uOrigin;  // the picture's first edge inside the source, in source pixels
+uniform float uSize;    // source pixels the picture spans along the axis
+uniform int uGame;      // game pixels along the axis
 out vec4 outColor;
+ivec2 gAt;
+int gLength;
+vec3 observe(int i, out float weight, out int next) {
+    float step = uSize / float(uGame);
+    int s = clamp(int(floor(uOrigin + (float(i) + 0.5) * step)), 0, gLength - 1);
+    float offset = (float(s) + 0.5 - uOrigin) / step - 0.5 - float(i);
+    weight = abs(offset);
+    next = i + (offset > 0.0 ? 1 : -1);
+    if (weight < 1.0e-4 || next < 0 || next >= uGame) {
+        weight = 0.0;
+        next = i;
+    }
+    return texelFetch(uSrc, uAxis == 0 ? ivec2(s, gAt.y) : ivec2(gAt.x, s), 0).rgb;
+}
 void main() {
-    vec2 size = vec2(textureSize(uSrc, 0));
-    vec2 t = (gl_FragCoord.xy - vec2(uOrigin)) / uScale - 0.5;
-    vec2 base = floor(t);
-    vec2 f = clamp((t - base - 0.5) * uScale + 0.5, 0.0, 1.0);
-    outColor = vec4(texture(uSrc, (base + 0.5 + f) / size).rgb, 1.0);
+    gAt = ivec2(gl_FragCoord.xy);
+    ivec2 size = textureSize(uSrc, 0);
+    gLength = uAxis == 0 ? size.x : size.y;
+    vec3 values[8];
+    float weights[8];
+    int count = 0;
+    int at = uAxis == 0 ? gAt.x : gAt.y;
+    int previous = -1;
+    vec3 tail = vec3(0.0);
+    for (int guard = 0; guard < 10; ++guard) {
+        float weight;
+        int next;
+        vec3 value = observe(at, weight, next);
+        if (weight == 0.0 || count == 8) {
+            tail = value;
+            break;
+        }
+        if (next == previous) {
+            float w0 = weights[count - 1];
+            float det = 1.0 - weight - w0;
+            tail = det > 0.2 ? ((1.0 - w0) * value - weight * values[count - 1]) / det : value;
+            break;
+        }
+        values[count] = value;
+        weights[count] = weight;
+        ++count;
+        previous = at;
+        at = next;
+    }
+    vec3 r = tail;
+    for (int k = 7; k >= 0; --k) {
+        if (k < count) r = (values[k] - weights[k] * r) / (1.0 - weights[k]);
+    }
+    outColor = vec4(r, 1.0);
 }
 )";
 
@@ -340,12 +386,15 @@ GLuint gRcas = 0;
 GLint gRcasStrength = -1;
 GLint gRcasLimit = -1;
 GLuint gNative = 0;
+GLint gNativeOrigin = -1;
 GLint gNativeScale = -1;
+GLuint gUnlinear = 0;
+GLint gUnlinearAxis = -1;
+GLint gUnlinearOrigin = -1;
+GLint gUnlinearSize = -1;
+GLint gUnlinearGame = -1;
 GLuint gBlit = 0;
 GLint gBlitOrigin = -1;
-GLuint gSharp = 0;
-GLint gSharpOrigin = -1;
-GLint gSharpScale = -1;
 GLuint gVao = 0;
 GLuint gSampler = 0;  // nearest + clamp: makes the engine texture complete whatever its own filter
 DiffQuery gDiffQueries[kDiffSlots];
@@ -364,7 +413,12 @@ Image gDiffTarget;          // R8; only its query matters
 Image gUp;                  // EASU result at screen size
 Image gDisplay;             // sharpened result at screen size, rows in screen order
 Image gScreen;              // screen path: the engine's picture copied off the screen
+Image gUnlinearX;           // screen path, bilinear engines: undone along x only
 Image gNativeFrame;         // screen path: the game pixels rebuilt from it
+kirei_screen_fit::Calibrator gCalibration;
+std::vector<unsigned char> gLookRows;
+std::vector<unsigned char> gLookColumns;
+bool gHalfFloat = false;    // half-float render targets available
 
 // Anime4K (compiled on first use): the high tier runs the small network (S, 4 convolutions), the
 // anime tier the medium one (M, 8); they share the passes around them and the buffers.
@@ -549,15 +603,19 @@ bool initialize() {
     glUniform1i(glGetUniformLocation(gBlit, "uSrc"), 0);
     glUseProgram(gNative);
     glUniform1i(glGetUniformLocation(gNative, "uSrc"), 0);
+    gNativeOrigin = glGetUniformLocation(gNative, "uOrigin");
     gNativeScale = glGetUniformLocation(gNative, "uScale");
     gBlitOrigin = glGetUniformLocation(gBlit, "uOrigin");
-    gSharp = link(kSharp);  // optional: without it a screen engine just keeps its own picture
-    if (gSharp != 0) {
-        glUseProgram(gSharp);
-        glUniform1i(glGetUniformLocation(gSharp, "uSrc"), 0);
-        gSharpOrigin = glGetUniformLocation(gSharp, "uOrigin");
-        gSharpScale = glGetUniformLocation(gSharp, "uScale");
+    gUnlinear = link(kUnlinear);  // optional: without it bilinear engines keep their own picture
+    if (gUnlinear != 0) {
+        glUseProgram(gUnlinear);
+        glUniform1i(glGetUniformLocation(gUnlinear, "uSrc"), 0);
+        gUnlinearAxis = glGetUniformLocation(gUnlinear, "uAxis");
+        gUnlinearOrigin = glGetUniformLocation(gUnlinear, "uOrigin");
+        gUnlinearSize = glGetUniformLocation(gUnlinear, "uSize");
+        gUnlinearGame = glGetUniformLocation(gUnlinear, "uGame");
     }
+    gHalfFloat = hasExtension("GL_EXT_color_buffer_half_float") || hasExtension("GL_EXT_color_buffer_float");
     glGenVertexArrays(1, &gVao);
     glGenSamplers(1, &gSampler);
     glSamplerParameteri(gSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -832,6 +890,7 @@ void releaseUpscale() {
 void releaseAll() {
     releaseUpscale();
     deleteImage(&gScreen);
+    deleteImage(&gUnlinearX);
     deleteImage(&gNativeFrame);
 }
 
@@ -985,8 +1044,8 @@ bool enabled() {
     return gEnabled.load();
 }
 
-void setPlainScreen(bool on) {
-    gPlainScreen.store(on);
+int screenModel() {
+    return gScreenModel.load();
 }
 
 int availability() {
@@ -1072,6 +1131,42 @@ void drawOverGame() {
     state.restore();
 }
 
+namespace {
+
+/** A few rows and columns of the engine's finished frame, for kirei_screen_fit. */
+void lookAtScreen(int surfaceW, int surfaceH) {
+    constexpr int kLines = 6;
+    gLookRows.resize(static_cast<size_t>(kLines) * surfaceW * 4);
+    gLookColumns.resize(static_cast<size_t>(kLines) * surfaceH * 4);
+    GLint packBuffer = 0;
+    GLint packAlignment = 4;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &packAlignment);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    for (int i = 0; i < kLines; ++i) {
+        glReadPixels(0, gCalibration.rowAt(i, kLines), surfaceW, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                     gLookRows.data() + static_cast<size_t>(i) * surfaceW * 4);
+        glReadPixels(gCalibration.columnAt(i, kLines), 0, 1, surfaceH, GL_RGBA, GL_UNSIGNED_BYTE,
+                     gLookColumns.data() + static_cast<size_t>(i) * surfaceH * 4);
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, packAlignment);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(packBuffer));
+    const int before = gCalibration.model();
+    gCalibration.addLook(gLookRows.data(), kLines, gLookColumns.data(), kLines);
+    if (gCalibration.model() != before) {
+        int x = 0, y = 0, w = 0, h = 0;
+        gCalibration.box(&x, &y, &w, &h);
+        static const char* const kModels[] = {"unknown", "nearest", "bilinear", "neither (filtered)"};
+        __android_log_print(ANDROID_LOG_INFO, kTag, "screen picture: %s, %dx%d at %d,%d (x %.3f+%.3f, y %.3f+%.3f)",
+                            kModels[gCalibration.model()], w, h, x, y, gCalibration.mapX().origin,
+                            gCalibration.mapX().size, gCalibration.mapY().origin, gCalibration.mapY().size);
+    }
+}
+
+}  // namespace
+
 bool drawOverScreen(int gameWidth, int gameHeight) {
     // These engines never say when their context is replaced; notice it here.
     EGLContext context = eglGetCurrentContext();
@@ -1081,8 +1176,8 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
         gScreenContext = context;
     }
     endFrame();
-    const bool enabled = gEnabled.load(std::memory_order_relaxed);
-    if (!enabled && !gPlainScreen.load(std::memory_order_relaxed)) {
+    // Off: the engine's own picture stays exactly as it drew it.
+    if (!gEnabled.load(std::memory_order_relaxed)) {
         releaseIdle();
         return true;
     }
@@ -1090,28 +1185,43 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
     Frame probe;
     probe.width = gameWidth;
     probe.height = gameHeight;
-    Placement place;
-    if (!placement(probe, &place)) return true;
+    Placement fit;
+    if (!placement(probe, &fit)) return true;
     // Shown at (or below) the game's own size: nothing to rebuild.
-    if (place.width <= gameWidth || place.height <= gameHeight) return true;
+    if (fit.width <= gameWidth || fit.height <= gameHeight) return true;
+    EGLint surfaceW = 0;
+    EGLint surfaceH = 0;
+    eglQuerySurface(eglGetCurrentDisplay(), eglGetCurrentSurface(EGL_DRAW), EGL_WIDTH, &surfaceW);
+    eglQuerySurface(eglGetCurrentDisplay(), eglGetCurrentSurface(EGL_DRAW), EGL_HEIGHT, &surfaceH);
 
     SavedState state;
     state.save();
     if (!initialize()) {
         state.restore();
-        return !enabled;
+        return false;
     }
-    if (!enabled && gSharp == 0) {
+    if (!gCalibration.matches(surfaceW, surfaceH, gameWidth, gameHeight)) {
+        gCalibration.reset(surfaceW, surfaceH, gameWidth, gameHeight, fit.x, fit.y, fit.width, fit.height);
+        gReady = false;
+    }
+    if (gCalibration.wantsLook()) lookAtScreen(surfaceW, surfaceH);
+    const int model = gCalibration.model();
+    gScreenModel.store(model);
+    const bool linear = model == kirei_screen_fit::kLinear && gUnlinear != 0;
+    if (model != kirei_screen_fit::kNearest && !linear) {
+        // Not learnt yet, or the game's pixels cannot be recovered: the engine's picture stays.
         state.restore();
         return true;
     }
+    Placement place;
+    gCalibration.box(&place.x, &place.y, &place.width, &place.height);
+    const kirei_screen_fit::AxisMap mapX = gCalibration.mapX();
+    const kirei_screen_fit::AxisMap mapY = gCalibration.mapY();
     setupPassState();
-    if (!enabled && (gInput[0].texture != 0 || gDisplay.texture != 0)) {
-        gReady = false;
-        releaseUpscale();
-    }
-    bool ok = ensureImage(&gScreen, GL_RGBA8, place.width, place.height, GL_LINEAR)
-            && ensureImage(&gNativeFrame, GL_RGBA8, gameWidth, gameHeight, GL_LINEAR);
+    bool ok = ensureImage(&gScreen, GL_RGBA8, place.width, place.height, GL_NEAREST)
+            && ensureImage(&gNativeFrame, GL_RGBA8, gameWidth, gameHeight, GL_NEAREST)
+            && (!linear || ensureImage(&gUnlinearX, gHalfFloat ? GL_RGBA16F : GL_RGBA8, gameWidth, place.height,
+                                       GL_NEAREST));
     if (ok) {
         // 1. The engine's picture as it is on screen (rows bottom-up, like the screen).
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
@@ -1119,30 +1229,38 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
         glBlitFramebuffer(place.x, place.y, place.x + place.width, place.y + place.height,
                           0, 0, place.width, place.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         // 2. Back to the game's own pixels.
-        glUseProgram(gNative);
-        glBindTexture(GL_TEXTURE_2D, gScreen.texture);
-        const float scaleX = static_cast<float>(place.width) / static_cast<float>(gameWidth);
-        const float scaleY = static_cast<float>(place.height) / static_cast<float>(gameHeight);
-        glUniform2f(gNativeScale, scaleX, scaleY);
-        draw(gNativeFrame.fbo, gameWidth, gameHeight);
-        if (enabled) {
-            // 3. The same rebuild as for engines that hand over their texture.
-            Frame frame;
-            frame.texture = gNativeFrame.texture;
-            frame.textureWidth = frame.width = gameWidth;
-            frame.textureHeight = frame.height = gameHeight;
-            frame.flipY = true;  // first row is the bottom of the picture
-            drawResult(frame, place);
+        const float originX = mapX.origin - static_cast<float>(place.x);
+        const float originY = mapY.origin - static_cast<float>(place.y);
+        if (linear) {
+            glUseProgram(gUnlinear);
+            glBindTexture(GL_TEXTURE_2D, gScreen.texture);
+            glUniform1i(gUnlinearAxis, 0);
+            glUniform1f(gUnlinearOrigin, originX);
+            glUniform1f(gUnlinearSize, mapX.size);
+            glUniform1i(gUnlinearGame, gameWidth);
+            draw(gUnlinearX.fbo, gameWidth, place.height);
+            glBindTexture(GL_TEXTURE_2D, gUnlinearX.texture);
+            glUniform1i(gUnlinearAxis, 1);
+            glUniform1f(gUnlinearOrigin, originY);
+            glUniform1f(gUnlinearSize, mapY.size);
+            glUniform1i(gUnlinearGame, gameHeight);
+            draw(gNativeFrame.fbo, gameWidth, gameHeight);
         } else {
-            // 3. Off: the game's pixels back onto the picture, crisp.
-            glUseProgram(gSharp);
-            glBindTexture(GL_TEXTURE_2D, gNativeFrame.texture);
-            glUniform2i(gSharpOrigin, place.x, place.y);
-            glUniform2f(gSharpScale, scaleX, scaleY);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-            glViewport(place.x, place.y, place.width, place.height);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glUseProgram(gNative);
+            glBindTexture(GL_TEXTURE_2D, gScreen.texture);
+            glUniform2f(gNativeOrigin, originX, originY);
+            glUniform2f(gNativeScale, mapX.size / static_cast<float>(gameWidth),
+                        mapY.size / static_cast<float>(gameHeight));
+            draw(gNativeFrame.fbo, gameWidth, gameHeight);
         }
+        // 3. The same rebuild as for engines that hand over their texture, over the measured
+        //    picture.
+        Frame frame;
+        frame.texture = gNativeFrame.texture;
+        frame.textureWidth = frame.width = gameWidth;
+        frame.textureHeight = frame.height = gameHeight;
+        frame.flipY = true;  // first row is the bottom of the picture
+        drawResult(frame, place);
     }
     state.restore();
     return true;
@@ -1151,13 +1269,15 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
-    gCopy = gDiff = gEasu = gRcas = gBlit = gNative = gSharp = 0;
+    gCopy = gDiff = gEasu = gRcas = gBlit = gNative = gUnlinear = 0;
     gVao = gSampler = 0;
     for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
     gTimerQueries[0] = gTimerQueries[1] = 0;
     gTimerPending[0] = gTimerPending[1] = false;
     gInput[0] = gInput[1] = Image();
-    gDiffTarget = gUp = gDisplay = gScreen = gNativeFrame = Image();
+    gDiffTarget = gUp = gDisplay = gScreen = gUnlinearX = gNativeFrame = Image();
+    gCalibration = kirei_screen_fit::Calibrator();
+    gScreenModel.store(kirei_screen_fit::kUnknown);
     gA4kState = -1;
     for (Cnn* cnn : {&gCnnS, &gCnnM}) {
         cnn->state = -1;

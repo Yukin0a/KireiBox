@@ -111,6 +111,13 @@ final class ArtemisMenuHost extends KireiIntentMenuHost {
         if (!upscaleInstalled) return;
         int[] size = gameSize();
         KireiScreenUpscale.set(enabled, tier, size[0], size[1]);
+        if (enabled) {
+            watchScreenModel(() -> {
+                if (overlay != null) {
+                    overlay.upscaleUnavailable("这个游戏的画面经过引擎自己的滤镜处理，取不回原始像素，超分已关闭");
+                }
+            });
+        }
     }
 
     /** Sends a key press through the engine's own key mapping. */

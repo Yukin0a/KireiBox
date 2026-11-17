@@ -84,6 +84,7 @@ public class ONScripter extends SDLActivity {
         onsArgs = getIntent().getStringArrayListExtra(OnsSettings.EXTRA_GAME_ARGS);
         OnsSettings settings = OnsSettings.load(this);
         if (onsArgs == null) onsArgs = settings.buildArgs(this, gameRoot);
+        dropSharpnessForUpscale();
         String saveDirPath = argValue(onsArgs, "--save-dir");
         if (saveDirPath != null && !saveDirPath.trim().isEmpty()) {
             EngineStorageProbe.Result probe = EngineStorageProbe.probeDirectory(new File(saveDirPath));
@@ -250,9 +251,18 @@ public class ONScripter extends SDLActivity {
         return upscaleHook;
     }
 
-    /** --fullscreen2 stretches the picture to the whole screen: it is not a fitted, centered upscale. */
-    boolean stretchedPicture() {
-        return onsArgs != null && onsArgs.contains("--fullscreen2");
+    /**
+     * With super resolution on for this game, ONScripter's own sharpening (--sharpness, the 锐化
+     * setting) is left out: it filters the picture so the game's pixels cannot be rebuilt from the
+     * screen, and super resolution sharpens anyway.
+     */
+    private void dropSharpnessForUpscale() {
+        int at = onsArgs.indexOf("--sharpness");
+        if (at < 0) return;
+        if (!KireiScreenUpscale.rememberedOn(this, KireiIntentMenuHost.gameKeyOf(getIntent(), "ONS"))) return;
+        onsArgs.remove(at);
+        if (at < onsArgs.size() && !onsArgs.get(at).startsWith("--")) onsArgs.remove(at);
+        Log.i(TAG, "super resolution on: --sharpness left out");
     }
 
     /** The game's own resolution (from the script), or zeros before the engine has read it. */

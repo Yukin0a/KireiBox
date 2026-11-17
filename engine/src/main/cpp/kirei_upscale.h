@@ -52,14 +52,17 @@ void noteBindTexture(unsigned int target, unsigned int texture);
 void noteBindFramebuffer(unsigned int target, unsigned int framebuffer);
 
 // GL thread, right before an engine presents a frame whose picture is already on screen, scaled up
-// from gameWidth x gameHeight and fitted into the surface keeping its aspect (engines without an
-// accessible game texture: ONScripter, Artemis). Rebuilds the game's pixels from the screen and
-// draws the result over the picture; while disabled frees the textures. False: the device's
-// graphics driver cannot run it.
+// from gameWidth x gameHeight (engines without an accessible game texture: ONScripter, Artemis).
+// Learns where and how the engine put it there, rebuilds the game's pixels from the screen and
+// draws the result over the picture; while disabled leaves the engine's picture alone and frees
+// the textures. False: the device's graphics driver cannot run it.
 bool drawOverScreen(int gameWidth, int gameHeight);
 
-/** Screen engines only: with super resolution off, still redraw the game's pixels crisply. */
-void setPlainScreen(bool on);
+/**
+ * Screen engines: how the engine scales its picture onto the screen, learnt from the screen
+ * (kirei_screen_fit::Model). kOther: the game's pixels cannot be recovered; nothing is drawn.
+ */
+int screenModel();
 
 // GL thread, while disabled: frees the textures of an earlier run.
 void releaseIdle();

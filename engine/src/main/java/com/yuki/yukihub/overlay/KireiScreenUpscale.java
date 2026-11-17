@@ -1,5 +1,6 @@
 package com.yuki.yukihub.overlay;
 
+import android.content.Context;
 import android.util.Log;
 
 /**
@@ -10,6 +11,13 @@ import android.util.Log;
 public final class KireiScreenUpscale {
     public static final int ENGINE_ONS = 0;
     public static final int ENGINE_ARTEMIS = 1;
+
+    // kirei_screen_fit::Model
+    public static final int MODEL_UNKNOWN = 0;
+    public static final int MODEL_NEAREST = 1;
+    public static final int MODEL_LINEAR = 2;
+    /** Filtered beyond a plain upscale: the game's own pixels cannot be recovered. */
+    public static final int MODEL_OTHER = 3;
 
     private static final String TAG = "KireiScreenSR";
     private static boolean loaded;
@@ -51,16 +59,20 @@ public final class KireiScreenUpscale {
     }
 
     /**
-     * With super resolution off, keep redrawing the game's own pixels with a crisp scaler instead
-     * of leaving the engine's own (possibly filtered) upscale on screen. The size is the game's.
+     * How the engine scales its picture onto the screen, learnt from the screen once super
+     * resolution is on: {@link #MODEL_UNKNOWN} until enough of the picture was seen.
      */
-    public static void setPlain(boolean on, int gameWidth, int gameHeight) {
-        if (!load()) return;
+    public static int screenModel() {
         try {
-            nativeSetPlain(on, gameWidth, gameHeight);
+            return loaded ? nativeScreenModel() : MODEL_UNKNOWN;
         } catch (Throwable error) {
-            Log.w(TAG, "setPlain failed", error);
+            return MODEL_UNKNOWN;
         }
+    }
+
+    /** Whether super resolution is remembered as on for this game (the in-game menu's setting). */
+    public static boolean rememberedOn(Context context, String gameKey) {
+        return new KireiOverlayPrefs(context, gameKey).upscaleEnabled();
     }
 
     /** True once the device's graphics driver turned out unable to run it. */
@@ -76,7 +88,7 @@ public final class KireiScreenUpscale {
 
     private static native void nativeSet(boolean enabled, int tier, int gameWidth, int gameHeight);
 
-    private static native void nativeSetPlain(boolean on, int gameWidth, int gameHeight);
+    private static native int nativeScreenModel();
 
     private static native boolean nativeUnsupported();
 }

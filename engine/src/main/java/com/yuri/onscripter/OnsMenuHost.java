@@ -42,20 +42,9 @@ final class OnsMenuHost extends KireiIntentMenuHost {
 
     void bind(KireiOverlay overlay) {
         this.overlay = overlay;
-        // The present hook is installed in ONScripter.onCreate; with it in place the picture is
-        // redrawn crisply even with super resolution off (not for a stretched picture).
+        // The present hook is installed in ONScripter.onCreate. With super resolution off the
+        // picture is left exactly as ONScripter draws it.
         upscaleInstalled = ons.upscaleHookInstalled();
-        if (upscaleInstalled && !ons.stretchedPicture()) pollPlainSize(0);
-    }
-
-    /** The script sets the game size only once it runs; the crisp redraw starts once it is known. */
-    private void pollPlainSize(int attempt) {
-        int[] size = ons.gameSize();
-        if (size[0] > 0 && size[1] > 0) {
-            KireiScreenUpscale.setPlain(true, size[0], size[1]);
-        } else if (attempt < SIZE_ATTEMPTS && !ons.isFinishing()) {
-            ons.getWindow().getDecorView().postDelayed(() -> pollPlainSize(attempt + 1), 500L);
-        }
     }
 
     @Override
@@ -168,6 +157,15 @@ final class OnsMenuHost extends KireiIntentMenuHost {
         }
         if (!upscaleInstalled) return;
         applyUpscale(enabled, tier, 0);
+        if (enabled) {
+            // ONScripter's own sharpening (its 锐化 setting) filters the picture past recovery; it is
+            // left out at the next launch while super resolution is on (ONScripter.onCreate).
+            watchScreenModel(() -> {
+                if (overlay != null) {
+                    overlay.showToast("这局游戏开着 ONS「锐化」，取不回原始像素，超分暂不生效；重进游戏后自动接管");
+                }
+            });
+        }
     }
 
     /** The script sets the game size only once it runs; wait for it. */
