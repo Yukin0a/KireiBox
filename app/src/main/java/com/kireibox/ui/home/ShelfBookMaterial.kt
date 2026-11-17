@@ -51,12 +51,12 @@ internal class ShelfBookMaterial private constructor(private val dark: Boolean) 
             shader.setFloatUniform("amb", .34f, .35f, .38f)
             shader.setFloatUniform("keyCol", .78f, .77f, .75f)
             shader.setFloatUniform("fillCol", .1f, .13f, .19f)
-            shader.setFloatUniform("specK", 1.15f)
+            shader.setFloatUniform("specK", .8f)
         } else {
             shader.setFloatUniform("amb", .69f, .695f, .71f)
             shader.setFloatUniform("keyCol", .4f, .395f, .385f)
             shader.setFloatUniform("fillCol", .1f, .105f, .115f)
-            shader.setFloatUniform("specK", 1.5f)
+            shader.setFloatUniform("specK", .95f)
         }
         // Fill from the right and a little behind (a rim in the dark), in world space (y down).
         shader.setFloatUniform("fillDir", .78f, -.25f, -.12f)
@@ -126,10 +126,14 @@ internal class ShelfBookMaterial private constructor(private val dark: Boolean) 
 
         fun create(dark: Boolean): ShelfBookMaterial = ShelfBookMaterial(dark)
 
-        /** A normal map as an opaque bitmap (alpha forced to 1: premultiplying would bend the normals). */
+        /**
+         * A normal map as an opaque bitmap (premultiplied alpha would bend the normals): red and
+         * green hold the normal's x and y (its z follows from them), blue the albedo variation
+         * the map carried in its alpha — the paper's fibres show as tone as well as relief.
+         */
         private fun tile(map: IntArray): BitmapShader {
             val n = ShelfSurfaces.SIZE
-            val px = IntArray(map.size) { map[it] or 0xFF000000.toInt() }
+            val px = IntArray(map.size) { (map[it] and 0x00FFFF00) or (map[it] ushr 24) or 0xFF000000.toInt() }
             val bmp = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
             return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }
         }
@@ -165,17 +169,20 @@ half4 main(float2 p) {
     float2 uv = p / size;
     half4 base = image.eval(p);
     bool onPaper = inside(uv, paperA) || inside(uv, paperB);
-    float3 tn;
+    float3 m;
+    float tone = 1.0;
     if (onPaper) {
-        tn = float3(paper.eval(p * tilePaper).rgb) * 2.0 - 1.0;
-        tn.xy *= 0.28;
+        m = float3(paper.eval(p * tilePaper).rgb);
+        // Fibres: a little relief, and a little tone.
+        tone = 1.0 + (m.b - 0.5) * 0.07;
     } else {
-        tn = float3(laminate.eval(p * tileLam).rgb) * 2.0 - 1.0;
-        tn.xy *= 0.075;
+        m = float3(laminate.eval(p * tileLam).rgb);
     }
+    float2 txy = (m.rg * 2.0 - 1.0) * (onPaper ? 0.15 : 0.075);
+    float3 tn = float3(txy, sqrt(max(1.0 - dot(txy, txy), 0.0)));
     float3 T = normalize(du);
     float3 B = normalize(dv);
-    float3 n = normalize(T * tn.x + B * tn.y + nrm * max(tn.z, 0.2));
+    float3 n = normalize(T * tn.x + B * tn.y + nrm * tn.z);
     float3 P = c0 + du * uv.x + dv * uv.y;
     float3 V = normalize(eye - P);
     float3 L = normalize(keyPos - P);
@@ -185,7 +192,7 @@ half4 main(float2 p) {
     float3 light = amb + keyCol * (0.55 * ndl + 0.45 * wrap) + fillCol * max(dot(n, normalize(fillDir)), 0.0);
     // Contact shadow where the book stands on the shelf.
     light *= 1.0 - ao * 0.3 * smoothstep(0.82, 1.0, uv.y);
-    float3 col = float3(base.rgb) * light * (1.0 - dim);
+    float3 col = float3(base.rgb) * tone * light * (1.0 - dim);
     float nv = max(dot(n, V), 0.0);
     float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
     // What the surface mirrors: the studio's softboxes, seen along the reflected view ray.
@@ -204,10 +211,15 @@ half4 main(float2 p) {
         spec = env * 0.05;
     } else {
         // Laminate clear coat: a mirror of the softboxes, stronger at grazing angles.
-        spec = env * (0.32 + 1.6 * fres);
+        spec = env * (0.22 + 1.2 * fres);
     }
-    col += keyCol * spec * specK * (1.0 - dim);
-    return half4(half3(clamp(col, 0.0, 1.0)), 1.0) * base.a;
+    // The highlight is blended in screen-like: it brightens what is under it towards white
+    // smoothly and never clips, so the print stays visible through it and nothing burns out.
+    col = clamp(col, 0.0, 1.0);
+    float3 add = keyCol * spec * specK * (1.0 - dim);
+    float3 room = max(1.0 - col, 0.04);
+    col += room * (1.0 - exp(-add / room));
+    return half4(half3(col), 1.0) * base.a;
 }
 """
     }

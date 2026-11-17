@@ -236,22 +236,28 @@ internal object ShelfTexturePainter {
     }
 
     /**
-     * Turns a printed surface matte: lifts the blacks a little (ink on uncoated stock never reaches
-     * pure black), adds paper grain, a catch-light on the top edge and a soft darkening on the others.
+     * Finishes a printed surface: lifts the blacks a little (printed ink never reaches pure black)
+     * and adds a faint catch-light on the top edge. No edge darkening and no grain here: the
+     * lighting shades the book, and paper grain belongs only on the paper parts ([paperGrain]).
      */
     private fun matteFinish(
         c: Canvas,
         w: Float,
-        h: Float,
         em: Float,
         lift: Boolean,
+        h: Float,
     ) {
         if (lift) c.drawRect(0f, 0f, w, h, paint(0x0DF4EFE6))
-        c.drawRect(0f, 0f, w, h, Paint().apply { alpha = 70; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
         val e = .28f * em
-        c.drawRect(0f, 0f, w, e, Paint().apply { shader = LinearGradient(0f, 0f, 0f, e, 0x40FFFFFF, 0, Shader.TileMode.CLAMP) })
-        c.drawRect(0f, h - e, w, h, Paint().apply { shader = LinearGradient(0f, h - e, 0f, h, 0, 0x26000000, Shader.TileMode.CLAMP) })
-        c.drawRect(0f, 0f, e, h, Paint().apply { shader = LinearGradient(0f, 0f, e, 0f, 0x1A000000, 0, Shader.TileMode.CLAMP) })
+        c.drawRect(0f, 0f, w, e, Paint().apply { shader = LinearGradient(0f, 0f, 0f, e, 0x2EFFFFFF, 0, Shader.TileMode.CLAMP) })
+    }
+
+    /** Paper grain on the paper parts only (labels and obi), never on the printed art. */
+    private fun paperGrain(
+        c: Canvas,
+        r: RectF,
+    ) {
+        c.drawRect(r, Paint().apply { alpha = 55; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
     }
 
     private fun text(
@@ -309,9 +315,9 @@ internal object ShelfTexturePainter {
         val em = ShelfModel.BOOK_H / 20f * k
         drawCoverCrop(c, cover, RectF(0f, 0f, w.toFloat(), h.toFloat()), swatches.darkMuted)
         // Light from the left, hinge crease on the right (the spine side of a right-bound bunko).
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(0x14FFFFFF, 0, 0, 0x1F000000), floatArrayOf(0f, .3f, .9f, 1f), Shader.TileMode.CLAMP) })
-        c.drawRect(w - .45f * em, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(w - .45f * em, 0f, w.toFloat(), 0f, 0, 0x59000000, Shader.TileMode.CLAMP) })
-        matteFinish(c, w.toFloat(), h.toFloat(), em, lift = true)
+        // The jacket's fold over the board edge on the spine side: a narrow, soft crease.
+        c.drawRect(w - .3f * em, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(w - .3f * em, 0f, w.toFloat(), 0f, 0, 0x1F000000, Shader.TileMode.CLAMP) })
+        matteFinish(c, w.toFloat(), em, lift = true, h = h.toFloat())
         val obh = ShelfModel.obiHeight * k
         val top = h - obh
         c.save()
@@ -324,9 +330,9 @@ internal object ShelfTexturePainter {
         }
         // A soft top sheen, as on a printed paper band.
         c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { shader = LinearGradient(0f, 0f, 0f, obh, intArrayOf(0x14FFFFFF, 0, 0x0F000000), floatArrayOf(0f, .3f, 1f), Shader.TileMode.CLAMP) })
-        c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { alpha = 60; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
-        // The obi is a separate band: a thin shadow line where it wraps over the jacket.
-        c.drawRect(0f, 0f, w.toFloat(), max(1f, .9f * k), paint(0x2E000000))
+        paperGrain(c, RectF(0f, 0f, w.toFloat(), obh))
+        // The obi is a separate band: a thin, faint shadow line where it wraps over the jacket.
+        c.drawRect(0f, 0f, w.toFloat(), max(1f, .6f * k), paint(0x14000000))
         c.restore()
         return bmp
     }
@@ -425,11 +431,10 @@ internal object ShelfTexturePainter {
         drawCoverCrop(c, cover, RectF(0f, 0f, wf, h.toFloat()), swatches.darkMuted, alignLeft = true)
         val obh = ShelfModel.obiHeight * k
         val panel = ShelfSpineLayout.panel(variant, wf, h.toFloat(), em, obh).let { RectF(it[0], it[1], it[2], it[3]) }
-        // Label shadow, then the paper label.
-        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2E000000 }
-        c.drawRoundRect(RectF(panel.left, panel.top + .12f * em, panel.right, panel.bottom + .12f * em), .1f * em, .1f * em, shadow)
+        // The paper label, pasted flat: only a hairline of shade under its lower edge.
+        c.drawRect(panel.left, panel.bottom, panel.right, panel.bottom + max(1f, .05f * em), paint(0x0F000000))
         c.drawRoundRect(panel, .1f * em, .1f * em, paint(ink.label))
-        c.drawRoundRect(panel, .1f * em, .1f * em, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1f, .5f * k); color = 0x1F000000 })
+        paperGrain(c, panel)
         val cx = panel.centerX()
         val titlePaint = text(ink.ink, .86f * em, serifBold).apply { textAlign = Paint.Align.CENTER }
         var y = panel.top
@@ -477,12 +482,13 @@ internal object ShelfTexturePainter {
         drawStack(c, ShelfText.fitVertical(info.title, slots), cx, y, step, titlePaint)
         // Obi band on the spine.
         c.drawRect(0f, h - obh, wf, h.toFloat(), paint(ink.label))
-        c.drawRect(0f, h - obh, wf, h - obh + max(1f, .5f * k), paint(0x14000000))
+        paperGrain(c, RectF(0f, h - obh, wf, h.toFloat()))
+        c.drawRect(0f, h - obh, wf, h - obh + max(1f, .5f * k), paint(0x0F000000))
         val brand = text(ink.sub, .34f * em, mono).apply { textAlign = Paint.Align.CENTER }
         drawStack(c, "KIREI".map { it.toString() }, cx, h - obh + (obh - 5 * brand.textSize * 1.25f) / 2f, brand.textSize * 1.25f, brand)
-        // Rounded-spine shading across the whole spine.
-        c.drawRect(0f, 0f, wf, h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, wf, 0f, intArrayOf(0x33000000, 0x0FFFFFFF, 0x03FFFFFF, 0x36000000), floatArrayOf(0f, .4f, .62f, 1f), Shader.TileMode.CLAMP) })
-        matteFinish(c, wf, h.toFloat(), em, lift = false)
+        // The spine's slight roundness: a gentle falloff at both edges, not a dark frame.
+        c.drawRect(0f, 0f, wf, h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, wf, 0f, intArrayOf(0x14000000, 0x0AFFFFFF, 0x03FFFFFF, 0x17000000), floatArrayOf(0f, .35f, .65f, 1f), Shader.TileMode.CLAMP) })
+        matteFinish(c, wf, em, lift = false, h = h.toFloat())
         return bmp
     }
 
