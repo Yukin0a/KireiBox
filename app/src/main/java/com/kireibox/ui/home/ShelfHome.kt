@@ -343,6 +343,8 @@ internal fun ShelfHome(
     )
     val studio = remember(dark) { ShelfLightStudio(dark) }
     val caustic = remember(dark) { ShelfLightStudio.causticStrip(dark) }
+    // Per-pixel lit books (Android 13+); otherwise the baked textures.
+    val material = remember(dark, filament) { if (filament) null else shelfBookMaterialOrNull(dark) }
     val glowColor by animateColorAsState(
         if (dark) Color(swatches.lightVibrant) else Color.White,
         tween(if (reducedMotion) 0 else 700),
@@ -384,7 +386,7 @@ internal fun ShelfHome(
         // Finished textures come from ShelfTextureCache (memory, then disk, then built once).
         val nsfwBlur = LocalNsfwBlurEnabled.current
         val appContext = LocalContext.current.applicationContext
-        val bake = !filament
+        val bake = !filament && material == null
         val textureKeys =
             remember(games, infos, variant, dark, bake, pxPerUnit, nsfwBlur) {
                 games.mapIndexed { i, g -> ShelfTextureCache.key(g, infos[i], variant, dark, bake, pxPerUnit, g.nsfw && nsfwBlur) }
@@ -566,13 +568,12 @@ internal fun ShelfHome(
                         shadowPaint.alpha = (a * 255).roundToInt().coerceIn(0, 255)
                         mapBitmap(nc, contactShadow, q.contact, shadowPaint)
                     }
-                    // Glass bookends standing at both ends of the row.
-                    val endGap = ShelfModel.BOOK_W / 2f + ShelfModel.PART + 9f
-                    if (center - ShelfModel.DRAW_RADIUS <= 0) drawGlassBlock(nc, cam.box(-endGap, -12f, 6f, 118f, 52f), size.width, dark)
-                    if (center + ShelfModel.DRAW_RADIUS >= games.lastIndex) drawGlassBlock(nc, cam.box(games.lastIndex * ShelfModel.GAP + endGap, -12f, 6f, 118f, 52f), size.width, dark)
                     // 4. Books, far to near.
-                    val dimK = if (dark) .24f else .06f
+                    val dimK = if (dark) .24f else .05f
+                    val soft = if (dark) 1f else .45f
                     val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    material?.begin(cam)
+                    val obi = floatArrayOf(0f, 1f - ShelfModel.OBI_FRACTION, 1f, 1f)
                     for ((i, q) in drawn) {
                         val p = poses.getValue(i)
                         val tex = textures[games[i].id] ?: ShelfTextureCache.peek(textureKeys.getOrNull(i))
@@ -580,21 +581,36 @@ internal fun ShelfHome(
                         val texAlpha = (fade * 255).roundToInt()
                         val dim = dimK * (1f - p.near)
                         val ao = 1f - p.turn
-                        q.back?.let { fillQuad(nc, it, ink.back); lightFace(nc, it, dim, ao) }
-                        bitmapPaint.alpha = 255
-                        q.top?.let { mapBitmap(nc, pages, it, bitmapPaint); lightFace(nc, it, dim, 0f) }
+                        q.back?.let { fillQuad(nc, it, ink.back); lightFace(nc, it, dim, ao, soft) }
+                        q.top?.let {
+                            if (material?.face(nc, pages, it, ShelfBookMaterial.ALL, ShelfBookMaterial.NONE, ShelfModel.BOOK_W / pages.width, dim, 0f, 255) == true) {
+                                edgeLine(nc, it)
+                            } else {
+                                bitmapPaint.alpha = 255
+                                mapBitmap(nc, pages, it, bitmapPaint)
+                                lightFace(nc, it, dim, 0f, soft)
+                            }
+                        }
                         bitmapPaint.alpha = texAlpha
-                        // A blank glass volume until the texture arrives, then the texture fades in over it.
+                        // A blank volume until the texture arrives, then the texture fades in over it.
                         q.spine?.let {
                             if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
-                            if (tex != null) mapBitmap(nc, tex.spine, it, bitmapPaint)
-                            lightFace(nc, it, dim * 1.3f, ao)
+                            if (tex != null && material?.face(nc, tex.spine, it, obi, tex.spineLabel, ShelfModel.BOOK_H / tex.spine.height, dim * 1.3f, ao, texAlpha) == true) {
+                                edgeLine(nc, it)
+                            } else {
+                                if (tex != null) mapBitmap(nc, tex.spine, it, bitmapPaint)
+                                lightFace(nc, it, dim * 1.3f, ao, soft)
+                            }
                         }
                         q.cover?.let {
                             if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
-                            if (tex != null) mapBitmap(nc, tex.cover, it, bitmapPaint)
-                            lightFace(nc, it, dim, ao)
-                            sheen(nc, it, 1f - ShelfModel.OBI_FRACTION, dark)
+                            if (tex != null && material?.face(nc, tex.cover, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.cover.height, dim, ao, texAlpha) == true) {
+                                edgeLine(nc, it)
+                            } else {
+                                if (tex != null) mapBitmap(nc, tex.cover, it, bitmapPaint)
+                                lightFace(nc, it, dim, ao, soft)
+                                sheen(nc, it, 1f - ShelfModel.OBI_FRACTION, dark)
+                            }
                         }
                     }
                     lastFrame.clear()

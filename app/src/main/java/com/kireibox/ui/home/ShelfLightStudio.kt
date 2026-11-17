@@ -36,7 +36,7 @@ internal class ShelfLightStudio(private val dark: Boolean) {
         sweep =
             LinearGradient(
                 0f, 0f, 0f, h,
-                if (dark) intArrayOf(0xFF15171B.toInt(), 0xFF22252B.toInt(), 0xFF2B2F36.toInt(), 0xFF181A1E.toInt())
+                if (dark) intArrayOf(0xFF060708.toInt(), 0xFF0D0E10.toInt(), 0xFF141518.toInt(), 0xFF070809.toInt())
                 else intArrayOf(0xFFE4E9EC.toInt(), 0xFFF0F3F4.toInt(), 0xFFF7F8F8.toInt(), 0xFFE8ECEE.toInt()),
                 floatArrayOf(0f, .34f, .62f, 1f),
                 Shader.TileMode.CLAMP,
@@ -47,7 +47,7 @@ internal class ShelfLightStudio(private val dark: Boolean) {
         bloom =
             RadialGradient(
                 lx, ly, r,
-                if (dark) intArrayOf(0x52DCE8FF, 0x1FB8CCF0, 0x00B8CCF0)
+                if (dark) intArrayOf(0x3DDCE8FF, 0x14B8CCF0, 0x00B8CCF0)
                 else intArrayOf(0xFFFFFFFF.toInt(), 0x8CFFFFFF.toInt(), 0x00FFFFFF),
                 floatArrayOf(0f, .38f, 1f),
                 Shader.TileMode.CLAMP,
@@ -98,7 +98,7 @@ internal class ShelfLightStudio(private val dark: Boolean) {
         val sx = -w * .12f
         val sy = -h * .06f
         val len = h * 1.15f
-        val base = if (dark) .045f else .16f
+        val base = if (dark) .035f else .16f
         for (i in 0 until 3) {
             val ang = Math.toRadians((52.0 + i * 11.0 + sin(time * .07f + i * 2.1f) * 1.2)).toFloat()
             val half = Math.toRadians(2.6 + i * .9).toFloat()

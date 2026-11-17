@@ -43,6 +43,26 @@ internal object ShelfSurfaces {
         return encode(h, size, strength = 1.6f, albedo = .5f)
     }
 
+    /**
+     * 书架1/2's jacket laminate: a film-laminated print is mirror-smooth up close, but the film
+     * lies in long, shallow waves over the board. Only those waves are drawn (no fine tooth, which
+     * would speckle the highlight): they bend the clear-coat reflection's edge gently, which is
+     * what makes a glossy jacket read as real.
+     */
+    fun laminate(size: Int = SIZE): IntArray {
+        val swell = Lattice(size, 3, 31)
+        val ripple = Lattice(size, 7, 32)
+        val h = FloatArray(size * size)
+        for (y in 0 until size) {
+            for (x in 0 until size) {
+                val fx = x.toFloat()
+                val fy = y.toFloat()
+                h[y * size + x] = swell.at(fx, fy) * .7f + ripple.at(fx, fy) * .3f
+            }
+        }
+        return encode(h, size, strength = 9f, albedo = 0f)
+    }
+
     fun paper(size: Int = SIZE): IntArray {
         val cloud = Lattice(size, 8, 21)
         val mid = Lattice(size, 32, 22)

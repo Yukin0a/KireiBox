@@ -198,16 +198,18 @@ internal fun lightFace(
     q: ShelfQuad,
     dim: Float,
     ao: Float,
+    /** How strongly the face is shaded: a bright high-key studio (light mode) shades less. */
+    soft: Float = 1f,
 ) {
     val path = quadToPath(q)
     val p = q.pts
-    val lightShade = (1f - q.light.coerceIn(0f, 1f)) * .22f
+    val lightShade = (1f - q.light.coerceIn(0f, 1f)) * .22f * soft
     val a = 1f - (1f - lightShade) * (1f - dim)
     if (a > .004f) {
         fillPaint.color = android.graphics.Color.argb((a * 255).roundToInt().coerceIn(0, 255), 0, 0, 0)
         c.drawPath(path, fillPaint)
     }
-    gradPaint.shader = LinearGradient(p[0], p[1], p[4], p[5], 0x00000000, 0x1A000000, Shader.TileMode.CLAMP)
+    gradPaint.shader = LinearGradient(p[0], p[1], p[4], p[5], 0x00000000, ((0x1A * soft).roundToInt() shl 24), Shader.TileMode.CLAMP)
     c.drawPath(path, gradPaint)
 
     if (ao > .01f) {
@@ -215,14 +217,22 @@ internal fun lightFace(
         val by = (p[5] + p[7]) / 2f
         val tx = bx + ((p[0] + p[2]) / 2f - bx) * .16f
         val ty = by + ((p[1] + p[3]) / 2f - by) * .16f
-        gradPaint.shader = LinearGradient(bx, by, tx, ty, android.graphics.Color.argb((ao * .3f * 255).roundToInt(), 0, 0, 0), 0, Shader.TileMode.CLAMP)
+        gradPaint.shader = LinearGradient(bx, by, tx, ty, android.graphics.Color.argb((ao * .3f * soft * 255).roundToInt(), 0, 0, 0), 0, Shader.TileMode.CLAMP)
         c.drawPath(path, gradPaint)
     }
     gradPaint.shader = null
+    edgeLine(c, q)
+}
+
+/** The hairline that keeps a book's edges crisp. */
+internal fun edgeLine(
+    c: NativeCanvas,
+    q: ShelfQuad,
+) {
     fillPaint.style = Paint.Style.STROKE
     fillPaint.strokeWidth = 1f
     fillPaint.color = 0x24000000
-    c.drawPath(path, fillPaint)
+    c.drawPath(quadToPath(q), fillPaint)
     fillPaint.style = Paint.Style.FILL
 }
 
@@ -498,23 +508,3 @@ internal fun drawGlassBoard(
     line(c, f[6], f[7], f[4], f[5], if (dark) 0x80000000.toInt() else 0x4D2C4A42, 1.2f)
 }
 
-/** A solid glass block (the bookends): frosted faces, the window mirrored in them, polished edges. */
-internal fun drawGlassBlock(
-    c: NativeCanvas,
-    faces: List<ShelfQuad>,
-    screenW: Float,
-    dark: Boolean,
-) {
-    for (q in faces) {
-        val lit = q.light.coerceIn(0f, 1f)
-        dotPaint.color =
-            if (dark) android.graphics.Color.argb((30 + 30 * lit).roundToInt(), 190, 225, 218)
-            else android.graphics.Color.argb((70 + 70 * lit).roundToInt(), 232, 245, 241)
-        c.drawPath(pathOf(q), dotPaint)
-        windowReflection(c, q, screenW, dark, if (dark) .18f else .5f)
-        rimPaint.style = Paint.Style.STROKE
-        rimPaint.color = if (dark) 0x66FFFFFF else 0xF2FFFFFF.toInt()
-        rimPaint.strokeWidth = 1.3f
-        c.drawPath(pathOf(q), rimPaint)
-    }
-}

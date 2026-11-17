@@ -186,6 +186,12 @@ internal class ShelfQuad(
     /** The face normal's screen-space x and y (right, down), for the clear-coat sheen. */
     val nx: Float = 0f,
     val ny: Float = 0f,
+    /**
+     * The face in world space (design units, y down, z towards the viewer), for per-pixel
+     * lighting: corner 0, the edge to corner 1 (texture u), the edge to corner 3 (texture v) and
+     * the unit normal, three floats each.
+     */
+    val world: FloatArray? = null,
 ) {
     /** Positive when the face points at the viewer (clockwise on a y-down screen). */
     fun signedArea(): Float {
@@ -312,15 +318,28 @@ internal class ShelfCamera(
         normal: FloatArray,
     ): ShelfQuad {
         val pts = FloatArray(8)
+        val world = FloatArray(12)
         var depth = 0f
         for (i in 0 until 4) {
             rig(corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2], tmp)
+            when (i) {
+                0 -> { world[0] = tmp[0]; world[1] = tmp[1]; world[2] = tmp[2] }
+                1 -> { world[3] = tmp[0]; world[4] = tmp[1]; world[5] = tmp[2] }
+                3 -> { world[6] = tmp[0]; world[7] = tmp[1]; world[8] = tmp[2] }
+            }
             depth += project(tmp, pts, i * 2)
         }
+        for (k in 0 until 3) {
+            world[3 + k] -= world[k]
+            world[6 + k] -= world[k]
+        }
         rigDir(normal[0], normal[1], normal[2], tmp)
+        world[9] = tmp[0]
+        world[10] = tmp[1]
+        world[11] = tmp[2]
         // Key light from the upper left, slightly in front.
         val light = (tmp[0] * -.35f + tmp[1] * -.55f + tmp[2] * .76f)
-        return ShelfQuad(pts, depth / 4f, light, tmp[2], tmp[0], tmp[1])
+        return ShelfQuad(pts, depth / 4f, light, tmp[2], tmp[0], tmp[1], world)
     }
 
     /**
@@ -426,29 +445,6 @@ internal class ShelfCamera(
         z0: Float,
         z1: Float,
     ): ShelfQuad = quad(floatArrayOf(fromX, y, z0, toX, y, z0, toX, y, z1, fromX, y, z1), floatArrayOf(0f, -1f, 0f))
-
-    /** The visible faces of an axis-aligned box standing on the shelf, back to front. */
-    fun box(
-        x: Float,
-        z: Float,
-        halfW: Float,
-        height: Float,
-        halfD: Float,
-    ): List<ShelfQuad> {
-        val x0 = x - halfW
-        val x1 = x + halfW
-        val y0 = -height
-        val z0 = z - halfD
-        val z1 = z + halfD
-        val faces =
-            listOf(
-                quad(floatArrayOf(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1), floatArrayOf(0f, -1f, 0f)),
-                quad(floatArrayOf(x0, y0, z1, x1, y0, z1, x1, 0f, z1, x0, 0f, z1), floatArrayOf(0f, 0f, 1f)),
-                quad(floatArrayOf(x0, y0, z0, x0, y0, z1, x0, 0f, z1, x0, 0f, z0), floatArrayOf(-1f, 0f, 0f)),
-                quad(floatArrayOf(x1, y0, z1, x1, y0, z0, x1, 0f, z0, x1, 0f, z1), floatArrayOf(1f, 0f, 0f)),
-            )
-        return faces.filter { it.signedArea() > 0f }.sortedByDescending { it.depth }
-    }
 
     /** The shelf board: its top surface and its front edge, spanning [fromX]..[toX] in track space. */
     fun shelfBoard(
