@@ -294,10 +294,9 @@ internal fun ShelfHome(
             if (filament) {
                 ShelfStudioBackdrop(dark, Color.White)
             } else {
-                val wall = remember(dark) { ShelfGlassWall(dark) }
+                val studio = remember(dark) { ShelfLightStudio(dark) }
                 Canvas(Modifier.fillMaxSize()) {
-                    val cam = ShelfCamera(size.width, size.height, 0f, ShelfFrame.forView(size.width, size.height))
-                    drawIntoCanvas { wall.draw(it.nativeCanvas, cam, 0f, 0f, 0, size.width / 2f, size.height / 2f) }
+                    drawIntoCanvas { studio.draw(it.nativeCanvas, 0, size.width / 2f, size.height / 2f, 0f) }
                 }
             }
             Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
@@ -336,13 +335,14 @@ internal fun ShelfHome(
     val pages = remember { pagesBitmap() }
     val selectedGame = games[selected]
     val swatches = textures[selectedGame.id]?.swatches ?: ShelfPalette.DEFAULT
-    // The selected book's colour glowing in the room behind the reeded glass.
-    val roomTint by animateColorAsState(
-        if (dark) Color(swatches.vibrant).copy(alpha = .3f) else Color(swatches.lightVibrant).copy(alpha = .32f),
+    // A breath of the selected book's colour in the studio light behind it.
+    val studioTint by animateColorAsState(
+        if (dark) Color(swatches.vibrant).copy(alpha = .16f) else Color(swatches.lightVibrant).copy(alpha = .2f),
         tween(if (reducedMotion) 0 else 900),
-        label = "shelf-room-tint",
+        label = "shelf-studio-tint",
     )
-    val glassWall = remember(dark) { ShelfGlassWall(dark) }
+    val studio = remember(dark) { ShelfLightStudio(dark) }
+    val caustic = remember(dark) { ShelfLightStudio.causticStrip(dark) }
     val glowColor by animateColorAsState(
         if (dark) Color(swatches.lightVibrant) else Color.White,
         tween(if (reducedMotion) 0 else 700),
@@ -511,9 +511,9 @@ internal fun ShelfHome(
                     val nc = canvas.nativeCanvas
                     val sel = pos.roundToInt().coerceIn(0, games.lastIndex)
                     val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus, studio = filament)
-                    // 1. The reeded-glass wall and the room beyond it, the selected book's colour glowing there.
+                    // 1. The studio: a seamless sweep and one soft light, the selected book's colour behind it.
                     val glowAt = cam.point(selPose.x, selPose.y, selPose.z)
-                    glassWall.draw(nc, cam, pos, if (reducedMotion) 0f else t, roomTint.toArgb(), glowAt[0], glowAt[1])
+                    studio.draw(nc, studioTint.toArgb(), glowAt[0], glowAt[1], if (reducedMotion) 0f else t)
                     val center = pos.roundToInt()
                     val drawn = ArrayList<Pair<Int, ShelfBookQuads>>()
                     val poses = HashMap<Int, ShelfPose>()
@@ -523,8 +523,23 @@ internal fun ShelfHome(
                         drawn += i to cam.book(pose)
                     }
                     drawn.sortBy { it.second.depth }
-                    // 2. The glass shelf, with the books mirrored in it.
                     val track = pos * ShelfModel.GAP
+                    // 2. The floor under the floating glass shelf: the plate's own faint shadow, the
+                    //    books' shadows through it, and the bright line its front edge bends there.
+                    val floorY = ShelfLightStudio.FLOOR_Y
+                    val front = ShelfModel.SHELF_DEPTH / 2f + BOARD_EXTRA_FRONT
+                    val floorPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    floorPaint.alpha = if (dark) 90 else 26
+                    mapBitmap(nc, softShadow, cam.floorStrip(track - 1100f, track + 1100f, floorY, -ShelfModel.SHELF_DEPTH / 2f - 30f, front + 40f), floorPaint)
+                    for ((i, _) in drawn) {
+                        val p = poses.getValue(i)
+                        floorPaint.alpha = ((if (dark) 70 else 30) * (1f - p.turn * .5f)).roundToInt()
+                        mapBitmap(nc, softShadow, cam.footprint(p, floorY, ShelfModel.BOOK_W / 2f + 22f, ShelfModel.BOOK_D / 2f + 18f, 10f, 6f), floorPaint)
+                    }
+                    floorPaint.alpha = 255
+                    // The glint sits under the selected book and travels with it.
+                    mapBitmap(nc, caustic, cam.floorStrip(selPose.x - 120f, selPose.x + 120f, floorY, front - 6f, front + 40f), floorPaint)
+                    // 3. The glass shelf, with the books mirrored in it.
                     val board = cam.shelfBoard(track - 900f, track + 900f, extraFront = BOARD_EXTRA_FRONT)
                     val reflectPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = if (dark) 96 else 88 }
                     val feetY = cam.point(track, 0f, ShelfModel.BOOK_D / 2f)[1]
@@ -582,8 +597,6 @@ internal fun ShelfHome(
                             sheen(nc, it, 1f - ShelfModel.OBI_FRACTION, dark)
                         }
                     }
-                    // 5. Dust drifting in the window light, in front of and among the books.
-                    drawDust(nc, cam, pos, if (reducedMotion) 0f else t, dark)
                     lastFrame.clear()
                     lastFrame.addAll(drawn)
                 }
@@ -619,10 +632,10 @@ internal fun ShelfHome(
             Text(
                 title,
                 color = textColor,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 25.sp,
-                lineHeight = 31.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
+                letterSpacing = (-.3).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("shelf-title"),

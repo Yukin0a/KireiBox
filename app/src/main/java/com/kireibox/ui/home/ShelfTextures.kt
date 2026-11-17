@@ -195,7 +195,7 @@ internal object ShelfTexturePainter {
                 val onPaper = paper.any { it.contains(fx, fy) }
                 val step = if (onPaper) pStep else jStep
                 val m = (if (onPaper) paperMap else jacketMap)[Math.floorMod((y * step).toInt(), size) * size + Math.floorMod((x * step).toInt(), size)]
-                val bump = if (onPaper) .16f else .1f
+                val bump = if (onPaper) .028f else .03f
                 var nx = (((m shr 16) and 0xFF) / 127.5f - 1f) * bump
                 var ny = (((m shr 8) and 0xFF) / 127.5f - 1f) * bump
                 var nz = (m and 0xFF) / 127.5f - 1f
@@ -204,7 +204,7 @@ internal object ShelfTexturePainter {
                 ny /= nl
                 nz /= nl
                 val shade = 1f + (((nx * lx + ny * ly + nz * lz) / lz) - 1f).coerceIn(-.3f, .3f) * .7f
-                val albedo = 1f + ((m ushr 24) / 255f - .5f) * (if (onPaper) .035f else .015f)
+                val albedo = 1f + ((m ushr 24) / 255f - .5f) * (if (onPaper) .012f else .005f)
                 val spec = if (onPaper) 0f else (glint((nx * hx + ny * hy + nz * hz).coerceAtLeast(0f)) - flatGlint) * 14f
                 val c = px[y * w + x]
                 val f = shade * albedo
@@ -247,7 +247,7 @@ internal object ShelfTexturePainter {
         lift: Boolean,
     ) {
         if (lift) c.drawRect(0f, 0f, w, h, paint(0x0DF4EFE6))
-        c.drawRect(0f, 0f, w, h, Paint().apply { shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
+        c.drawRect(0f, 0f, w, h, Paint().apply { alpha = 70; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
         val e = .28f * em
         c.drawRect(0f, 0f, w, e, Paint().apply { shader = LinearGradient(0f, 0f, 0f, e, 0x40FFFFFF, 0, Shader.TileMode.CLAMP) })
         c.drawRect(0f, h - e, w, h, Paint().apply { shader = LinearGradient(0f, h - e, 0f, h, 0, 0x26000000, Shader.TileMode.CLAMP) })
@@ -324,7 +324,7 @@ internal object ShelfTexturePainter {
         }
         // A soft top sheen, as on a printed paper band.
         c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { shader = LinearGradient(0f, 0f, 0f, obh, intArrayOf(0x14FFFFFF, 0, 0x0F000000), floatArrayOf(0f, .3f, 1f), Shader.TileMode.CLAMP) })
-        c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
+        c.drawRect(0f, 0f, w.toFloat(), obh, Paint().apply { alpha = 60; shader = android.graphics.BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
         // The obi is a separate band: a thin shadow line where it wraps over the jacket.
         c.drawRect(0f, 0f, w.toFloat(), max(1f, .9f * k), paint(0x2E000000))
         c.restore()

@@ -393,6 +393,40 @@ internal class ShelfCamera(
         )
     }
 
+    /** A book's footprint, turned with it, at height [y] (a shadow on the shelf or the floor). */
+    fun footprint(
+        pose: ShelfPose,
+        y: Float,
+        halfW: Float,
+        halfD: Float,
+        offX: Float,
+        offZ: Float,
+    ): ShelfQuad {
+        val r = Math.toRadians(pose.rotY.toDouble())
+        val c = cos(r).toFloat()
+        val s = sin(r).toFloat()
+        val out = FloatArray(12)
+        fun foot(lx: Float, lz: Float, at: Int) {
+            out[at] = lx * c + lz * s + pose.x + offX
+            out[at + 1] = y
+            out[at + 2] = -lx * s + lz * c + pose.z + offZ
+        }
+        foot(-halfW, -halfD, 0)
+        foot(halfW, -halfD, 3)
+        foot(halfW, halfD, 6)
+        foot(-halfW, halfD, 9)
+        return quad(out, floatArrayOf(0f, -1f, 0f))
+    }
+
+    /** A flat strip on the floor at [y], spanning [fromX]..[toX] and [z0]..[z1] (towards the viewer). */
+    fun floorStrip(
+        fromX: Float,
+        toX: Float,
+        y: Float,
+        z0: Float,
+        z1: Float,
+    ): ShelfQuad = quad(floatArrayOf(fromX, y, z0, toX, y, z0, toX, y, z1, fromX, y, z1), floatArrayOf(0f, -1f, 0f))
+
     /** The visible faces of an axis-aligned box standing on the shelf, back to front. */
     fun box(
         x: Float,
@@ -427,7 +461,7 @@ internal class ShelfCamera(
         val hd = hd0 + extraFront
         val y = .5f
         val top = quad(floatArrayOf(fromX, y, -hd0, toX, y, -hd0, toX, y, hd, fromX, y, hd), floatArrayOf(0f, -1f, 0f))
-        val front = quad(floatArrayOf(fromX, y, hd, toX, y, hd, toX, y + 14f, hd, fromX, y + 14f, hd), floatArrayOf(0f, 0f, 1f))
+        val front = quad(floatArrayOf(fromX, y, hd, toX, y, hd, toX, y + 9f, hd, fromX, y + 9f, hd), floatArrayOf(0f, 0f, 1f))
         return top to front
     }
 }

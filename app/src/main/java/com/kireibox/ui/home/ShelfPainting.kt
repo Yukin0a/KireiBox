@@ -319,7 +319,7 @@ private val glassFill = Paint(Paint.ANTI_ALIAS_FLAG)
 /** Solid-coloured fills (bookends, dust) use their own paint: a shader is multiplied by its paint's alpha. */
 private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-private val glassStops = floatArrayOf(.1f, .21f, .32f, .37f, .44f, .5f, .54f, .58f, .63f)
+private val glassStops = floatArrayOf(.18f, .3f, .38f, .46f, .6f)
 private val boardBounds = android.graphics.RectF()
 private val fadePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 private val glassPath = Path()
@@ -377,9 +377,9 @@ private fun pathOf(q: ShelfQuad): Path {
 }
 
 /**
- * The studio window mirrored in a glass surface: three soft panes along the quad's diagonal,
- * placed by where the surface sits on screen, so they slide as the scene scrolls. The sliding is
- * the cue that reads as glass. One gradient fill.
+ * The softbox mirrored in a glass surface: one soft band along the quad's diagonal, placed by
+ * where the surface sits on screen, so it slides as the scene scrolls. The sliding is the cue that
+ * reads as glass. One gradient fill.
  */
 private fun windowReflection(
     c: NativeCanvas,
@@ -401,7 +401,7 @@ private fun windowReflection(
     glassPaint.shader =
         LinearGradient(
             sx, sy, sx + dx, sy + dy,
-            intArrayOf(pane(0f), pane(1f), pane(0f), pane(.7f), pane(0f), pane(.45f), pane(0f), pane(.3f), pane(0f)),
+            intArrayOf(pane(0f), pane(.35f), pane(1f), pane(.35f), pane(0f)),
             glassStops,
             Shader.TileMode.CLAMP,
         )
@@ -484,10 +484,10 @@ internal fun drawGlassBoard(
         LinearGradient(
             mx, my, mx + nx * thick, my + ny * thick,
             intArrayOf(
-                if (dark) 0xCCD8F2EC.toInt() else 0xF2FFFFFF.toInt(),
-                if (dark) 0x8C4F8F83.toInt() else 0x99B4E0D3.toInt(),
-                if (dark) 0xA6295C53.toInt() else 0xB37DBDAB.toInt(),
-                if (dark) 0x99A8DCD2.toInt() else 0xD9E6F7F2.toInt(),
+                if (dark) 0xB3E6F4F1.toInt() else 0xF2FFFFFF.toInt(),
+                if (dark) 0x666E9A92.toInt() else 0x80D4ECE6.toInt(),
+                if (dark) 0x803E6660.toInt() else 0x99B7DCD3.toInt(),
+                if (dark) 0x99C8E6E0.toInt() else 0xE6FFFFFF.toInt(),
             ),
             floatArrayOf(0f, .22f, .72f, 1f),
             Shader.TileMode.CLAMP,
@@ -516,48 +516,5 @@ internal fun drawGlassBlock(
         rimPaint.color = if (dark) 0x66FFFFFF else 0xF2FFFFFF.toInt()
         rimPaint.strokeWidth = 1.3f
         c.drawPath(pathOf(q), rimPaint)
-    }
-}
-
-/**
- * Dust drifting in the window light: a few motes per stretch of shelf, placed in the scene (track
- * space, at different depths), so they parallax with the books. Deterministic, so they do not
- * jump between frames; frozen when motion is reduced.
- */
-internal fun drawDust(
-    c: NativeCanvas,
-    cam: ShelfCamera,
-    pos: Float,
-    t: Float,
-    dark: Boolean,
-) {
-    val cell = 90f
-    val mid = pos * ShelfModel.GAP
-    val first = kotlin.math.floor((mid - 520f) / cell).toInt()
-    val last = kotlin.math.floor((mid + 520f) / cell).toInt()
-    val hd = ShelfModel.SHELF_DEPTH / 2f
-    for (k in first..last) {
-        for (m in 0 until 2) {
-            var h = (k * 73856093) xor (m * 19349663) xor 0x5bd1e995
-            fun rnd(): Float {
-                h = h xor (h shl 13)
-                h = h xor (h ushr 17)
-                h = h xor (h shl 5)
-                return (h ushr 8) / 16777216f
-            }
-            val ph = rnd() * 6.28f
-            val x = k * cell + rnd() * cell + kotlin.math.sin(t * .17f + ph) * 10f
-            val y = -40f - rnd() * 300f + kotlin.math.sin(t * .23f + ph * 1.7f) * 8f
-            val z = -hd - 20f + rnd() * (2f * hd + 90f)
-            val size = .35f + rnd() * .6f
-            val tw = .55f + .45f * kotlin.math.sin(t * .8f + ph * 2.3f)
-            val pt = cam.point(x, y, z)
-            val r = size * cam.unit * (.8f + .4f * (z + hd) / (2f * hd))
-            val a = (if (dark) .7f else 1f) * tw
-            dotPaint.color = android.graphics.Color.argb((a * 60).roundToInt(), 255, 255, 255)
-            c.drawCircle(pt[0], pt[1], r * 1.9f, dotPaint)
-            dotPaint.color = android.graphics.Color.argb((a * 255).roundToInt(), 255, 255, 255)
-            c.drawCircle(pt[0], pt[1], r, dotPaint)
-        }
     }
 }
