@@ -52,9 +52,8 @@ internal class ShelfInk(dark: Boolean, swatches: ShelfSwatches) {
 /** Where the paper label sits on the spine; shared by the painter and the 书架3 material. */
 internal object ShelfSpineLayout {
     /**
-     * Title panel rect (left, top, right, bottom) on a spine [wf] wide and [h] tall, in its
-     * pixels: full width, under a window of the cover art at the head and over a slim strip of it
-     * just above the obi.
+     * Title label rect (left, top, right, bottom) on a spine [wf] wide and [h] tall, in its
+     * pixels: in the middle of the spine, the cover art showing round it.
      */
     fun panel(
         variant: ShelfVariant,
@@ -64,8 +63,8 @@ internal object ShelfSpineLayout {
         obh: Float,
     ): FloatArray =
         when (variant) {
-            ShelfVariant.LAYERED -> floatArrayOf(0f, 2.5f * em, wf, h - obh - .6f * em)
-            ShelfVariant.REFINED -> floatArrayOf(0f, 2.8f * em, wf, h - obh - .6f * em)
+            ShelfVariant.LAYERED -> floatArrayOf(.32f * em, .85f * em, wf - .32f * em, h - obh - .55f * em)
+            ShelfVariant.REFINED -> floatArrayOf(.4f * em, 1.35f * em, wf - .4f * em, h - obh - .55f * em)
         }
 
     /** The same rect as uv (u0, v0, u1, v1, v down). */
@@ -445,13 +444,11 @@ internal object ShelfTexturePainter {
         }
 
     /**
-     * The spine, as the jacket wraps round it: the cover art carries on from the jacket's spine
-     * edge in a window at the head and a slim strip above the obi; between them one clean
-     * full-width panel, tinted a breath towards the cover's colour, holds the title, a small accent
-     * mark and the shelf number. No frame, no drop shadow, no paper grain, no shading painted in:
-     * it is all printed on the laminated jacket and the 3D lighting shades it.
-     * 书架1 (层次) marks the head with a dot and sets a serif number; 书架2 (精修) uses a short rule
-     * and a quiet mono number.
+     * The spine: the cover art carries on round it from the jacket's spine edge, and a clean label
+     * sits in the middle (a breath of the cover's colour, softly rounded, no frame, no shadow, no
+     * ornament), holding the title, a small accent and the shelf number. The 3D lighting shades it.
+     * 书架1 (层次): an accent square, the title, a rule and a serif number. 书架2 (精修): an accent
+     * rule, the title, the play time set small and a quiet mono number.
      */
     private fun paintSpine(
         info: ShelfBookInfo,
@@ -470,43 +467,46 @@ internal object ShelfTexturePainter {
         val hf = h.toFloat()
         val dark = luma(ink.label) < .5f
         val obh = ShelfModel.obiHeight * k
-        // The art: the strip of the cover next to the spine fold (the jacket's right edge),
-        // scaled to the spine above the obi.
+        // The art: the strip of the cover next to the spine fold, scaled to the spine above the obi.
         drawCoverCrop(c, cover, RectF(0f, 0f, wf, hf - obh), swatches.darkMuted, focusY = .3f, alignX = 1f)
         val pr = ShelfSpineLayout.panel(variant, wf, hf, em, obh)
         val panel = RectF(pr[0], pr[1], pr[2], pr[3])
         val panelColor = spineColor(swatches, dark)
-        c.drawRect(panel, paint(panelColor))
+        c.drawRoundRect(panel, .12f * em, .12f * em, paint(panelColor))
         val onPanel = if (luma(panelColor) > .55f) 0xFF1E1F23.toInt() else 0xFFEDEBE6.toInt()
         val quiet = withAlpha(onPanel, .5f)
         val accent = if (dark) swatches.lightVibrant else swatches.darkVibrant
-        val cx = wf / 2f
-        val titlePaint = text(onPanel, .76f * em, serifBold).apply { textAlign = Paint.Align.CENTER }
+        val cx = panel.centerX()
+        val titlePaint = text(onPanel, .8f * em, serifBold).apply { textAlign = Paint.Align.CENTER }
         var y: Float
         val bottomBlock: Float
         when (variant) {
             ShelfVariant.LAYERED -> {
-                val r = .15f * em
-                c.drawCircle(cx, panel.top + .7f * em, r, paint(accent))
-                y = panel.top + .7f * em + r + .5f * em
-                val ix = text(onPanel, .95f * em, serif, -.02f).apply { textAlign = Paint.Align.CENTER }
-                val ixBase = panel.bottom - .5f * em
+                val sq = .42f * em
+                c.drawRect(cx - sq / 2, panel.top + .6f * em, cx + sq / 2, panel.top + .6f * em + sq, paint(accent))
+                y = panel.top + .6f * em + sq + .5f * em
+                val ix = text(onPanel, 1.05f * em, serif, -.02f).apply { textAlign = Paint.Align.CENTER }
+                val ixBase = panel.bottom - .55f * em
                 c.drawText("%02d".format(info.index), cx, ixBase, ix)
                 val ruleY = ixBase - ix.textSize * .8f - .4f * em
                 c.drawRect(cx - .4f * em, ruleY, cx + .4f * em, ruleY + max(1f, .05f * em), paint(quiet))
-                bottomBlock = ruleY - .4f * em
+                bottomBlock = ruleY - .45f * em
             }
             ShelfVariant.REFINED -> {
-                c.drawRect(cx - .45f * em, panel.top + .75f * em, cx + .45f * em, panel.top + .75f * em + max(1.5f, .08f * em), paint(accent))
-                y = panel.top + .75f * em + .75f * em
-                val code = text(quiet, .32f * em, mono, .1f).apply { textAlign = Paint.Align.CENTER }
-                val step = code.textSize * 1.2f
-                val codeTop = panel.bottom - .6f * em - 2 * step
-                drawStack(c, "%02d".format(info.index).map { it.toString() }, cx, codeTop, step, code)
-                bottomBlock = codeTop - .5f * em
+                c.drawRect(cx - .45f * em, panel.top + .55f * em, cx + .45f * em, panel.top + .55f * em + max(1.5f, .07f * em), paint(accent))
+                y = panel.top + .55f * em + .75f * em
+                val code = text(quiet, .34f * em, mono).apply { textAlign = Paint.Align.CENTER }
+                val codeY = panel.bottom - .5f * em
+                c.drawText("No.%02d".format(info.index), cx, codeY, code)
+                val au = text(quiet, .4f * em, sansLight).apply { textAlign = Paint.Align.CENTER }
+                val auChars = "${info.playNumber}${info.playUnit}".codePoints().toArray().map { String(Character.toChars(it)) }
+                val auStep = au.textSize * 1.2f
+                val auTop = codeY - code.textSize - .4f * em - auChars.size * auStep
+                drawStack(c, auChars, cx, auTop, auStep, au)
+                bottomBlock = auTop - .45f * em
             }
         }
-        val step = titlePaint.textSize * 1.12f
+        val step = titlePaint.textSize * 1.14f
         val slots = floor((bottomBlock - y) / step).toInt()
         drawStack(c, ShelfText.fitVertical(info.title, slots), cx, y, step, titlePaint)
         // The obi band, wrapping round from the jacket.
@@ -514,7 +514,7 @@ internal object ShelfTexturePainter {
         paperGrain(c, RectF(0f, hf - obh, wf, hf))
         c.drawRect(0f, hf - obh, wf, hf - obh + max(1f, .4f * k), paint(0x12000000))
         val brand = text(ink.sub, .32f * em, mono).apply { textAlign = Paint.Align.CENTER }
-        drawStack(c, "KIREI".map { it.toString() }, cx, hf - obh + (obh - 5 * brand.textSize * 1.3f) / 2f, brand.textSize * 1.3f, brand)
+        drawStack(c, "KIREI".map { it.toString() }, wf / 2f, hf - obh + (obh - 5 * brand.textSize * 1.3f) / 2f, brand.textSize * 1.3f, brand)
         return bmp
     }
 
