@@ -21,6 +21,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -122,13 +123,28 @@ internal fun FrostedStartButton(
     Row(
         Modifier
             .height(48.dp)
+            .shadow(14.dp, shape, ambientColor = Color(0x1E203040), spotColor = Color(0x2E203040))
             .clip(shape)
             .hazeEffect(haze) {
-                blurRadius = 26.dp
-                noiseFactor = 0f
-                backgroundColor = if (dark) Color(0xFF101114) else Color(0xFFEDEAE4)
-                tints = listOf(HazeTint(if (dark) Color(0x52FFFFFF).copy(alpha = .14f) else Color.White.copy(alpha = .52f)))
-            }.border(.8.dp, if (dark) Color.White.copy(alpha = .16f) else Color.White.copy(alpha = .85f), shape)
+                blurRadius = 16.dp
+                noiseFactor = .05f
+                backgroundColor = if (dark) Color(0xFF2C3038) else Color(0xFFEEF2F4)
+                tints = listOf(HazeTint(if (dark) Color.White.copy(alpha = .1f) else Color.White.copy(alpha = .3f)))
+            }.background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (dark) .18f else .55f),
+                    .48f to Color.White.copy(alpha = if (dark) .03f else .08f),
+                    1f to Color.White.copy(alpha = if (dark) .07f else .24f),
+                ),
+            ).border(
+                1.dp,
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (dark) .55f else 1f),
+                    .55f to Color.White.copy(alpha = if (dark) .07f else .35f),
+                    1f to Color.White.copy(alpha = if (dark) .22f else .8f),
+                ),
+                shape,
+            )
             .clickable(role = Role.Button, onClickLabel = "开始游戏", onClick = onClick)
             .padding(horizontal = 36.dp)
             .testTag("shelf-start"),
@@ -158,7 +174,7 @@ internal fun ShelfScrubber(
     var fingerX by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val sidePad = with(density) { 10.dp.toPx() }
-    Box(modifier.height(30.dp).onSizeChanged { widthPx = it.width.toFloat() }) {
+    Box(modifier.height(26.dp).onSizeChanged { widthPx = it.width.toFloat() }) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -188,21 +204,21 @@ internal fun ShelfScrubber(
             val step = if (count > 1) w / (count - 1) else 0f
             val minGap = 4.dp.toPx()
             val every = if (step <= 0f) 1 else max(1, (minGap / step).toInt() + 1)
-            val tick = textColor.copy(alpha = if (dark) .28f else .24f)
-            val major = textColor.copy(alpha = if (dark) .45f else .4f)
+            val tick = textColor.copy(alpha = if (dark) .2f else .16f)
+            val major = textColor.copy(alpha = if (dark) .34f else .3f)
             var i = 0
             while (i < count) {
                 val x = sidePad + i * step
                 val tall = i % (every * 5) == 0
-                val h = if (tall) 8.dp.toPx() else 5.dp.toPx()
+                val h = if (tall) 6.dp.toPx() else 3.5.dp.toPx()
                 drawRect(if (tall) major else tick, Offset(x - .5.dp.toPx(), midY - h / 2f), Size(1.dp.toPx(), h))
                 i += every
             }
             // Marker at the shelf's live position.
             val mx = sidePad + scroll.pos.coerceIn(0f, (count - 1).toFloat()) * step
-            val mh = (if (scroll.scrubbing) 20.dp else 15.dp).toPx()
-            val mw = 3.dp.toPx()
-            drawRoundRect(textColor, Offset(mx - mw / 2f, midY - mh / 2f), Size(mw, mh), CornerRadius(mw / 2f))
+            val mh = (if (scroll.scrubbing) 16.dp else 11.dp).toPx()
+            val mw = 2.dp.toPx()
+            drawRoundRect(textColor.copy(alpha = .85f), Offset(mx - mw / 2f, midY - mh / 2f), Size(mw, mh), CornerRadius(mw / 2f))
         }
         AnimatedVisibility(
             visible = scroll.scrubbing,

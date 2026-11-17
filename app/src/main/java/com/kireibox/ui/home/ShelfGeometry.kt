@@ -181,6 +181,11 @@ internal class ShelfQuad(
     val depth: Float,
     /** Cosine between the face normal and the key light, for shading. */
     val light: Float,
+    /** Cosine between the face normal and the view axis: 1 facing the viewer, 0 edge-on. */
+    val facing: Float = 1f,
+    /** The face normal's screen-space x and y (right, down), for the clear-coat sheen. */
+    val nx: Float = 0f,
+    val ny: Float = 0f,
 ) {
     /** Positive when the face points at the viewer (clockwise on a y-down screen). */
     fun signedArea(): Float {
@@ -315,10 +320,17 @@ internal class ShelfCamera(
         rigDir(normal[0], normal[1], normal[2], tmp)
         // Key light from the upper left, slightly in front.
         val light = (tmp[0] * -.35f + tmp[1] * -.55f + tmp[2] * .76f)
-        return ShelfQuad(pts, depth / 4f, light)
+        return ShelfQuad(pts, depth / 4f, light, tmp[2], tmp[0], tmp[1])
     }
 
-    fun book(pose: ShelfPose): ShelfBookQuads {
+    /**
+     * The book's faces. [mirror] gives its reflection in the glass shelf (y = 0 plane): the same
+     * faces upside down below the board, with the texture flipped as a mirror flips it.
+     */
+    fun book(
+        pose: ShelfPose,
+        mirror: Boolean = false,
+    ): ShelfBookQuads {
         val hw = ShelfModel.BOOK_W / 2f
         val hh = ShelfModel.BOOK_H / 2f
         val hd = ShelfModel.BOOK_D / 2f
@@ -336,7 +348,7 @@ internal class ShelfCamera(
             val lx = rx * lc - ry * ls + pivotX
             val ly = rx * ls + ry * lc + hh
             out[at] = lx * c + lz * s + pose.x
-            out[at + 1] = ly + pose.y
+            out[at + 1] = if (mirror) -(ly + pose.y) else ly + pose.y
             out[at + 2] = -lx * s + lz * c + pose.z
         }
         fun face(vararg local: Float): FloatArray {
@@ -366,28 +378,56 @@ internal class ShelfCamera(
             return quad(sh, floatArrayOf(0f, -1f, 0f))
         }
         val lift = pose.turn
-        val contact = footprint(hw + 4f, hd + 4f, 1.5f, -1f)
-        val soft = footprint(hw + 22f + lift * 18f, hd + 16f + lift * 14f, 9f + lift * 10f, -7f - lift * 6f)
+        val contact = footprint(hw + 3f, hd + 3f, .8f, -.6f)
+        val soft = footprint(hw + 13f + lift * 16f, hd + 10f + lift * 12f, 6f + lift * 12f, -5f - lift * 9f)
+        // A mirror reverses the winding, so its visible faces are the clockwise ones.
+        fun visible(q: ShelfQuad) = if (mirror) q.signedArea() < 0f else q.signedArea() > 0f
         return ShelfBookQuads(
-            cover = cover.takeIf { it.signedArea() > 0f },
-            spine = spine.takeIf { it.signedArea() > 0f },
-            top = top.takeIf { it.signedArea() > 0f },
-            back = back.takeIf { it.signedArea() > 0f },
+            cover = cover.takeIf(::visible),
+            spine = spine.takeIf(::visible),
+            top = top.takeIf(::visible),
+            back = back.takeIf(::visible),
             contact = contact,
             soft = soft,
             depth = (spine.depth + cover.depth + back.depth) / 3f,
         )
     }
 
+    /** The visible faces of an axis-aligned box standing on the shelf, back to front. */
+    fun box(
+        x: Float,
+        z: Float,
+        halfW: Float,
+        height: Float,
+        halfD: Float,
+    ): List<ShelfQuad> {
+        val x0 = x - halfW
+        val x1 = x + halfW
+        val y0 = -height
+        val z0 = z - halfD
+        val z1 = z + halfD
+        val faces =
+            listOf(
+                quad(floatArrayOf(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1), floatArrayOf(0f, -1f, 0f)),
+                quad(floatArrayOf(x0, y0, z1, x1, y0, z1, x1, 0f, z1, x0, 0f, z1), floatArrayOf(0f, 0f, 1f)),
+                quad(floatArrayOf(x0, y0, z0, x0, y0, z1, x0, 0f, z1, x0, 0f, z0), floatArrayOf(-1f, 0f, 0f)),
+                quad(floatArrayOf(x1, y0, z1, x1, y0, z0, x1, 0f, z0, x1, 0f, z1), floatArrayOf(1f, 0f, 0f)),
+            )
+        return faces.filter { it.signedArea() > 0f }.sortedByDescending { it.depth }
+    }
+
     /** The shelf board: its top surface and its front edge, spanning [fromX]..[toX] in track space. */
     fun shelfBoard(
         fromX: Float,
         toX: Float,
+        /** How far towards the viewer the board reaches (a glass floor reaches much further). */
+        extraFront: Float = 0f,
     ): Pair<ShelfQuad, ShelfQuad> {
-        val hd = ShelfModel.SHELF_DEPTH / 2f
+        val hd0 = ShelfModel.SHELF_DEPTH / 2f
+        val hd = hd0 + extraFront
         val y = .5f
-        val top = quad(floatArrayOf(fromX, y, -hd, toX, y, -hd, toX, y, hd, fromX, y, hd), floatArrayOf(0f, -1f, 0f))
-        val front = quad(floatArrayOf(fromX, y, hd, toX, y, hd, toX, y + 10f, hd, fromX, y + 10f, hd), floatArrayOf(0f, 0f, 1f))
+        val top = quad(floatArrayOf(fromX, y, -hd0, toX, y, -hd0, toX, y, hd, fromX, y, hd), floatArrayOf(0f, -1f, 0f))
+        val front = quad(floatArrayOf(fromX, y, hd, toX, y, hd, toX, y + 14f, hd, fromX, y + 14f, hd), floatArrayOf(0f, 0f, 1f))
         return top to front
     }
 }

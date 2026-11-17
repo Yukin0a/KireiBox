@@ -150,7 +150,7 @@ internal class FilamentShelfRenderer(
                 bias = .5f
                 intensity = if (dark) .4f else .5f
                 power = 1f
-                quality = View.QualityLevel.MEDIUM
+                quality = View.QualityLevel.LOW
             }
         // FXAA also filters the post-process output; stacking 4x MSAA on top costs a full-screen
         // multisample buffer without smoothing the already-filtered VSM shadow any further.
@@ -166,8 +166,8 @@ internal class FilamentShelfRenderer(
         sun = EntityManager.get().create()
         val dir = normalize(.32f, -.88f, -.35f)
         LightManager.Builder(LightManager.Type.SUN)
-            .color(1f, .985f, .965f)
-            .intensity(if (dark) 38_000f else 48_000f)
+            .color(1f, .97f, .92f)
+            .intensity(if (dark) 40_000f else 52_000f)
             .direction(dir[0], dir[1], dir[2])
             .sunAngularRadius(if (dark) 2.8f else 3.5f)
             .castShadows(true)
@@ -188,13 +188,13 @@ internal class FilamentShelfRenderer(
         fill = EntityManager.get().create()
         val fillDir = normalize(-.45f, -.35f, -.82f)
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
-            .color(.96f, .98f, 1f)
-            .intensity(if (dark) 18_000f else 12_000f)
+            .color(.88f, .94f, 1f)
+            .intensity(if (dark) 20_000f else 14_000f)
             .direction(fillDir[0], fillDir[1], fillDir[2])
             .castShadows(false)
             .build(engine, fill)
         scene.addEntity(fill)
-        val ambient = floatArrayOf(.88f, .9f, .94f)
+        val ambient = floatArrayOf(.86f, .93f, 1f)
         val sh = FloatArray(27)
         for (c in 0 until 3) {
             sh[c] = ambient[c]
@@ -202,7 +202,7 @@ internal class FilamentShelfRenderer(
             sh[6 + c] = ambient[c] * .45f // L10: brighter from the viewer's side (front fill)
         }
         reflections = FilamentShelfStudio.reflections(engine)
-        indirect = IndirectLight.Builder().reflections(reflections).irradiance(3, sh).intensity(22_000f).build(engine)
+        indirect = IndirectLight.Builder().reflections(reflections).irradiance(3, sh).intensity(if (dark) 27_000f else 26_000f).build(engine)
         scene.indirectLight = indirect
 
         textured = FilamentShelfAssets.loadMaterial(context, engine, "shelf_textured", MATERIAL_VERSION, FilamentShelfAssets::textured)
@@ -220,9 +220,9 @@ internal class FilamentShelfRenderer(
         boardIb = boardMesh.ib
         boardRanges = boardMesh.ranges
 
-        boardMi = plain.createInstance().apply { color(this, if (dark) 0xFF363941.toInt() else 0xFFE5E7EB.toInt(), .42f) }
+        boardMi = plain.createInstance().apply { color(this, if (dark) 0xFF474C57.toInt() else 0xFFE6ECEE.toInt(), .55f) }
         edgeMi = plain.createInstance().apply { color(this, 0xFFECEAE5.toInt(), .85f) }
-        lipMi = plain.createInstance().apply { color(this, if (dark) 0xFF424650.toInt() else 0xFFF2F3F5.toInt(), .34f) }
+        lipMi = plain.createInstance().apply { color(this, if (dark) 0xFF474C57.toInt() else 0xFFE6ECEE.toInt(), .55f) }
         backMi = plain.createInstance().apply { color(this, if (dark) 0xFF3D4047.toInt() else 0xFFDADCE0.toInt(), .7f) }
         pagesTexture = upload(pagesBitmap())
         pagesMi = textured.createInstance().apply {
@@ -609,7 +609,7 @@ internal class FilamentShelfRenderer(
         private const val GROUPS = 5
         private const val MATERIAL_VERSION = 3
         private const val BOARD_BACK = -ShelfModel.SHELF_DEPTH / 2f
-        private const val BOARD_FRONT = ShelfModel.SHELF_DEPTH / 2f + ShelfModel.BOOK_D + ShelfModel.PULL
+        private const val BOARD_FRONT = ShelfModel.SHELF_DEPTH / 2f + ShelfModel.BOOK_D + ShelfModel.PULL + 420f
         private val NO_LABEL = floatArrayOf(-1f, -1f, -1f, -1f)
 
         /** Creates the renderer, or null when this device cannot run Filament (no GLES 3, missing native code…). */

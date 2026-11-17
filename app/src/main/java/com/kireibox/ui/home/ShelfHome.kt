@@ -104,6 +104,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -290,7 +291,15 @@ internal fun ShelfHome(
     val textColor = if (dark) Color(0xFFF1F1F3) else Color(0xFF1B1A18)
     if (games.isEmpty()) {
         Box(modifier.fillMaxSize().background(if (dark) Color(0xFF0B0C0F) else Color(0xFFEDEAE4)).testTag("shelf-home"), contentAlignment = Alignment.Center) {
-            if (filament) ShelfStudioBackdrop(dark, Color.White)
+            if (filament) {
+                ShelfStudioBackdrop(dark, Color.White)
+            } else {
+                val wall = remember(dark) { ShelfGlassWall(dark) }
+                Canvas(Modifier.fillMaxSize()) {
+                    val cam = ShelfCamera(size.width, size.height, 0f, ShelfFrame.forView(size.width, size.height))
+                    drawIntoCanvas { wall.draw(it.nativeCanvas, cam, 0f, 0f, 0, size.width / 2f, size.height / 2f) }
+                }
+            }
             Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
         }
         return
@@ -308,7 +317,7 @@ internal fun ShelfHome(
         if (scroll.dragging || scroll.scrubbing || abs(scroll.vel) > .6f) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     val infos = remember(games) { bookInfos(games, System.currentTimeMillis()) }
-    val textures = remember(variant, dark) { mutableStateMapOf<Long, ShelfTextures>() }
+    val textures = remember(variant, dark, filament) { mutableStateMapOf<Long, ShelfTextures>() }
     var timeSec by remember { mutableFloatStateOf(0f) }
     val reduced by rememberUpdatedState(reducedMotion)
     LaunchedEffect(Unit) {
@@ -327,22 +336,13 @@ internal fun ShelfHome(
     val pages = remember { pagesBitmap() }
     val selectedGame = games[selected]
     val swatches = textures[selectedGame.id]?.swatches ?: ShelfPalette.DEFAULT
-    // Light: warm paper with a breath of the cover's light muted tone. Dark: near-black lifted by the dark muted tone.
-    val bgCenter by animateColorAsState(
-        if (dark) mix(swatches.darkMuted, 0xFF15161A.toInt(), .62f) else mix(swatches.lightMuted, 0xFFF3F0EA.toInt(), .32f),
-        tween(if (reducedMotion) 0 else 700),
-        label = "shelf-bg-center",
+    // The selected book's colour glowing in the room behind the reeded glass.
+    val roomTint by animateColorAsState(
+        if (dark) Color(swatches.vibrant).copy(alpha = .3f) else Color(swatches.lightVibrant).copy(alpha = .32f),
+        tween(if (reducedMotion) 0 else 900),
+        label = "shelf-room-tint",
     )
-    val bgMid by animateColorAsState(
-        if (dark) mix(swatches.darkMuted, 0xFF0C0D10.toInt(), .2f) else mix(swatches.lightMuted, 0xFFE6E2DA.toInt(), .24f),
-        tween(if (reducedMotion) 0 else 700),
-        label = "shelf-bg-mid",
-    )
-    val bgEdge by animateColorAsState(
-        if (dark) Color(0xFF08090B) else mix(swatches.lightMuted, 0xFFD9D4CA.toInt(), .16f),
-        tween(if (reducedMotion) 0 else 700),
-        label = "shelf-bg-edge",
-    )
+    val glassWall = remember(dark) { ShelfGlassWall(dark) }
     val glowColor by animateColorAsState(
         if (dark) Color(swatches.lightVibrant) else Color.White,
         tween(if (reducedMotion) 0 else 700),
@@ -381,15 +381,48 @@ internal fun ShelfHome(
         val unit = ShelfCamera(widthPx, heightPx, 0f, frame).unit
         // Textures are painted at the size the pulled-out book reaches (it comes ~10% closer).
         val pxPerUnit = (unit * 1.12f).coerceIn(1f, 2.8f)
-        // Texture loaders for the books around the scroll position.
+        // Finished textures come from ShelfTextureCache (memory, then disk, then built once).
+        val nsfwBlur = LocalNsfwBlurEnabled.current
+        val appContext = LocalContext.current.applicationContext
+        val bake = !filament
+        val textureKeys =
+            remember(games, infos, variant, dark, bake, pxPerUnit, nsfwBlur) {
+                games.mapIndexed { i, g -> ShelfTextureCache.key(g, infos[i], variant, dark, bake, pxPerUnit, g.nsfw && nsfwBlur) }
+            }
+        // When a texture first arrived, for a short fade-in instead of a pop.
+        val readyAt = remember(variant, dark, filament) { HashMap<Long, Long>() }
+        // Loaders reach a few books beyond what is drawn, so a fling lands on finished books.
         val center by remember { derivedStateOf { scroll.target } }
-        val from = (center - TEXTURE_RADIUS).coerceAtLeast(0)
-        val to = (center + TEXTURE_RADIUS).coerceAtMost(games.lastIndex)
+        val from = (center - TEXTURE_RADIUS - PREFETCH_EXTRA).coerceAtLeast(0)
+        val to = (center + TEXTURE_RADIUS + PREFETCH_EXTRA).coerceAtMost(games.lastIndex)
         for (i in from..to) {
             val game = games[i]
             key(game.id) {
-                ShelfTextureLoader(game, infos[i], variant, dark, pxPerUnit) { textures[game.id] = it }
+                ShelfTextureLoader(game, infos[i], textureKeys[i], variant, dark, bake, pxPerUnit, game.nsfw && nsfwBlur, abs(i - center)) { tex, fresh ->
+                    if (fresh) readyAt[game.id] = System.nanoTime()
+                    textures[game.id] = tex
+                }
                 DisposableEffect(game.id) { onDispose { textures.remove(game.id) } }
+            }
+        }
+        // Once the shelf is up, build the rest of the library into the disk cache, nearest first,
+        // so later flings and later launches read finished books instead of decoding covers.
+        LaunchedEffect(textureKeys) {
+            // Only after the books on screen are in, so it never competes with them.
+            delay(1500)
+            var waited = 0
+            while (waited < 20 && (center - ShelfModel.DRAW_RADIUS..center + ShelfModel.DRAW_RADIUS).any { it in games.indices && ShelfTextureCache.peek(textureKeys[it]) == null }) {
+                delay(500)
+                waited++
+            }
+            val order = games.indices.sortedBy { abs(it - scroll.target) }
+            for (i in order) {
+                val k = textureKeys[i]
+                if (ShelfTextureCache.peek(k) != null || withContext(Dispatchers.IO) { ShelfTextureCache.onDisk(appContext, k) }) continue
+                ShelfTextureCache.obtain(
+                    appContext, k, games[i], infos[i], variant, dark, bake, pxPerUnit, games[i].nsfw && nsfwBlur,
+                    remember = abs(i - scroll.target) <= TEXTURE_RADIUS + PREFETCH_EXTRA,
+                )
             }
         }
         val lastFrame = remember { ArrayList<Pair<Int, ShelfBookQuads>>() }
@@ -397,19 +430,8 @@ internal fun ShelfHome(
         val currentGames by rememberUpdatedState(games)
         val launch by rememberUpdatedState(actions.launchGame)
         Box(Modifier.fillMaxSize().hazeSource(localHaze)) {
-            if (filament) {
-                ShelfStudioBackdrop(dark, glowColor)
-            } else Box(
-                Modifier.fillMaxSize().background(
-                    Brush.radialGradient(
-                        0f to bgCenter,
-                        .55f to bgMid,
-                        1f to bgEdge,
-                        center = Offset(widthPx * frame.centerX, heightPx * .42f),
-                        radius = max(widthPx, heightPx) * .66f,
-                    ),
-                ),
-            )
+            // 书架3 keeps its studio backdrop; 书架1/2 draw their reeded-glass wall in the Canvas below.
+            if (filament) ShelfStudioBackdrop(dark, glowColor)
             if (filamentRenderer != null) {
                 AndroidView(
                     factory = { ctx -> TextureView(ctx).apply { isOpaque = false }.also { filamentRenderer.attach(it) } },
@@ -489,12 +511,9 @@ internal fun ShelfHome(
                     val nc = canvas.nativeCanvas
                     val sel = pos.roundToInt().coerceIn(0, games.lastIndex)
                     val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus, studio = filament)
-                    // 1. Key light: a soft pool behind the selected book (a spot from above in the dark).
+                    // 1. The reeded-glass wall and the room beyond it, the selected book's colour glowing there.
                     val glowAt = cam.point(selPose.x, selPose.y, selPose.z)
-                    drawGlow(nc, glowAt[0], glowAt[1], size.width, size.height, glowColor.toArgb(), dark, selPose.turn)
-                    // 2. The board, lit from the front.
-                    val board = cam.shelfBoard(pos * ShelfModel.GAP - 900f, pos * ShelfModel.GAP + 900f)
-                    drawBoard(nc, board.first, board.second, ink)
+                    glassWall.draw(nc, cam, pos, if (reducedMotion) 0f else t, roomTint.toArgb(), glowAt[0], glowAt[1])
                     val center = pos.roundToInt()
                     val drawn = ArrayList<Pair<Int, ShelfBookQuads>>()
                     val poses = HashMap<Int, ShelfPose>()
@@ -504,6 +523,19 @@ internal fun ShelfHome(
                         drawn += i to cam.book(pose)
                     }
                     drawn.sortBy { it.second.depth }
+                    // 2. The glass shelf, with the books mirrored in it.
+                    val track = pos * ShelfModel.GAP
+                    val board = cam.shelfBoard(track - 900f, track + 900f, extraFront = BOARD_EXTRA_FRONT)
+                    val reflectPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = if (dark) 96 else 88 }
+                    val feetY = cam.point(track, 0f, ShelfModel.BOOK_D / 2f)[1]
+                    drawGlassBoard(nc, board.first, board.second, dark, feetY, size.height * .085f) { rc ->
+                        for ((i, _) in drawn) {
+                            val tex = textures[games[i].id] ?: ShelfTextureCache.peek(textureKeys.getOrNull(i)) ?: continue
+                            val m = cam.book(poses.getValue(i), mirror = true)
+                            m.spine?.let { mapBitmap(rc, tex.spine, it, reflectPaint) }
+                            m.cover?.let { mapBitmap(rc, tex.cover, it, reflectPaint) }
+                        }
+                    }
                     // 3. Shadows: a wide penumbra away from the light, then tight contact occlusion that
                     //    fades as the selected book lifts off the board.
                     val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -519,25 +551,39 @@ internal fun ShelfHome(
                         shadowPaint.alpha = (a * 255).roundToInt().coerceIn(0, 255)
                         mapBitmap(nc, contactShadow, q.contact, shadowPaint)
                     }
+                    // Glass bookends standing at both ends of the row.
+                    val endGap = ShelfModel.BOOK_W / 2f + ShelfModel.PART + 9f
+                    if (center - ShelfModel.DRAW_RADIUS <= 0) drawGlassBlock(nc, cam.box(-endGap, -12f, 6f, 118f, 52f), size.width, dark)
+                    if (center + ShelfModel.DRAW_RADIUS >= games.lastIndex) drawGlassBlock(nc, cam.box(games.lastIndex * ShelfModel.GAP + endGap, -12f, 6f, 118f, 52f), size.width, dark)
                     // 4. Books, far to near.
                     val dimK = if (dark) .24f else .06f
                     val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
                     for ((i, q) in drawn) {
                         val p = poses.getValue(i)
-                        val tex = textures[games[i].id]
+                        val tex = textures[games[i].id] ?: ShelfTextureCache.peek(textureKeys.getOrNull(i))
+                        val fade = readyAt[games[i].id]?.let { ((System.nanoTime() - it) / 160_000_000f).coerceIn(0f, 1f) } ?: 1f
+                        val texAlpha = (fade * 255).roundToInt()
                         val dim = dimK * (1f - p.near)
                         val ao = 1f - p.turn
                         q.back?.let { fillQuad(nc, it, ink.back); lightFace(nc, it, dim, ao) }
+                        bitmapPaint.alpha = 255
                         q.top?.let { mapBitmap(nc, pages, it, bitmapPaint); lightFace(nc, it, dim, 0f) }
+                        bitmapPaint.alpha = texAlpha
+                        // A blank glass volume until the texture arrives, then the texture fades in over it.
                         q.spine?.let {
-                            if (tex != null) mapBitmap(nc, tex.spine, it, bitmapPaint) else fillQuad(nc, it, ink.placeholder)
+                            if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
+                            if (tex != null) mapBitmap(nc, tex.spine, it, bitmapPaint)
                             lightFace(nc, it, dim * 1.3f, ao)
                         }
                         q.cover?.let {
-                            if (tex != null) mapBitmap(nc, tex.cover, it, bitmapPaint) else fillQuad(nc, it, ink.placeholder)
+                            if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
+                            if (tex != null) mapBitmap(nc, tex.cover, it, bitmapPaint)
                             lightFace(nc, it, dim, ao)
+                            sheen(nc, it, 1f - ShelfModel.OBI_FRACTION, dark)
                         }
                     }
+                    // 5. Dust drifting in the window light, in front of and among the books.
+                    drawDust(nc, cam, pos, if (reducedMotion) 0f else t, dark)
                     lastFrame.clear()
                     lastFrame.addAll(drawn)
                 }
@@ -548,7 +594,7 @@ internal fun ShelfHome(
                     Brush.radialGradient(
                         0f to Color.Transparent,
                         .62f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (filament) { if (dark) .12f else .025f } else { if (dark) .38f else .07f }),
+                        1f to Color.Black.copy(alpha = if (dark) .12f else .025f),
                         center = Offset(widthPx / 2f, heightPx * .45f),
                         radius = max(widthPx, heightPx) * .7f,
                     ),
@@ -565,15 +611,12 @@ internal fun ShelfHome(
                 Modifier
                     .fillMaxWidth(if (frame.landscape) .42f else 1f)
                     .padding(
-                        start = (if (filament) 30.dp else 24.dp) + safeDrawingPadding.calculateLeftPadding(layoutDirection),
-                        end = (if (filament) 30.dp else 24.dp) + safeDrawingPadding.calculateRightPadding(layoutDirection),
-                        top = safeDrawingPadding.calculateTopPadding() + if (filament) 28.dp else 22.dp,
+                        start = 24.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
+                        end = 24.dp + safeDrawingPadding.calculateRightPadding(layoutDirection),
+                        top = safeDrawingPadding.calculateTopPadding() + 22.dp,
                     ),
         ) { title ->
-            if (filament) {
-                val info = infos[selected]
-                ShelfStudioTitle(title, "上次游玩 ${info.lastPlayed}  ·  ${info.playNumber} ${info.playUnit}", selected, games.size, textColor)
-            } else Text(
+            Text(
                 title,
                 color = textColor,
                 fontFamily = FontFamily.Serif,
@@ -604,53 +647,46 @@ internal fun ShelfHome(
                     textColor = textColor,
                     dark = dark,
                     haze = localHaze,
-                    modifier = Modifier.fillMaxWidth(),
+                    // A compact ruler under the button's width, not a full-width bar.
+                    modifier = Modifier.widthIn(max = 248.dp).fillMaxWidth(),
                 )
                 Spacer(Modifier.height(14.dp))
             }
-            if (filament) {
-                ShelfStudioStartButton(dark, reducedMotion) { games.getOrNull(selected)?.let(actions.launchGame) }
-            } else {
-                FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
-            }
+            FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
         }
     }
 }
 
-/** Loads one book's cover, extracts its palette and paints its jacket/spine textures off the UI thread. */
+/** Gets one book's finished textures from [ShelfTextureCache]; `fresh` is false for a memory hit. */
 @Composable
 private fun ShelfTextureLoader(
     game: Game,
     info: ShelfBookInfo,
+    cacheKey: String,
     variant: ShelfVariant,
     dark: Boolean,
+    bakeMaterial: Boolean,
     pxPerUnit: Float,
-    onReady: (ShelfTextures) -> Unit,
+    blurred: Boolean,
+    /** Books from the centre: the nearest start first, so the selected book never waits behind prefetch. */
+    distance: Int,
+    onReady: (ShelfTextures, Boolean) -> Unit,
 ) {
-    val blurred = game.nsfw && LocalNsfwBlurEnabled.current
-    val cover =
-        rememberCover(
-            uri = game.coverUri,
-            role = CoverImageRole.HERO,
-            componentWidthPx = (ShelfModel.BOOK_D * pxPerUnit).roundToInt(),
-            componentHeightPx = (ShelfModel.BOOK_H * pxPerUnit).roundToInt(),
-            blurred = blurred,
-        )
+    val context = LocalContext.current.applicationContext
     val ready by rememberUpdatedState(onReady)
-    LaunchedEffect(cover, info, variant, dark, pxPerUnit) {
-        val textures =
-            withContext(Dispatchers.Default) {
-                val soft = cover?.asAndroidBitmap()?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
-                val swatches =
-                    soft?.let {
-                        val small = Bitmap.createScaledBitmap(it, 48, 68, true)
-                        val px = IntArray(small.width * small.height)
-                        small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
-                        if (small !== it) small.recycle()
-                        ShelfPalette.extract(px)
-                    } ?: ShelfPalette.DEFAULT
-                ShelfTexturePainter.paint(info, soft, swatches, variant, dark, pxPerUnit)
-            }
-        ready(textures)
+    LaunchedEffect(cacheKey) {
+        ShelfTextureCache.peek(cacheKey)?.let {
+            ready(it, false)
+            return@LaunchedEffect
+        }
+        delay(distance * 45L)
+        // One retry: a cover on slow storage can fail transiently, and a failure is never cached.
+        val tex =
+            ShelfTextureCache.obtain(context, cacheKey, game, info, variant, dark, bakeMaterial, pxPerUnit, blurred)
+                ?: run {
+                    delay(1500)
+                    ShelfTextureCache.obtain(context, cacheKey, game, info, variant, dark, bakeMaterial, pxPerUnit, blurred)
+                }
+        tex?.let { ready(it, true) }
     }
 }

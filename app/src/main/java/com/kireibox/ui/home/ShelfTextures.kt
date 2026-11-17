@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 /** What a book's jacket, spine and obi print; everything comes from the library record. */
@@ -124,15 +125,96 @@ internal object ShelfTexturePainter {
         variant: ShelfVariant,
         dark: Boolean,
         pxPerUnit: Float,
+        bakeMaterial: Boolean = false,
     ): ShelfTextures {
         val k = pxPerUnit.coerceIn(1f, 3.5f)
         val ink = ShelfInk(dark, swatches)
+        val coverBmp = paintCover(info, cover, swatches, variant, ink, k)
+        val spineBmp = paintSpine(info, cover, swatches, variant, ink, k)
+        if (bakeMaterial) {
+            // 书架1/2: the 书架3 material, lit once here instead of by a GPU every frame.
+            val h = coverBmp.height.toFloat()
+            val obh = ShelfModel.obiHeight * k
+            val em = ShelfModel.BOOK_H / 20f * k
+            bake(coverBmp, k, listOf(RectF(0f, h - obh, coverBmp.width.toFloat(), h)))
+            val sw = spineBmp.width.toFloat()
+            val panel = ShelfSpineLayout.panel(variant, sw, h, em, obh)
+            bake(spineBmp, k, listOf(RectF(panel[0], panel[1], panel[2], panel[3]), RectF(0f, h - obh, sw, h)))
+        }
         return ShelfTextures(
-            cover = paintCover(info, cover, swatches, variant, ink, k),
-            spine = paintSpine(info, cover, swatches, variant, ink, k),
+            cover = coverBmp,
+            spine = spineBmp,
             swatches = swatches,
             spineLabel = ShelfSpineLayout.labelUv(variant),
         )
+    }
+
+    private val jacketMap: IntArray by lazy { ShelfSurfaces.jacket() }
+    private val paperMap: IntArray by lazy { ShelfSurfaces.paper() }
+
+    /**
+     * Bakes 书架3's surface material into a flat texture, the way a normal map is baked into a
+     * light map: the linen emboss on the printed jacket and the fibre relief of the paper parts
+     * ([paper]: obi, spine label), lit by 书架3's key light (up left, in front), plus the faint
+     * clear-coat glint of the jacket laminate. Tile sizes match 书架3 (42 and 64 design units).
+     * Runs once per book off the UI thread, so the 2D shelves pay nothing per frame.
+     */
+    private fun bake(
+        bmp: Bitmap,
+        k: Float,
+        paper: List<RectF>,
+    ) {
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        val size = ShelfSurfaces.SIZE
+        // Texture space: x right, y down, z towards the viewer.
+        val ll = sqrt(.42f * .42f + .5f * .5f + .76f * .76f)
+        val lx = -.42f / ll
+        val ly = -.5f / ll
+        val lz = .76f / ll
+        val hl = sqrt(lx * lx + ly * ly + (lz + 1f) * (lz + 1f))
+        val hx = lx / hl
+        val hy = ly / hl
+        val hz = (lz + 1f) / hl
+        fun glint(d: Float): Float {
+            val d3 = d * d * d
+            val d6 = d3 * d3
+            val d12 = d6 * d6
+            val d24 = d12 * d12
+            return d24 * d24
+        }
+        val flatGlint = glint(hz)
+        val jStep = size / (42f * k)
+        val pStep = size / (64f * k)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val fx = x + .5f
+                val fy = y + .5f
+                val onPaper = paper.any { it.contains(fx, fy) }
+                val step = if (onPaper) pStep else jStep
+                val m = (if (onPaper) paperMap else jacketMap)[Math.floorMod((y * step).toInt(), size) * size + Math.floorMod((x * step).toInt(), size)]
+                val bump = if (onPaper) .16f else .1f
+                var nx = (((m shr 16) and 0xFF) / 127.5f - 1f) * bump
+                var ny = (((m shr 8) and 0xFF) / 127.5f - 1f) * bump
+                var nz = (m and 0xFF) / 127.5f - 1f
+                val nl = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+                nx /= nl
+                ny /= nl
+                nz /= nl
+                val shade = 1f + (((nx * lx + ny * ly + nz * lz) / lz) - 1f).coerceIn(-.3f, .3f) * .7f
+                val albedo = 1f + ((m ushr 24) / 255f - .5f) * (if (onPaper) .035f else .015f)
+                val spec = if (onPaper) 0f else (glint((nx * hx + ny * hy + nz * hz).coerceAtLeast(0f)) - flatGlint) * 14f
+                val c = px[y * w + x]
+                val f = shade * albedo
+                val r = (((c shr 16) and 0xFF) * f + spec).toInt().coerceIn(0, 255)
+                val g = (((c shr 8) and 0xFF) * f + spec).toInt().coerceIn(0, 255)
+                val b = ((c and 0xFF) * f + spec).toInt().coerceIn(0, 255)
+                px[y * w + x] = (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        bmp.setPixels(px, 0, w, 0, 0, w, h)
     }
 
 

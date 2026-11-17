@@ -91,6 +91,7 @@ internal suspend fun releaseLauncherCoverResources() {
     HeroCoverBitmapCache.evictAll()
     BackdropCoverBitmapCache.evictAll()
     ImmersiveBackdropBlurCache.evictAll()
+    com.kireibox.ui.home.ShelfTextureCache.evictMemory()
     CoverToneExtractor.clearCache()
 }
 
