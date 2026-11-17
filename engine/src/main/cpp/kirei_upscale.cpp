@@ -200,56 +200,6 @@ void main() {
 }
 )";
 
-// High tier: game pixels -> screen size with an EWA (elliptical weighted average) Lanczos filter, the
-// sharper variant mpv calls ewa_lanczossharp: every source pixel within a radius of 3.24 adds in
-// by its true 2-D distance (an 8x8 window, 64 reads against EASU's 12), weighted by a windowed
-// jinc whose table comes from the CPU. That keeps fine texture EASU smooths over, and diagonal
-// lines stay round instead of following the pixel grid. Anti-ringing pulls each result most of
-// the way back into the range of its four nearest pixels, so no halos appear around lines.
-constexpr const char* kEwa = R"(#version 300 es
-precision highp float;
-uniform highp sampler2D uSrc;
-uniform vec2 uRatio;          // game pixels per screen pixel (at most 1 here)
-uniform bool uFlip;
-uniform float uWeights[65];   // windowed jinc over distance 0 .. kRadius
-out vec4 outColor;
-const float kRadius = 3.2383154841662362;
-float weight(float r) {
-    float x = r * (64.0 / kRadius);
-    int i = int(x);
-    return mix(uWeights[i], uWeights[min(i + 1, 64)], x - float(i));
-}
-void main() {
-    ivec2 last = textureSize(uSrc, 0) - 1;
-    vec2 frag = gl_FragCoord.xy;
-    if (uFlip) frag.y = float(textureSize(uSrc, 0).y) / uRatio.y - frag.y;
-    vec2 pp = frag * uRatio - 0.5;
-    vec2 base = floor(pp);
-    vec3 sum = vec3(0.0);
-    float wsum = 0.0;
-    vec3 lo = vec3(1.0);
-    vec3 hi = vec3(0.0);
-    for (int dy = -3; dy <= 4; ++dy) {
-        for (int dx = -3; dx <= 4; ++dx) {
-            vec2 at = base + vec2(float(dx), float(dy));
-            float r = length(at - pp);
-            if (r >= kRadius) continue;
-            vec3 c = texelFetch(uSrc, clamp(ivec2(at), ivec2(0), last), 0).rgb;
-            float w = weight(r);
-            sum += c * w;
-            wsum += w;
-            if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) {
-                lo = min(lo, c);
-                hi = max(hi, c);
-            }
-        }
-    }
-    vec3 color = sum / wsum;
-    color = mix(color, clamp(color, lo, hi), 0.8);
-    outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
-}
-)";
-
 // Engines without an accessible game texture: the picture as it is on screen (scaled up by the
 // engine) -> the game's own pixel grid. Each game pixel takes the one screen pixel under its
 // center, unfiltered: with the engine's nearest-neighbour upscale (ONScripter) that pixel is
@@ -327,8 +277,10 @@ void main() {
 }
 )";
 
-// Picture larger than the screen space (the Anime4K 2x result) -> screen size: Catmull-Rom
-// widened by the ratio, so the reduction neither aliases nor softens.
+// The network's 2x picture -> screen size, a reduction by at most 2: Catmull-Rom on the 2x grid,
+// widened only for reductions beyond 4/3. Phones show most games at about 1.5x (2x -> 1.5x is a
+// reduction by 4/3), where widening the kernel by the full ratio, as before, threw away about
+// 0.75 dB of the network's detail against a true HD frame without visible aliasing to remove.
 constexpr const char* kDown = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D uSrc;
@@ -346,16 +298,17 @@ void main() {
     vec2 frag = gl_FragCoord.xy;
     if (uFlip) frag.y = float(textureSize(uSrc, 0).y) / uRatio.y - frag.y;
     vec2 pp = frag * uRatio - 0.5;
-    vec2 support = 2.0 * uRatio;
+    vec2 widen = max(vec2(1.0), uRatio * 0.75);
+    vec2 support = 2.0 * widen;
     ivec2 lo = ivec2(ceil(pp - support));
     ivec2 hi = ivec2(floor(pp + support));
     vec3 sum = vec3(0.0);
     float wsum = 0.0;
     for (int y = lo.y; y <= hi.y; ++y) {
-        float wy = cr((float(y) - pp.y) / uRatio.y);
+        float wy = cr((float(y) - pp.y) / widen.y);
         if (wy == 0.0) continue;
         for (int x = lo.x; x <= hi.x; ++x) {
-            float w = wy * cr((float(x) - pp.x) / uRatio.x);
+            float w = wy * cr((float(x) - pp.x) / widen.x);
             sum += texelFetch(uSrc, clamp(ivec2(x, y), ivec2(0), last), 0).rgb * w;
             wsum += w;
         }
@@ -383,9 +336,6 @@ GLuint gDiff = 0;
 GLuint gEasu = 0;
 GLint gEasuRatio = -1;
 GLint gEasuFlip = -1;
-GLuint gEwa = 0;
-GLint gEwaRatio = -1;
-GLint gEwaFlip = -1;
 GLuint gRcas = 0;
 GLint gRcasStrength = -1;
 GLint gRcasLimit = -1;
@@ -416,11 +366,17 @@ Image gDisplay;             // sharpened result at screen size, rows in screen o
 Image gScreen;              // screen path: the engine's picture copied off the screen
 Image gNativeFrame;         // screen path: the game pixels rebuilt from it
 
-// Anime4K (compiled on first use): which network, its programs and its buffers.
-constexpr const kirei_anime4k::Network& kNetwork = kirei_anime4k::kM;
+// Anime4K (compiled on first use): the high tier runs the small network (S, 4 convolutions), the
+// anime tier the medium one (M, 8); they share the passes around them and the buffers.
 constexpr int kMaxPasses = 8;
-int gA4kState = -1;         // 1 = ready, 0 = cannot run here, -1 = not tried
-GLuint gA4kPrograms[kMaxPasses] = {};
+struct Cnn {
+    const kirei_anime4k::Network* network;
+    int state = -1;         // 1 = ready, 0 = cannot run here, -1 = not tried
+    GLuint programs[kMaxPasses] = {};
+};
+Cnn gCnnS{&kirei_anime4k::kS};
+Cnn gCnnM{&kirei_anime4k::kM};
+int gA4kState = -1;         // shared passes: 1 = ready, 0 = cannot run here, -1 = not tried
 GLuint gOrient = 0;
 GLint gOrientFlip = -1;
 GLuint gDepthToSpace = 0;
@@ -558,32 +514,6 @@ bool hasExtension(const char* name) {
     return false;
 }
 
-// jinc(x) = 2 J1(pi x) / (pi x), with J1 from its power series (exact enough below pi x = 12).
-double jinc(double x) {
-    const double px = 3.14159265358979323846 * x;
-    if (px < 1e-8) return 1.0;
-    const double half = px / 2.0;
-    double term = half;  // k = 0: (px/2)^1 / (0! 1!)
-    double j1 = term;
-    for (int k = 1; k < 40; ++k) {
-        term *= -half * half / (static_cast<double>(k) * static_cast<double>(k + 1));
-        j1 += term;
-    }
-    return 2.0 * j1 / px;
-}
-
-// mpv's ewa_lanczossharp: jinc blurred by 0.98125 (sharper), windowed by a jinc stretched so its
-// first zero falls on the radius (3.2383, the third zero of jinc).
-void ewaWeights(float* out) {
-    constexpr double kRadius = 3.2383154841662362;
-    constexpr double kBlur = 0.9812505644269356;
-    constexpr double kFirstZero = 1.2196698912665045;
-    for (int i = 0; i <= 64; ++i) {
-        const double r = kRadius * i / 64.0;
-        out[i] = i == 64 ? 0.0f : static_cast<float>(jinc(r / kBlur) * jinc(r * kFirstZero / kRadius));
-    }
-}
-
 bool initialize() {
     if (gAvailable >= 0) return gAvailable == 1;
     gAvailable = 0;
@@ -598,11 +528,10 @@ bool initialize() {
     gCopy = link(kCopy);
     gDiff = link(kDiff);
     gEasu = link(kEasu);
-    gEwa = link(kEwa);
     gRcas = link(kRcas);
     gBlit = link(kBlit);
     gNative = link(kNative);
-    if (gNative == 0 || gDiff == 0 || gEasu == 0 || gEwa == 0 || gRcas == 0 || gBlit == 0) return false;
+    if (gNative == 0 || gDiff == 0 || gEasu == 0 || gRcas == 0 || gBlit == 0) return false;
     glUseProgram(gCopy);
     glUniform1i(glGetUniformLocation(gCopy, "uSrc"), 0);
     glUseProgram(gDiff);
@@ -612,13 +541,6 @@ bool initialize() {
     glUniform1i(glGetUniformLocation(gEasu, "uSrc"), 0);
     gEasuRatio = glGetUniformLocation(gEasu, "uRatio");
     gEasuFlip = glGetUniformLocation(gEasu, "uFlip");
-    glUseProgram(gEwa);
-    glUniform1i(glGetUniformLocation(gEwa, "uSrc"), 0);
-    gEwaRatio = glGetUniformLocation(gEwa, "uRatio");
-    gEwaFlip = glGetUniformLocation(gEwa, "uFlip");
-    float weights[65];
-    ewaWeights(weights);
-    glUniform1fv(glGetUniformLocation(gEwa, "uWeights"), 65, weights);
     glUseProgram(gRcas);
     glUniform1i(glGetUniformLocation(gRcas, "uSrc"), 0);
     gRcasStrength = glGetUniformLocation(gRcas, "uStrength");
@@ -802,29 +724,18 @@ bool placement(const Frame& frame, Placement* out) {
 }
 
 
+/** The passes every network shares. */
 bool initAnime4k() {
     if (gA4kState >= 0) return gA4kState == 1;
     gA4kState = 0;
-    if (kNetwork.passCount > kMaxPasses) return false;
     if (!hasExtension("GL_EXT_color_buffer_half_float") && !hasExtension("GL_EXT_color_buffer_float")) {
-        __android_log_print(ANDROID_LOG_WARN, kTag, "Anime4K needs half-float render targets; using EWA");
+        __android_log_print(ANDROID_LOG_WARN, kTag, "Anime4K needs half-float render targets; using EASU");
         return false;
     }
     gOrient = link(kOrient);
     gDepthToSpace = link(kDepthToSpace);
     gDown = link(kDown);
     if (gOrient == 0 || gDepthToSpace == 0 || gDown == 0) return false;
-    for (int i = 0; i < kNetwork.passCount; ++i) {
-        const kirei_anime4k::Pass& pass = kNetwork.passes[i];
-        gA4kPrograms[i] = link(pass.source);
-        if (gA4kPrograms[i] == 0) return false;
-        glUseProgram(gA4kPrograms[i]);
-        for (int b = 0; b < pass.bindCount; ++b) {
-            char name[8];
-            std::snprintf(name, sizeof(name), "uIn%d", b);
-            glUniform1i(glGetUniformLocation(gA4kPrograms[i], name), b);
-        }
-    }
     glUseProgram(gOrient);
     glUniform1i(glGetUniformLocation(gOrient, "uSrc"), 0);
     gOrientFlip = glGetUniformLocation(gOrient, "uFlipRows");
@@ -836,7 +747,28 @@ bool initAnime4k() {
     gDownRatio = glGetUniformLocation(gDown, "uRatio");
     gDownFlip = glGetUniformLocation(gDown, "uFlip");
     gA4kState = 1;
-    __android_log_print(ANDROID_LOG_INFO, kTag, "Anime4K %s ready (%d passes)", kNetwork.name, kNetwork.passCount);
+    return true;
+}
+
+bool initCnn(Cnn* cnn) {
+    if (!initAnime4k()) return false;
+    if (cnn->state >= 0) return cnn->state == 1;
+    cnn->state = 0;
+    const kirei_anime4k::Network& network = *cnn->network;
+    if (network.passCount > kMaxPasses) return false;
+    for (int i = 0; i < network.passCount; ++i) {
+        const kirei_anime4k::Pass& pass = network.passes[i];
+        cnn->programs[i] = link(pass.source);
+        if (cnn->programs[i] == 0) return false;
+        glUseProgram(cnn->programs[i]);
+        for (int b = 0; b < pass.bindCount; ++b) {
+            char name[8];
+            std::snprintf(name, sizeof(name), "uIn%d", b);
+            glUniform1i(glGetUniformLocation(cnn->programs[i], name), b);
+        }
+    }
+    cnn->state = 1;
+    __android_log_print(ANDROID_LOG_INFO, kTag, "Anime4K %s ready (%d passes)", network.name, network.passCount);
     return true;
 }
 
@@ -847,10 +779,11 @@ void releaseAnime4k() {
 }
 
 /** Runs the network on the copy of this frame; the result lands in gA4kOut. False: no buffers. */
-bool runAnime4k(const Image& input, bool flipRows, int w, int h) {
+bool runAnime4k(const Cnn& cnn, const Image& input, bool flipRows, int w, int h) {
+    const kirei_anime4k::Network& network = *cnn.network;
     bool ok = ensureImage(&gA4kMain, GL_RGBA8, w, h, GL_LINEAR)
             && ensureImage(&gA4kOut, GL_RGBA8, 2 * w, 2 * h, GL_NEAREST);
-    for (int i = 0; ok && i < kNetwork.passCount; ++i) ok = ensureImage(&gA4kLayer[i], GL_RGBA16F, w, h, GL_NEAREST);
+    for (int i = 0; ok && i < network.passCount; ++i) ok = ensureImage(&gA4kLayer[i], GL_RGBA16F, w, h, GL_NEAREST);
     if (!ok) {
         releaseAnime4k();
         return false;
@@ -859,9 +792,9 @@ bool runAnime4k(const Image& input, bool flipRows, int w, int h) {
     glBindTexture(GL_TEXTURE_2D, input.texture);
     glUniform1i(gOrientFlip, flipRows ? 1 : 0);
     draw(gA4kMain.fbo, w, h);
-    for (int i = 0; i < kNetwork.passCount; ++i) {
-        const kirei_anime4k::Pass& pass = kNetwork.passes[i];
-        glUseProgram(gA4kPrograms[i]);
+    for (int i = 0; i < network.passCount; ++i) {
+        const kirei_anime4k::Pass& pass = network.passes[i];
+        glUseProgram(cnn.programs[i]);
         for (int b = 0; b < pass.bindCount; ++b) {
             glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(b));
             const int from = pass.binds[b];
@@ -873,7 +806,7 @@ bool runAnime4k(const Image& input, bool flipRows, int w, int h) {
     glUseProgram(gDepthToSpace);
     glBindTexture(GL_TEXTURE_2D, gA4kMain.texture);
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, gA4kLayer[kNetwork.passCount - 1].texture);
+    glBindTexture(GL_TEXTURE_2D, gA4kLayer[network.passCount - 1].texture);
     glActiveTexture(GL_TEXTURE0);
     draw(gA4kOut.fbo, 2 * w, 2 * h);
     return true;
@@ -937,7 +870,9 @@ bool prepare(const Frame& frame, const Placement& place) {
         if (pollChanges()) run = true;
         if (gResultTier >= 0) issueDiff(gInput[current], gInput[gReference]);
 
-        // 3. EASU straight to screen size, then RCAS.
+        // 3. High / anime: the network doubles the picture, which is then fitted to the screen.
+        //    Clear (and wherever the network cannot run): EASU straight to screen size. Either way
+        //    RCAS last.
         if (run) {
             const int slot = gTimerNext;
             const bool timing = gTimer && !gTimerPending[slot];
@@ -945,11 +880,11 @@ bool prepare(const Frame& frame, const Placement& place) {
             const float ratioX = static_cast<float>(w) / static_cast<float>(place.width);
             const float ratioY = static_cast<float>(h) / static_cast<float>(place.height);
             const bool upscale = ratioX <= 1.0f && ratioY <= 1.0f;
-            // Anime4K: the network doubles the picture, which is then fitted to the screen.
-            bool anime = false;
-            if (tier == kTierAnime && upscale && initAnime4k()) {
-                anime = runAnime4k(gInput[current], frame.flipY, w, h);
-                if (anime) {
+            Cnn* cnn = tier == kTierAnime ? &gCnnM : tier == kTierHigh ? &gCnnS : nullptr;
+            bool network = false;
+            if (cnn != nullptr && upscale && initCnn(cnn)) {
+                network = runAnime4k(*cnn, gInput[current], frame.flipY, w, h);
+                if (network) {
                     const float ax = static_cast<float>(2 * w) / static_cast<float>(place.width);
                     const float ay = static_cast<float>(2 * h) / static_cast<float>(place.height);
                     const bool down = ax > 1.0f || ay > 1.0f;
@@ -957,25 +892,24 @@ bool prepare(const Frame& frame, const Placement& place) {
                     glBindTexture(GL_TEXTURE_2D, gA4kOut.texture);
                     glUniform2f(down ? gDownRatio : gEasuRatio, ax, ay);
                     glUniform1i(down ? gDownFlip : gEasuFlip, 1);
-                    draw(gDisplay.fbo, place.width, place.height);
+                    draw(gUp.fbo, place.width, place.height);
                 }
             }
-            // The EWA window assumes an upscale; a picture shown smaller than the game uses EASU.
-            const bool ewa = tier != kTierClear && upscale;
-            if (!anime) {
-                glUseProgram(ewa ? gEwa : gEasu);
+            if (!network) {
+                glUseProgram(gEasu);
                 glBindTexture(GL_TEXTURE_2D, gInput[current].texture);
-                glUniform2f(ewa ? gEwaRatio : gEasuRatio, ratioX, ratioY);
-                glUniform1i(ewa ? gEwaFlip : gEasuFlip, frame.flipY ? 0 : 1);
+                glUniform2f(gEasuRatio, ratioX, ratioY);
+                glUniform1i(gEasuFlip, frame.flipY ? 0 : 1);
                 draw(gUp.fbo, place.width, place.height);
-                // RCAS lobe: strength scales it, the limit caps it (FSR uses 0.1875). EWA is already
-                // sharp, so it only gets a touch.
-                glUseProgram(gRcas);
-                glBindTexture(GL_TEXTURE_2D, gUp.texture);
-                glUniform1f(gRcasStrength, ewa ? 0.3f : 0.7f);
-                glUniform1f(gRcasLimit, 0.1875f);
-                draw(gDisplay.fbo, place.width, place.height);
             }
+            // RCAS lobe: strength scales it, the limit caps it (FSR uses 0.1875). The network's
+            // lines are already sharp and only get a touch: measured against a true HD frame, 0.3
+            // gains about 0.3 dB, more starts to cost structure (SSIM).
+            glUseProgram(gRcas);
+            glBindTexture(GL_TEXTURE_2D, gUp.texture);
+            glUniform1f(gRcasStrength, network ? 0.3f : 0.7f);
+            glUniform1f(gRcasLimit, 0.1875f);
+            draw(gDisplay.fbo, place.width, place.height);
             if (timing) {
                 glEndQuery(kTimeElapsed);
                 gTimerPending[slot] = true;
@@ -1043,7 +977,7 @@ void setMode(bool enabled, int size) {
     const int tier = size == kTierHigh || size == kTierAnime ? size : kTierClear;
     gTier.store(tier);
     gEnabled.store(enabled);
-    static const char* const kNames[] = {"clear", "high", "anime4k"};
+    static const char* const kNames[] = {"clear (EASU)", "high (Anime4K S)", "anime (Anime4K M)"};
     __android_log_print(ANDROID_LOG_INFO, kTag, "mode: %s %s", enabled ? "on" : "off", kNames[tier]);
 }
 
@@ -1217,7 +1151,7 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
-    gCopy = gDiff = gEasu = gEwa = gRcas = gBlit = gNative = gSharp = 0;
+    gCopy = gDiff = gEasu = gRcas = gBlit = gNative = gSharp = 0;
     gVao = gSampler = 0;
     for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
     gTimerQueries[0] = gTimerQueries[1] = 0;
@@ -1225,7 +1159,10 @@ void onContextCreated() {
     gInput[0] = gInput[1] = Image();
     gDiffTarget = gUp = gDisplay = gScreen = gNativeFrame = Image();
     gA4kState = -1;
-    for (GLuint& program : gA4kPrograms) program = 0;
+    for (Cnn* cnn : {&gCnnS, &gCnnM}) {
+        cnn->state = -1;
+        for (GLuint& program : cnn->programs) program = 0;
+    }
     gOrient = gDepthToSpace = gDown = 0;
     gA4kMain = gA4kOut = Image();
     for (Image& layer : gA4kLayer) layer = Image();

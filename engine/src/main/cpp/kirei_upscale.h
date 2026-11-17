@@ -1,9 +1,9 @@
 #pragma once
 
 // KireiBox super resolution: the game's own frame texture (its native pixels) is rebuilt straight
-// at the size the picture has on screen (edge-adaptive upscale after FSR 1 EASU, or an EWA Lanczos
-// filter for the high tier), sharpened after FSR 1 RCAS, and drawn pixel for pixel over the picture right after the engine's own draw
-// call of it. Everything the engine draws afterwards (virtual mouse cursor, native menus, its own
+// at the size the picture has on screen (edge-adaptive upscale after FSR 1 EASU, or an Anime4K
+// network that doubles it for the high and anime tiers), sharpened after FSR 1 RCAS, and drawn
+// pixel for pixel over the picture right after the engine's own draw call of it. Everything the engine draws afterwards (virtual mouse cursor, native menus, its own
 // UI) lands on top as usual, and frames the engine presents itself (TVPDrawSceneOnce) carry it too.
 //
 // Change detection never stalls the CPU: each frame's copy is compared on the GPU and the answer
@@ -12,10 +12,11 @@
 namespace kirei_upscale {
 
 enum Tier : int {
-    kTierClear = 0,  // edge-adaptive upscale + light sharpening
-    kTierHigh = 1,   // EWA Lanczos (64 taps) + anti-ringing + a touch of sharpening; more GPU
-    kTierAnime = 2,  // Anime4K CNN x2 (a small network trained on anime line art), then fitted
-                     // to the screen; most GPU. Falls back to kTierHigh where it cannot run.
+    kTierClear = 0,  // edge-adaptive upscale + light sharpening; least GPU
+    kTierHigh = 1,   // Anime4K CNN x2 S (4 convolutions trained on anime line art), fitted to the
+                     // screen + a touch of sharpening; about the GPU the EWA filter it replaced took
+    kTierAnime = 2,  // the same with Anime4K CNN x2 M (8 convolutions); most GPU.
+                     // Both fall back to kTierClear where the network cannot run.
 };
 
 /** The game picture as the engine holds it. */
