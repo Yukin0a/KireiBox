@@ -230,7 +230,29 @@ internal class ShelfBookQuads(
     /** Wide penumbra, pushed away from the key light (to the right and back). */
     val soft: ShelfQuad,
     val depth: Float,
-)
+) {
+    /** False when every face and both shadows lie outside a [w]×[h] view (with a margin). */
+    fun onScreen(
+        w: Float,
+        h: Float,
+    ): Boolean {
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (q in arrayOf(cover, spine, top, back, soft)) {
+            val p = q?.pts ?: continue
+            for (k in 0 until 4) {
+                minX = minOf(minX, p[k * 2])
+                maxX = maxOf(maxX, p[k * 2])
+                minY = minOf(minY, p[k * 2 + 1])
+                maxY = maxOf(maxY, p[k * 2 + 1])
+            }
+        }
+        val m = 64f
+        return maxX > -m && minX < w + m && maxY > -m && minY < h + m
+    }
+}
 
 /**
  * Perspective camera of the prototype: a CSS-like `perspective` around an origin at 44% of the

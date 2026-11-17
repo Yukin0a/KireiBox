@@ -296,7 +296,7 @@ internal fun ShelfHome(
             } else {
                 val studio = remember(dark) { ShelfLightStudio(dark) }
                 Canvas(Modifier.fillMaxSize()) {
-                    drawIntoCanvas { studio.draw(it.nativeCanvas, 0, size.width / 2f, size.height / 2f, 0f) }
+                    drawIntoCanvas { studio.draw(it.nativeCanvas, 0, size.width / 2f, size.height / 2f) }
                 }
             }
             Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
@@ -321,18 +321,27 @@ internal fun ShelfHome(
     val reduced by rememberUpdatedState(reducedMotion)
     LaunchedEffect(Unit) {
         var last = 0L
+        var lastTick = 0L
         while (true) {
             withFrameNanos { now ->
                 val dt = if (last == 0L) 1f / 60f else (now - last) / 1_000_000_000f
                 last = now
-                scroll.step(dt, reduced)
-                if (!reduced) timeSec = (now / 1_000_000_000.0 % 10_000.0).toFloat()
+                val moving = scroll.step(dt, reduced) || scroll.dragging
+                // At rest only the selected book's slow sway moves: on a 90/120 Hz screen it is
+                // redrawn at about 60 fps instead of every refresh, which looks the same and
+                // halves the idle cost. Any movement of the shelf runs at the full rate.
+                if (!reduced && (moving || now - lastTick >= 14_000_000L)) {
+                    lastTick = now
+                    timeSec = (now / 1_000_000_000.0 % 10_000.0).toFloat()
+                }
             }
         }
     }
     val contactShadow = remember(dark) { shadowBitmap(if (dark) ShelfSurfaceInk.DARK.shadowColor else ShelfSurfaceInk.LIGHT.shadowColor, soft = false) }
     val softShadow = remember(dark) { shadowBitmap(if (dark) ShelfSurfaceInk.DARK.shadowColor else ShelfSurfaceInk.LIGHT.shadowColor, soft = true) }
     val pages = remember { pagesBitmap() }
+    // Drawing objects reused every frame, so a frame allocates next to nothing.
+    val frameBuf = remember { ShelfFrameBuffers() }
     val selectedGame = games[selected]
     val swatches = textures[selectedGame.id]?.swatches ?: ShelfPalette.DEFAULT
     // A breath of the selected book's colour in the studio light behind it.
@@ -515,14 +524,19 @@ internal fun ShelfHome(
                     val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus, studio = filament)
                     // 1. The studio: a seamless sweep and one soft light, the selected book's colour behind it.
                     val glowAt = cam.point(selPose.x, selPose.y, selPose.z)
-                    studio.draw(nc, studioTint.toArgb(), glowAt[0], glowAt[1], if (reducedMotion) 0f else t)
+                    studio.draw(nc, studioTint.toArgb(), glowAt[0], glowAt[1])
                     val center = pos.roundToInt()
-                    val drawn = ArrayList<Pair<Int, ShelfBookQuads>>()
-                    val poses = HashMap<Int, ShelfPose>()
+                    val drawn = frameBuf.drawn
+                    val poses = frameBuf.poses
+                    drawn.clear()
+                    poses.clear()
                     for (i in (center - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(center + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
                         val pose = ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus, studio = filament)
+                        val quads = cam.book(pose)
+                        // Books wholly off screen are neither drawn nor shadowed nor mirrored.
+                        if (!quads.onScreen(size.width, size.height)) continue
                         poses[i] = pose
-                        drawn += i to cam.book(pose)
+                        drawn += i to quads
                     }
                     drawn.sortBy { it.second.depth }
                     val track = pos * ShelfModel.GAP
@@ -530,7 +544,7 @@ internal fun ShelfHome(
                     //    books' shadows through it, and the bright line its front edge bends there.
                     val floorY = ShelfLightStudio.FLOOR_Y
                     val front = ShelfModel.SHELF_DEPTH / 2f + BOARD_EXTRA_FRONT
-                    val floorPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    val floorPaint = frameBuf.floorPaint
                     floorPaint.alpha = if (dark) 90 else 26
                     mapBitmap(nc, softShadow, cam.floorStrip(track - 1100f, track + 1100f, floorY, -ShelfModel.SHELF_DEPTH / 2f - 30f, front + 40f), floorPaint)
                     for ((i, _) in drawn) {
@@ -543,7 +557,7 @@ internal fun ShelfHome(
                     mapBitmap(nc, caustic, cam.floorStrip(selPose.x - 120f, selPose.x + 120f, floorY, front - 6f, front + 40f), floorPaint)
                     // 3. The glass shelf, with the books mirrored in it.
                     val board = cam.shelfBoard(track - 900f, track + 900f, extraFront = BOARD_EXTRA_FRONT)
-                    val reflectPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = if (dark) 96 else 88 }
+                    val reflectPaint = frameBuf.reflectPaint.apply { alpha = if (dark) 96 else 88 }
                     val feetY = cam.point(track, 0f, ShelfModel.BOOK_D / 2f)[1]
                     drawGlassBoard(nc, board.first, board.second, dark, feetY, size.height * .085f) { rc ->
                         for ((i, _) in drawn) {
@@ -555,10 +569,12 @@ internal fun ShelfHome(
                     }
                     // 3. Shadows: a wide penumbra away from the light, then tight contact occlusion that
                     //    fades as the selected book lifts off the board.
-                    val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    val shadowPaint = frameBuf.shadowPaint
                     for ((i, q) in drawn) {
                         val p = poses.getValue(i)
-                        shadowPaint.alpha = (ink.softAlpha * (.7f + .3f * p.turn) * 255).roundToInt().coerceIn(0, 255)
+                        // The lifted book keeps a soft shadow under it, so it reads as floating
+                        // just above the glass rather than pasted on the backdrop.
+                        shadowPaint.alpha = (ink.softAlpha * (.75f + .5f * p.turn) * 255).roundToInt().coerceIn(0, 255)
                         mapBitmap(nc, softShadow, q.soft, shadowPaint)
                     }
                     for ((i, q) in drawn) {
@@ -571,9 +587,9 @@ internal fun ShelfHome(
                     // 4. Books, far to near.
                     val dimK = if (dark) .24f else .05f
                     val soft = if (dark) 1f else .45f
-                    val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    val bitmapPaint = frameBuf.bitmapPaint
                     material?.begin(cam)
-                    val obi = floatArrayOf(0f, 1f - ShelfModel.OBI_FRACTION, 1f, 1f)
+                    val obi = OBI_UV
                     for ((i, q) in drawn) {
                         val p = poses.getValue(i)
                         val tex = textures[games[i].id] ?: ShelfTextureCache.peek(textureKeys.getOrNull(i))
@@ -617,8 +633,8 @@ internal fun ShelfHome(
                     lastFrame.addAll(drawn)
                 }
             }
-            // Soft vignette that keeps the eye on the middle.
-            Box(
+            // Soft vignette that keeps the eye on the middle (书架1/2 bake theirs into the studio).
+            if (filament) Box(
                 Modifier.fillMaxSize().background(
                     Brush.radialGradient(
                         0f to Color.Transparent,
@@ -648,10 +664,10 @@ internal fun ShelfHome(
             Text(
                 title,
                 color = textColor,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 24.sp,
-                lineHeight = 30.sp,
-                letterSpacing = (-.3).sp,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 25.sp,
+                lineHeight = 31.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("shelf-title"),
@@ -685,6 +701,19 @@ internal fun ShelfHome(
         }
     }
 }
+
+/** Per-frame drawing objects of the 2D shelf, kept across frames instead of reallocated. */
+private class ShelfFrameBuffers {
+    val drawn = ArrayList<Pair<Int, ShelfBookQuads>>(2 * ShelfModel.DRAW_RADIUS + 1)
+    val poses = HashMap<Int, ShelfPose>(2 * (2 * ShelfModel.DRAW_RADIUS + 1))
+    val floorPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    val reflectPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+}
+
+/** The obi band's uv rect (u0, v0, u1, v1) on jacket and spine: matte paper. */
+private val OBI_UV = floatArrayOf(0f, 1f - ShelfModel.OBI_FRACTION, 1f, 1f)
 
 /** Gets one book's finished textures from [ShelfTextureCache]; `fresh` is false for a memory hit. */
 @Composable

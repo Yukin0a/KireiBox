@@ -16,7 +16,7 @@ import kotlin.math.sin
  * 书架1/2's backdrop, in the manner of a product shot: an infinite seamless studio sweep (no floor
  * line, no props), lit by one large soft light just out of frame at the upper left. Its bloom, a
  * few very faint broad rays fanning from it, and a breath of the selected book's colour behind the
- * book are the only things on it. Everything is a handful of gradients, so it costs next to nothing.
+ * book are the only things on it.
  */
 internal class ShelfLightStudio(private val dark: Boolean) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -62,47 +62,78 @@ internal class ShelfLightStudio(private val dark: Boolean) {
             )
     }
 
+    private var cache: Bitmap? = null
+    private val cachePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val dst = android.graphics.RectF()
+
     /**
-     * [tint] is the selected book's colour (alpha = strength) glowing behind it at [tintX], [tintY];
-     * [time] lets the rays breathe very slowly (a constant freezes them).
+     * The studio never changes while the shelf moves, so it is painted once, at half resolution
+     * (it is all soft gradients), into one bitmap: per frame it is a single pass instead of the
+     * seven full-screen gradient fills it is made of. Only [tint] — the selected book's colour
+     * (alpha = strength), glowing behind it at [tintX], [tintY] — is drawn live, over it.
      */
     fun draw(
         c: NativeCanvas,
         tint: Int,
         tintX: Float,
         tintY: Float,
-        time: Float,
     ) {
-        build(c.width.toFloat(), c.height.toFloat())
-        paint.shader = sweep
-        c.drawRect(0f, 0f, w, h, paint)
-        paint.shader = shade
-        c.drawRect(0f, 0f, w, h, paint)
+        val cw = c.width.toFloat()
+        val ch = c.height.toFloat()
+        val bmp = cache?.takeIf { cw == w && ch == h } ?: render(cw, ch)
+        dst.set(0f, 0f, w, h)
+        c.drawBitmap(bmp, null, dst, cachePaint)
         val ta = android.graphics.Color.alpha(tint)
         if (ta > 2) {
             val r = h * .42f
             paint.shader = RadialGradient(tintX, tintY, r, intArrayOf(tint, (ta / 3 shl 24) or (tint and 0xFFFFFF), tint and 0xFFFFFF), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(tintX, tintY, r, paint)
+            paint.shader = null
         }
-        rays(c, time)
+    }
+
+    private fun render(
+        width: Float,
+        height: Float,
+    ): Bitmap {
+        cache?.recycle()
+        w = 0f
+        sweep = null
+        build(width, height)
+        val bmp = Bitmap.createBitmap((width / 2f).roundToInt().coerceAtLeast(1), (height / 2f).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = NativeCanvas(bmp)
+        c.scale(.5f, .5f)
+        paint.shader = sweep
+        c.drawRect(0f, 0f, w, h, paint)
+        paint.shader = shade
+        c.drawRect(0f, 0f, w, h, paint)
+        rays(c)
         paint.shader = bloom
         c.drawRect(0f, 0f, w, h, paint)
+        // A soft vignette that keeps the eye on the middle.
+        paint.shader =
+            RadialGradient(
+                w / 2f, h * .45f, maxOf(w, h) * .7f,
+                intArrayOf(0, 0, if (dark) 0x1F000000 else 0x06000000),
+                floatArrayOf(0f, .62f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        c.drawRect(0f, 0f, w, h, paint)
         paint.shader = null
+        cache = bmp
+        return bmp
     }
 
     /** Three broad, very soft shafts of light fanning down from the source. */
-    private fun rays(
-        c: NativeCanvas,
-        time: Float,
-    ) {
+    private fun rays(c: NativeCanvas) {
         val sx = -w * .12f
         val sy = -h * .06f
         val len = h * 1.15f
         val base = if (dark) .035f else .16f
         for (i in 0 until 3) {
-            val ang = Math.toRadians((52.0 + i * 11.0 + sin(time * .07f + i * 2.1f) * 1.2)).toFloat()
+            val ang = Math.toRadians(52.0 + i * 11.0).toFloat()
             val half = Math.toRadians(2.6 + i * .9).toFloat()
-            val a = base * (1f - i * .22f) * (.85f + .15f * sin(time * .11f + i * 1.7f))
+            val a = base * (1f - i * .22f)
             val dx0 = cos(ang - half)
             val dy0 = sin(ang - half)
             val dx1 = cos(ang + half)

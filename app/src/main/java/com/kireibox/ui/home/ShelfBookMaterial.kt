@@ -51,12 +51,12 @@ internal class ShelfBookMaterial private constructor(private val dark: Boolean) 
             shader.setFloatUniform("amb", .34f, .35f, .38f)
             shader.setFloatUniform("keyCol", .78f, .77f, .75f)
             shader.setFloatUniform("fillCol", .1f, .13f, .19f)
-            shader.setFloatUniform("specK", .8f)
+            shader.setFloatUniform("specK", .55f)
         } else {
             shader.setFloatUniform("amb", .69f, .695f, .71f)
             shader.setFloatUniform("keyCol", .4f, .395f, .385f)
             shader.setFloatUniform("fillCol", .1f, .105f, .115f)
-            shader.setFloatUniform("specK", .95f)
+            shader.setFloatUniform("specK", .6f)
         }
         // Fill from the right and a little behind (a rim in the dark), in world space (y down).
         shader.setFloatUniform("fillDir", .78f, -.25f, -.12f)
@@ -199,9 +199,14 @@ half4 main(float2 p) {
     float3 R = reflect(-V, n);
     float az = atan(R.x, max(R.z, 0.001));
     float el = asin(clamp(-R.y, -1.0, 1.0));
-    // A tall strip softbox at the left (the key) and a narrower kicker at the right.
-    float key = smoothstep(0.24, 0.12, abs(az + 0.58)) * smoothstep(0.75, 0.45, abs(el + 0.1));
-    float kick = smoothstep(0.2, 0.11, abs(az - 0.74)) * smoothstep(0.75, 0.45, abs(el + 0.05)) * 0.5;
+    // A large softbox at the left (the key) and a smaller kicker at the right, with Gaussian
+    // falloff: no hard edge, so the sheen drifts across a turning jacket instead of switching.
+    float ka = (az + 0.55) / 0.3;
+    float ke = (el + 0.1) / 0.62;
+    float key = exp(-(ka * ka + ke * ke));
+    float ca = (az - 0.75) / 0.22;
+    float ce = (el + 0.05) / 0.6;
+    float kick = exp(-(ca * ca + ce * ce)) * 0.35;
     // The bright ceiling of the studio, a broad gradient.
     float sky = smoothstep(-0.2, 0.9, el) * 0.06;
     float env = key + kick + sky;
@@ -211,7 +216,7 @@ half4 main(float2 p) {
         spec = env * 0.05;
     } else {
         // Laminate clear coat: a mirror of the softboxes, stronger at grazing angles.
-        spec = env * (0.22 + 1.2 * fres);
+        spec = env * (0.16 + 0.8 * fres);
     }
     // The highlight is blended in screen-like: it brightens what is under it towards white
     // smoothly and never clips, so the print stays visible through it and nothing burns out.
