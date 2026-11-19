@@ -100,6 +100,17 @@ public class ONScripter extends SDLActivity {
         // 提前加载/释放 assets：确保 libonsyuri 与内置 DroidSansFallback.ttf 在 SDLActivity 启动前可用。
         OnsLibLoader.load(this);
         ensureDefaultFont();
+        // The bundled onsyuri 0.7.6 scales the picture onto the screen with nearest neighbour: at the
+        // usual 1.8x (800x600 on a 1080 tall phone) game pixels come out 1 or 2 screen pixels wide
+        // and text and line art look like mosaic. Tyranor's onsyuri 0.7.7 filters linearly (its
+        // screen measured against a bilinear upscale of the same game pixels). SDL reads the hint
+        // from the environment first, so this wins over the engine's own setting. Super resolution
+        // still gets the game's exact pixels: kirei_screen_fit undoes the bilinear filtering.
+        try {
+            android.system.Os.setenv("SDL_RENDER_SCALE_QUALITY", "linear", true);
+        } catch (Exception e) {
+            Log.w(TAG, "SDL_RENDER_SCALE_QUALITY not set", e);
+        }
         // Super resolution has to see SDL look up eglSwapBuffers, which it does during video init.
         upscaleHook = KireiScreenUpscale.install(KireiScreenUpscale.ENGINE_ONS);
         super.onCreate(savedInstanceState);
