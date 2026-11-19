@@ -281,6 +281,50 @@ void main() {
 }
 )";
 
+// Bilinear engines, after kUnlinear: undoing a blur amplifies whatever does not match the model
+// (an engine drawing part of the picture its own way, a driver rounding differently), and where
+// it goes wrong it is worse than not trying: dark and white seams along edges, speckles. So every
+// rebuilt game pixel is checked: blurred again the way the engine does it, it has to give back the
+// screen pixels around its center. Where it does not, the result slides over to the screen pixel
+// nearest that center, which is never sharper than the engine's own picture but cannot ring.
+constexpr const char* kCheck = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D uScreen;   // the picture copied off the screen
+uniform highp sampler2D uRebuilt;  // kUnlinear's game pixels, unclamped
+uniform vec2 uOrigin;              // the picture's first edge inside the copy, screen pixels
+uniform vec2 uStep;                // screen pixels per game pixel
+out vec4 outColor;
+ivec2 gScreenMax;
+ivec2 gGameMax;
+vec3 rebuilt(ivec2 p) { return texelFetch(uRebuilt, clamp(p, ivec2(0), gGameMax), 0).rgb; }
+// The engine's bilinear sample at screen pixel q, from the rebuilt game pixels.
+vec3 predict(ivec2 q) {
+    vec2 u = (vec2(q) + 0.5 - uOrigin) / uStep - 0.5;
+    vec2 f = floor(u);
+    vec2 t = u - f;
+    ivec2 b = ivec2(f);
+    return mix(mix(rebuilt(b), rebuilt(b + ivec2(1, 0)), t.x),
+               mix(rebuilt(b + ivec2(0, 1)), rebuilt(b + ivec2(1, 1)), t.x), t.y);
+}
+float miss(ivec2 q) {
+    q = clamp(q, ivec2(0), gScreenMax);
+    vec3 d = abs(predict(q) - texelFetch(uScreen, q, 0).rgb);
+    return max(d.r, max(d.g, d.b));
+}
+void main() {
+    gScreenMax = textureSize(uScreen, 0) - 1;
+    gGameMax = textureSize(uRebuilt, 0) - 1;
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    ivec2 s = clamp(ivec2(floor(uOrigin + (vec2(p) + 0.5) * uStep)), ivec2(0), gScreenMax);
+    float worst = max(miss(s), max(max(miss(s + ivec2(-1, 0)), miss(s + ivec2(1, 0))),
+                                   max(miss(s + ivec2(0, -1)), miss(s + ivec2(0, 1)))));
+    // Within 4/255 is rounding; from 8/255 on the rebuild is not trusted at all.
+    float distrust = clamp((worst - 4.0 / 255.0) / (4.0 / 255.0), 0.0, 1.0);
+    vec3 nearest = texelFetch(uScreen, s, 0).rgb;
+    outColor = vec4(clamp(mix(rebuilt(p), nearest, distrust), 0.0, 1.0), 1.0);
+}
+)";
+
 // Display texture -> screen, one texel per pixel (rows already in screen order).
 constexpr const char* kBlit = R"(#version 300 es
 precision highp float;
@@ -388,6 +432,9 @@ GLint gRcasLimit = -1;
 GLuint gNative = 0;
 GLint gNativeOrigin = -1;
 GLint gNativeScale = -1;
+GLuint gCheck = 0;
+GLint gCheckOrigin = -1;
+GLint gCheckStep = -1;
 GLuint gUnlinear = 0;
 GLint gUnlinearAxis = -1;
 GLint gUnlinearOrigin = -1;
@@ -414,11 +461,17 @@ Image gUp;                  // EASU result at screen size
 Image gDisplay;             // sharpened result at screen size, rows in screen order
 Image gScreen;              // screen path: the engine's picture copied off the screen
 Image gUnlinearX;           // screen path, bilinear engines: undone along x only
+Image gUnlinearXY;          // ... and along y, before the check
 Image gNativeFrame;         // screen path: the game pixels rebuilt from it
 kirei_screen_fit::Calibrator gCalibration;
 std::vector<unsigned char> gLookRows;
 std::vector<unsigned char> gLookColumns;
 bool gHalfFloat = false;    // half-float render targets available
+// Screen path, bilinear engines: whether this GPU undoes the bilinear filtering the way the CPU
+// reference does (kirei_screen_fit::undoLinear). 0: not checked yet, 1: it does, -1: it does not,
+// and the game's pixels are rebuilt conservatively (the screen pixel nearest each one) instead.
+int gGpuTrust = 0;
+int gGpuTrustWait = 0;
 
 // Anime4K (compiled on first use): the high tier runs the small network (S, 4 convolutions), the
 // anime tier the medium one (M, 8); they share the passes around them and the buffers.
@@ -607,6 +660,18 @@ bool initialize() {
     gNativeScale = glGetUniformLocation(gNative, "uScale");
     gBlitOrigin = glGetUniformLocation(gBlit, "uOrigin");
     gUnlinear = link(kUnlinear);  // optional: without it bilinear engines keep their own picture
+    gCheck = gUnlinear != 0 ? link(kCheck) : 0;
+    if (gCheck == 0 && gUnlinear != 0) {
+        glDeleteProgram(gUnlinear);
+        gUnlinear = 0;
+    }
+    if (gCheck != 0) {
+        glUseProgram(gCheck);
+        glUniform1i(glGetUniformLocation(gCheck, "uScreen"), 0);
+        glUniform1i(glGetUniformLocation(gCheck, "uRebuilt"), 1);
+        gCheckOrigin = glGetUniformLocation(gCheck, "uOrigin");
+        gCheckStep = glGetUniformLocation(gCheck, "uStep");
+    }
     if (gUnlinear != 0) {
         glUseProgram(gUnlinear);
         glUniform1i(glGetUniformLocation(gUnlinear, "uSrc"), 0);
@@ -891,6 +956,7 @@ void releaseAll() {
     releaseUpscale();
     deleteImage(&gScreen);
     deleteImage(&gUnlinearX);
+    deleteImage(&gUnlinearXY);
     deleteImage(&gNativeFrame);
 }
 
@@ -1167,6 +1233,101 @@ void lookAtScreen(int surfaceW, int surfaceH) {
 
 }  // namespace
 
+namespace {
+
+/** One row (h == 1) or column (w == 1) of a render target, as 0..255 floats, RGBA. */
+bool readLine(GLuint fbo, bool isFloat, int x, int y, int w, int h, std::vector<float>* out) {
+    while (glGetError() != GL_NO_ERROR) {}
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    const size_t n = static_cast<size_t>(w) * h * 4;
+    out->assign(n, 0.0f);
+    if (isFloat) {
+        glReadPixels(x, y, w, h, GL_RGBA, GL_FLOAT, out->data());
+        for (float& v : *out) v *= 255.0f;
+    } else {
+        std::vector<unsigned char> bytes(n);
+        glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bytes.data());
+        for (size_t i = 0; i < n; ++i) (*out)[i] = bytes[i];
+    }
+    return glGetError() == GL_NO_ERROR;
+}
+
+/**
+ * Checks the GPU's bilinear undo (both kUnlinear passes, just run on this frame) against the CPU
+ * reference on a few rows and columns. Undoing a blur amplifies small differences, and a driver
+ * that rounds or orders the math differently shows up as seams and speckles; the CPU code is the
+ * one checked against true game pixels. 1: they agree, -1: they do not, 0: too little picture.
+ */
+int verifyUnlinear(const Placement& place, float originX, float originY, const kirei_screen_fit::AxisMap& mapX,
+                   const kirei_screen_fit::AxisMap& mapY, int gameWidth, int gameHeight) {
+    GLint packBuffer = 0;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    const bool isFloat = gHalfFloat;
+    std::vector<float> in;
+    std::vector<float> gpu;
+    std::vector<float> line;
+    std::vector<float> cpu;
+    long edges = 0;
+    double worst[2] = {0.0, 0.0};
+    double squares[2] = {0.0, 0.0};
+    long count[2] = {0, 0};
+    bool ok = true;
+    for (int axis = 0; axis < 2 && ok; ++axis) {
+        const int length = axis == 0 ? place.width : place.height;
+        const int game = axis == 0 ? gameWidth : gameHeight;
+        kirei_screen_fit::AxisMap map;
+        map.origin = axis == 0 ? originX : originY;
+        map.size = axis == 0 ? mapX.size : mapY.size;
+        for (int k = 1; k <= 3 && ok; ++k) {
+            if (axis == 0) {
+                const int row = place.height * k / 4;
+                ok = readLine(gScreen.fbo, false, 0, row, place.width, 1, &in)
+                        && readLine(gUnlinearX.fbo, isFloat, 0, row, gameWidth, 1, &gpu);
+            } else {
+                const int column = gameWidth * k / 4;
+                ok = readLine(gUnlinearX.fbo, isFloat, column, 0, 1, place.height, &in)
+                        && readLine(gUnlinearXY.fbo, isFloat, column, 0, 1, gameHeight, &gpu);
+            }
+            if (!ok) break;
+            line.resize(static_cast<size_t>(length));
+            cpu.resize(static_cast<size_t>(game));
+            for (int c = 0; c < 3; ++c) {
+                for (int i = 0; i < length; ++i) {
+                    line[static_cast<size_t>(i)] = in[static_cast<size_t>(i) * 4 + c];
+                    if (axis == 0 && i > 0 && std::fabs(line[static_cast<size_t>(i)] - line[static_cast<size_t>(i - 1)]) > 8.0f) {
+                        ++edges;
+                    }
+                }
+                kirei_screen_fit::undoLinear(line.data(), length, map, game, cpu.data());
+                for (int i = 0; i < game; ++i) {
+                    float expected = cpu[static_cast<size_t>(i)];
+                    if (!isFloat) expected = std::min(255.0f, std::max(0.0f, expected));
+                    const double d = std::fabs(expected - gpu[static_cast<size_t>(i) * 4 + c]);
+                    worst[axis] = std::max(worst[axis], d);
+                    squares[axis] += d * d;
+                    ++count[axis];
+                }
+            }
+        }
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(packBuffer));
+    if (!ok) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "bilinear undo: GPU result unreadable; rebuilding conservatively");
+        return -1;
+    }
+    if (edges < 100) return 0;
+    const bool agree = worst[0] <= 6.0 && worst[1] <= 6.0;
+    __android_log_print(agree ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, kTag,
+                        "bilinear undo on GPU vs CPU: x rms %.2f max %.1f, y rms %.2f max %.1f -> %s",
+                        std::sqrt(squares[0] / std::max(1L, count[0])), worst[0],
+                        std::sqrt(squares[1] / std::max(1L, count[1])), worst[1],
+                        agree ? "trusted" : "NOT trusted, rebuilding conservatively");
+    return agree ? 1 : -1;
+}
+
+}  // namespace
+
 bool drawOverScreen(int gameWidth, int gameHeight) {
     // These engines never say when their context is replaced; notice it here.
     EGLContext context = eglGetCurrentContext();
@@ -1203,6 +1364,8 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
     if (!gCalibration.matches(surfaceW, surfaceH, gameWidth, gameHeight)) {
         gCalibration.reset(surfaceW, surfaceH, gameWidth, gameHeight, fit.x, fit.y, fit.width, fit.height);
         gReady = false;
+        gGpuTrust = 0;
+        gGpuTrustWait = 0;
     }
     if (gCalibration.wantsLook()) lookAtScreen(surfaceW, surfaceH);
     const int model = gCalibration.model();
@@ -1220,8 +1383,10 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
     setupPassState();
     bool ok = ensureImage(&gScreen, GL_RGBA8, place.width, place.height, GL_NEAREST)
             && ensureImage(&gNativeFrame, GL_RGBA8, gameWidth, gameHeight, GL_NEAREST)
-            && (!linear || ensureImage(&gUnlinearX, gHalfFloat ? GL_RGBA16F : GL_RGBA8, gameWidth, place.height,
-                                       GL_NEAREST));
+            && (!linear || (ensureImage(&gUnlinearX, gHalfFloat ? GL_RGBA16F : GL_RGBA8, gameWidth, place.height,
+                                        GL_NEAREST)
+                            && ensureImage(&gUnlinearXY, gHalfFloat ? GL_RGBA16F : GL_RGBA8, gameWidth, gameHeight,
+                                           GL_NEAREST)));
     if (ok) {
         // 1. The engine's picture as it is on screen (rows bottom-up, like the screen).
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
@@ -1231,7 +1396,8 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
         // 2. Back to the game's own pixels.
         const float originX = mapX.origin - static_cast<float>(place.x);
         const float originY = mapY.origin - static_cast<float>(place.y);
-        if (linear) {
+        bool rebuilt = false;
+        if (linear && gGpuTrust >= 0) {
             glUseProgram(gUnlinear);
             glBindTexture(GL_TEXTURE_2D, gScreen.texture);
             glUniform1i(gUnlinearAxis, 0);
@@ -1244,8 +1410,30 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
             glUniform1f(gUnlinearOrigin, originY);
             glUniform1f(gUnlinearSize, mapY.size);
             glUniform1i(gUnlinearGame, gameHeight);
-            draw(gNativeFrame.fbo, gameWidth, gameHeight);
-        } else {
+            draw(gUnlinearXY.fbo, gameWidth, gameHeight);
+            // Once per game (a picture with enough edges), the GPU's result against the CPU's.
+            if (gGpuTrust == 0 && gGpuTrustWait-- <= 0) {
+                gGpuTrust = verifyUnlinear(place, originX, originY, mapX, mapY, gameWidth, gameHeight);
+                gGpuTrustWait = 30;
+            }
+            if (gGpuTrust >= 0) {
+                // Only what the screen confirms is kept.
+                glUseProgram(gCheck);
+                glBindTexture(GL_TEXTURE_2D, gScreen.texture);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, gUnlinearXY.texture);
+                glActiveTexture(GL_TEXTURE0);
+                glUniform2f(gCheckOrigin, originX, originY);
+                glUniform2f(gCheckStep, mapX.size / static_cast<float>(gameWidth),
+                            mapY.size / static_cast<float>(gameHeight));
+                draw(gNativeFrame.fbo, gameWidth, gameHeight);
+                rebuilt = true;
+            }
+        }
+        if (!rebuilt) {
+            // Nearest-neighbour engines: exact. Bilinear ones on a GPU that failed the check: the
+            // screen pixel nearest each game pixel, never sharper than the engine's own picture,
+            // and never worse.
             glUseProgram(gNative);
             glBindTexture(GL_TEXTURE_2D, gScreen.texture);
             glUniform2f(gNativeOrigin, originX, originY);
@@ -1269,14 +1457,16 @@ bool drawOverScreen(int gameWidth, int gameHeight) {
 void onContextCreated() {
     // The old context and its objects are gone with it.
     gAvailable = -1;
-    gCopy = gDiff = gEasu = gRcas = gBlit = gNative = gUnlinear = 0;
+    gCopy = gDiff = gEasu = gRcas = gBlit = gNative = gUnlinear = gCheck = 0;
     gVao = gSampler = 0;
     for (DiffQuery& slot : gDiffQueries) slot = DiffQuery();
     gTimerQueries[0] = gTimerQueries[1] = 0;
     gTimerPending[0] = gTimerPending[1] = false;
     gInput[0] = gInput[1] = Image();
-    gDiffTarget = gUp = gDisplay = gScreen = gUnlinearX = gNativeFrame = Image();
+    gDiffTarget = gUp = gDisplay = gScreen = gUnlinearX = gUnlinearXY = gNativeFrame = Image();
     gCalibration = kirei_screen_fit::Calibrator();
+    gGpuTrust = 0;
+    gGpuTrustWait = 0;
     gScreenModel.store(kirei_screen_fit::kUnknown);
     gA4kState = -1;
     for (Cnn* cnn : {&gCnnS, &gCnnM}) {
