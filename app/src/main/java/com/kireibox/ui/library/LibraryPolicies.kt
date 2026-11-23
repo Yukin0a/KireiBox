@@ -55,6 +55,40 @@ internal object LibraryCardLayoutPolicy {
 
     fun titleMaxLines(shortLandscape: Boolean): Int = if (shortLandscape) 1 else 2
 
+    /** Card width for [columns] columns between the page gutters. */
+    fun cardWidthDp(
+        windowWidthDp: Float,
+        gutterLeftDp: Float,
+        gutterRightDp: Float,
+        spacingDp: Float,
+        columns: Int,
+    ): Float {
+        val n = columns.coerceAtLeast(1)
+        return ((windowWidthDp - gutterLeftDp - gutterRightDp - spacingDp * (n - 1)) / n).coerceAtLeast(0f)
+    }
+
+    /**
+     * Cover corner radius in proportion to the card: two columns keep the 20dp corner, three and
+     * four get gentler ones instead of turning small covers into pills. Proportional also means a
+     * pinch that zooms and reflows the grid never changes how round a corner looks.
+     */
+    fun coverRadiusDp(cardWidthDp: Float): Float = if (cardWidthDp <= 0f) 20f else (cardWidthDp * COVER_RADIUS_RATIO).coerceIn(7f, 20f)
+
+    /** How much text a card of this width carries (see [LibraryCardDensity]). */
+    fun density(
+        cardWidthDp: Float,
+        shortLandscape: Boolean,
+    ): LibraryCardDensity =
+        when {
+            cardWidthDp > 0f && cardWidthDp < MINI_BELOW_DP -> LibraryCardDensity.MINI
+            shortLandscape || (cardWidthDp > 0f && cardWidthDp < COMPACT_BELOW_DP) -> LibraryCardDensity.COMPACT
+            else -> LibraryCardDensity.REGULAR
+        }
+
+    const val COVER_RADIUS_RATIO = .125f
+    const val COMPACT_BELOW_DP = 124f
+    const val MINI_BELOW_DP = 92f
+
     fun titleGapDp(shortLandscape: Boolean): Float = maxOf(MIN_TITLE_GAP_DP, if (shortLandscape) 6f else 9f)
 
     /** Bottom edge of the library bar: the safe-area top plus the bar's own height. */
@@ -86,6 +120,13 @@ internal object LibraryCardLayoutPolicy {
         return if (itemCount == 0) 0 else (itemCount + columnCount - 1) / columnCount
     }
 }
+
+/**
+ * Text on a library card by its width: REGULAR (two columns on a phone) has the full title and play
+ * line; COMPACT (three columns) smaller type and badges; MINI (four or more) the title alone, since
+ * a play line that narrow is only an ellipsis.
+ */
+internal enum class LibraryCardDensity { REGULAR, COMPACT, MINI }
 
 internal fun libraryCardEngineLabel(engine: EngineType?): String = engine?.displayName ?: "游戏"
 

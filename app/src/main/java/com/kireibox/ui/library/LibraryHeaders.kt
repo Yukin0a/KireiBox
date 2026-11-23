@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -130,6 +131,11 @@ private fun Modifier.inertWhile(inert: Boolean): Modifier =
 
 private const val EDIT_DIM_ALPHA = .6f
 
+/** The game count's styles, with untrimmed line boxes so digits and CJK text share one line. */
+private val CountLines = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
+private val CountBodyStyle = AppleTypography.bodyMedium.copy(lineHeightStyle = CountLines)
+private val CountLabelStyle = AppleTypography.labelLarge.copy(lineHeightStyle = CountLines)
+
 /** Portrait header block: the first grid item. Title and count fade out as the bar's compact title fades in. */
 @Composable
 internal fun LibraryPortraitHeader(
@@ -145,10 +151,11 @@ internal fun LibraryPortraitHeader(
             if (!model.libraryEmpty) {
                 // The count rolls like an odometer as filters and search narrow the shelf.
                 Row(Modifier.clearAndSetSemantics { contentDescription = "${model.visibleCount} 部游戏" }) {
-                    // On one baseline: Latin digits and CJK text have different line metrics, so top
-                    // alignment left the number riding higher than 部游戏.
-                    KireiRollingText(model.visibleCount.toString(), AppleTypography.bodyMedium, colors.secondary, Modifier.alignByBaseline())
-                    Text(" 部游戏", color = colors.secondary, style = AppleTypography.bodyMedium, maxLines = 1, modifier = Modifier.alignByBaseline())
+                    // Whole line boxes for both: a trimmed Latin-only line ("32") sat higher than the CJK
+                    // one (部游戏). Not baseline alignment: the rolling digit's baseline moves while it
+                    // slides, which made the whole header (and every card under it) jump on each filter change.
+                    KireiRollingText(model.visibleCount.toString(), CountBodyStyle, colors.secondary)
+                    Text(" 部游戏", color = colors.secondary, style = CountBodyStyle, maxLines = 1)
                 }
             }
         }
@@ -274,8 +281,8 @@ private fun LibraryLandscapeTitle(model: LibraryHeaderModel) {
             Row(
                 Modifier.padding(start = KireiSpacing.xs).clearAndSetSemantics { contentDescription = "${model.visibleCount} 部" },
             ) {
-                KireiRollingText(model.visibleCount.toString(), AppleTypography.labelLarge, colors.secondary, Modifier.alignByBaseline())
-                Text(" 部", color = colors.secondary, style = AppleTypography.labelLarge, maxLines = 1, modifier = Modifier.alignByBaseline())
+                KireiRollingText(model.visibleCount.toString(), CountLabelStyle, colors.secondary)
+                Text(" 部", color = colors.secondary, style = CountLabelStyle, maxLines = 1)
             }
         }
     }

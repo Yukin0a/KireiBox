@@ -197,6 +197,7 @@ private fun LazyGridItemScope.LibraryGridCard(
         removing = appearance.removingGameId == game.id,
         reducedMotion = appearance.reducedMotion,
         compact = appearance.compactCards,
+        cardWidthDp = appearance.cardWidthDp,
         onOpen = { actions.viewModel.navigation.selectedGame(game) },
         customOrderPosition = reorder.customPositions[game.id],
         customSelectionActive = reorder.customDraft != null,

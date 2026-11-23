@@ -204,7 +204,9 @@ class LibraryOverviewPolicyTest {
         assertEquals(9f, LibraryCardLayoutPolicy.titleGapDp(false), .001f)
         assertTrue(card.contains("TextOverflow.Ellipsis"))
         assertTrue(card.contains("LibraryCardLayoutPolicy.titleMaxLines(compact)"))
-        assertTrue(card.contains("LibraryCardLayoutPolicy.titleGapDp(compact).dp"))
+        // Small cards (three columns and more) use the minimum gap; it never goes below 6dp.
+        assertTrue(card.contains("LibraryCardLayoutPolicy.titleGapDp(compact)"))
+        assertTrue(card.contains("LibraryCardLayoutPolicy.MIN_TITLE_GAP_DP"))
     }
 
     @Test fun oneAndFourCardRowsBothUseTheSameDockClearanceContract() {

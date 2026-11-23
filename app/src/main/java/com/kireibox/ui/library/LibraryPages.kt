@@ -338,6 +338,14 @@ internal fun LibraryPage(
                         removingGameId = removingGameId,
                         reducedMotion = reducedMotion,
                         compactCards = compactLibraryCards,
+                        cardWidthDp =
+                            LibraryCardLayoutPolicy.cardWidthDp(
+                                windowWidthDp = libraryWindowWidth.value,
+                                gutterLeftDp = adaptiveMetrics.contentFrame.x,
+                                gutterRightDp = libraryWindowWidth.value - adaptiveMetrics.contentFrame.x - adaptiveMetrics.contentFrame.w,
+                                spacingDp = adaptiveMetrics.gridSpacingDp,
+                                columns = columns,
+                            ),
                     ),
                 reorder =
                     LibraryGridReorderSpec(

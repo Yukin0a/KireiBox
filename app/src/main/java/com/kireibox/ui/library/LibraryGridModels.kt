@@ -132,6 +132,8 @@ internal data class LibraryGridAppearanceSpec(
     val removingGameId: Long?,
     val reducedMotion: Boolean,
     val compactCards: Boolean,
+    /** Width of one card at the current column count; drives its corner radius and text density. */
+    val cardWidthDp: Float = 0f,
 )
 
 internal data class LibraryGridReorderSpec(

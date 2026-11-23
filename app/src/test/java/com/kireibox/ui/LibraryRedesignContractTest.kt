@@ -58,7 +58,9 @@ class LibraryRedesignContractTest {
         assertTrue("NSFW-blurred covers carry a marker", card.contains("Icons.Rounded.VisibilityOff"))
         assertTrue("the favourite is a small glass badge", card.contains("LibraryCoverBadge(Icons.Rounded.Favorite"))
         assertTrue("the remove target is a full 48dp", card.contains("REMOVE_TOUCH_SIZE = 48.dp"))
-        assertTrue("cover radius lg with the hairline frame", card.contains("libraryCoverFrame(KireiShapes.lg, colors)"))
+        // The radius follows the card width (lg at two columns, gentler at three and four).
+        assertTrue("cover radius in proportion to the card, with the hairline frame", card.contains("libraryCoverFrame(coverShape, colors)"))
+        assertTrue(card.contains("LibraryCardLayoutPolicy.coverRadiusDp(cardWidthDp)"))
     }
 
     @Test

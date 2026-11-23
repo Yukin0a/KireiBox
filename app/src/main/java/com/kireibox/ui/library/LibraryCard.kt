@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Android
@@ -157,6 +158,8 @@ internal fun GameCard(
     removing: Boolean,
     reducedMotion: Boolean,
     compact: Boolean,
+    /** Width of the card at the grid's column count: corner radius and text density follow it. */
+    cardWidthDp: Float = 0f,
     onOpen: () -> Unit,
     customOrderPosition: Int?,
     customSelectionActive: Boolean,
@@ -193,6 +196,10 @@ internal fun GameCard(
     )
     val engineLabel = libraryCardEngineLabel(game.engine)
     val nsfwBlurred = game.nsfw && LocalNsfwBlurEnabled.current
+    val density = LibraryCardLayoutPolicy.density(cardWidthDp, compact)
+    // Small type and badges from three columns on; the shape keeps its proportions at any width.
+    val small = density != LibraryCardDensity.REGULAR
+    val coverShape = remember(cardWidthDp) { RoundedCornerShape(LibraryCardLayoutPolicy.coverRadiusDp(cardWidthDp).dp) }
     Column(
         modifier.fillMaxWidth()
             .graphicsLayer {
@@ -230,7 +237,7 @@ internal fun GameCard(
                 .aspectRatio(LibraryCardLayoutPolicy.coverAspectRatio(compact))
                 .onGloballyPositioned { coverBounds = it.boundsInRoot() }
                 .graphicsLayer { if (tilt) kireiApplyTilt(pressPoint, press) }
-                .libraryCoverFrame(KireiShapes.lg, colors)
+                .libraryCoverFrame(coverShape, colors)
                 .drawWithContent {
                     drawContent()
                     if (tilt) kireiDrawPressGlint(pressPoint, press)
@@ -244,35 +251,38 @@ internal fun GameCard(
                 modifier = Modifier.fillMaxSize(),
             )
             Row(
-                Modifier.align(Alignment.TopStart).padding(if (compact) KireiSpacing.xs else KireiSpacing.sm),
+                Modifier.align(Alignment.TopStart).padding(if (small) KireiSpacing.xs else KireiSpacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(KireiSpacing.xxs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (editMode && customOrderPosition != null) {
                     KireiBadge(customOrderPosition.toString(), colors, tone = KireiBadgeTone.ACCENT)
                 }
-                if (game.favorite) LibraryCoverBadge(Icons.Rounded.Favorite, "已收藏", compact)
-                if (nsfwBlurred) LibraryCoverBadge(Icons.Rounded.VisibilityOff, "已模糊", compact)
+                if (game.favorite) LibraryCoverBadge(Icons.Rounded.Favorite, "已收藏", small)
+                if (nsfwBlurred) LibraryCoverBadge(Icons.Rounded.VisibilityOff, "已模糊", small)
             }
-            if (editMode) LibraryRemoveButton(colors, compact, Modifier.align(Alignment.TopEnd), onRemove)
+            if (editMode) LibraryRemoveButton(colors, small, Modifier.align(Alignment.TopEnd), onRemove)
         }
         Text(
             game.title.orEmpty(),
             color = colors.text,
             maxLines = LibraryCardLayoutPolicy.titleMaxLines(compact),
             overflow = TextOverflow.Ellipsis,
-            style = if (compact) CompactCardTitleStyle else CardTitleStyle,
-            modifier = Modifier.padding(top = LibraryCardLayoutPolicy.titleGapDp(compact).dp),
+            style = if (small) CompactCardTitleStyle else CardTitleStyle,
+            modifier = Modifier.padding(top = (if (small) LibraryCardLayoutPolicy.MIN_TITLE_GAP_DP else LibraryCardLayoutPolicy.titleGapDp(compact)).dp),
         )
-        val now = remember { System.currentTimeMillis() }
-        Text(
-            "$engineLabel · ${LibraryLastPlayedLabel.of(game.lastPlayedAt, now)}",
-            color = colors.secondary,
-            style = if (compact) AppleTypography.labelMedium else AppleTypography.labelLarge,
-            modifier = Modifier.padding(top = 2.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        // Four columns and more: the title alone; a play line that narrow is only an ellipsis.
+        if (density != LibraryCardDensity.MINI) {
+            val now = remember { System.currentTimeMillis() }
+            Text(
+                "$engineLabel · ${LibraryLastPlayedLabel.of(game.lastPlayedAt, now)}",
+                color = colors.secondary,
+                style = if (small) AppleTypography.labelMedium else AppleTypography.labelLarge,
+                modifier = Modifier.padding(top = 2.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
