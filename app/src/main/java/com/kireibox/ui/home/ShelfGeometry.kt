@@ -61,6 +61,52 @@ internal data class ShelfFrame(
             widthPx: Float,
             heightPx: Float,
         ): ShelfFrame = if (widthPx > heightPx) LANDSCAPE else PORTRAIT
+
+        /**
+         * Portrait framing fitted to the room the screen leaves between the header ([topPx]) and the
+         * controls ([bottomPx]): the pulled-out book clears the title, the glass edge clears the
+         * filmstrip. Tall phones get the full-size shelf, 16:9 phones, phones with system bars and
+         * near-square unfolded screens a smaller one, always centred in that room.
+         */
+        fun fitPortrait(
+            widthPx: Float,
+            heightPx: Float,
+            topPx: Float,
+            bottomPx: Float,
+        ): ShelfFrame {
+            val band = bottomPx - topPx
+            if (widthPx <= 0f || heightPx <= 0f || band <= heightPx * .2f) return PORTRAIT
+            var f = PORTRAIT.copy(sceneScale = 1f)
+            repeat(4) {
+                val (top, bottom) = verticalExtent(widthPx, heightPx, f) ?: return f
+                val scale = (f.sceneScale * band / (bottom - top)).coerceIn(MIN_SCALE, MAX_SCALE)
+                // Scaling keeps the vanishing point still, so predict where the extent lands, then centre it.
+                val k = scale / f.sceneScale
+                val o = f.originY * heightPx
+                val nt = o + (top - o) * k
+                val nb = o + (bottom - o) * k
+                val shift = ((topPx + bottomPx) / 2f - (nt + nb) / 2f) / heightPx
+                f = f.copy(sceneScale = scale, rigTop = f.rigTop + shift, originY = f.originY + shift)
+            }
+            return f
+        }
+
+        /** Smallest and largest portrait scene, relative to the design size. */
+        const val MIN_SCALE = .6f
+        const val MAX_SCALE = .95f
+
+        /** Top of the pulled-out book and bottom of the glass board's front edge on screen, in px. */
+        fun verticalExtent(
+            widthPx: Float,
+            heightPx: Float,
+            frame: ShelfFrame,
+        ): Pair<Float, Float>? {
+            val cam = ShelfCamera(widthPx, heightPx, 0f, frame)
+            val cover = cam.book(ShelfMotion.pose(0, 0f, 0f, true)).cover ?: return null
+            val top = minOf(minOf(cover.pts[1], cover.pts[3]), minOf(cover.pts[5], cover.pts[7]))
+            val bottom = cam.point(0f, 9.5f, ShelfModel.SHELF_DEPTH / 2f + BOARD_EXTRA_FRONT)[1]
+            return if (bottom > top) top to bottom else null
+        }
     }
 }
 

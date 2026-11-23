@@ -242,4 +242,19 @@ class ShelfHomeTest {
         assertTrue(r[0] >= 0f && r[2] <= 1f && r[0] < r[2])
         assertTrue(r[1] > 0f && r[3] < 1f - ShelfModel.OBI_FRACTION + .01f)
     }
+
+    @Test fun fittedPortraitKeepsTheBookBetweenHeaderAndControlsOnEveryScreen() {
+        // 20:9 phone, 16:9 phone with system bars, tall 21:9, tablet portrait, unfolded near-square.
+        for ((w, h) in listOf(1080f to 2400f, 1080f to 1920f, 1080f to 2520f, 1600f to 2560f, 1812f to 2176f)) {
+            val top = h * .17f
+            val bottom = h * .72f
+            val frame = ShelfFrame.fitPortrait(w, h, top, bottom)
+            val (t, b) = ShelfFrame.verticalExtent(w, h, frame)!!
+            val slack = h * .02f
+            assertTrue("$w x $h book top $t under header $top", t >= top - slack)
+            assertTrue("$w x $h glass $b above controls $bottom", b <= bottom + slack)
+            val cover = ShelfCamera(w, h, 0f, frame).book(ShelfMotion.pose(0, 0f, 0f, true)).cover!!
+            assertTrue("$w x $h cover on screen", (0 until 4).all { cover.pts[it * 2] in 0f..w })
+        }
+    }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -267,13 +268,15 @@ internal fun ShelfHome(
             reducedMotion = reducedMotion,
             onOpenDetails = actions.selectedGame,
             onOpenOverview = { overview = true },
+            // The text column matches the controls column below it (.42 of the width less its padding).
+            textWidthFraction = if (landscape) .4f else 1f,
             modifier =
                 Modifier
-                    .fillMaxWidth(if (landscape) .42f else 1f)
+                    .fillMaxWidth()
                     .padding(
                         start = 20.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
-                        end = 20.dp + if (landscape) 0.dp else safeDrawingPadding.calculateRightPadding(layoutDirection),
-                        top = safeDrawingPadding.calculateTopPadding() + 10.dp,
+                        end = 20.dp + safeDrawingPadding.calculateRightPadding(layoutDirection),
+                        top = safeDrawingPadding.calculateTopPadding() + ShelfHeaderMetrics.TOP_PAD,
                     ),
         )
     }
@@ -313,7 +316,7 @@ internal fun ShelfHome(
                 Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
             } else {
                 Box(Modifier.fillMaxSize()) {
-                    header(null, ShelfBrowsePolicy.caption(browse, null, -1, 0, allGames.size), false)
+                    header(null, ShelfBrowsePolicy.caption(browse, null), false)
                     Text(
                         "清除筛选",
                         color = textColor,
@@ -395,7 +398,13 @@ internal fun ShelfHome(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        val frame = ShelfFrame.forView(widthPx, heightPx)
+        val landscapeView = widthPx > heightPx
+        val topRoomPx = with(density) { (safeDrawingPadding.calculateTopPadding() + ShelfHeaderMetrics.HEADER).toPx() }
+        val bottomRoomPx = with(density) { (bottomContentPadding + ShelfHeaderMetrics.CONTROLS).toPx() }
+        val frame =
+            remember(widthPx, heightPx, topRoomPx, bottomRoomPx) {
+                if (landscapeView) ShelfFrame.LANDSCAPE else ShelfFrame.fitPortrait(widthPx, heightPx, topRoomPx, heightPx - bottomRoomPx)
+            }
         val unit = ShelfCamera(widthPx, heightPx, 0f, frame).unit
         // Textures are painted at the size the pulled-out book reaches (it comes ~10% closer).
         val pxPerUnit = (unit * 1.12f).coerceIn(1f, 2.8f)
@@ -648,7 +657,7 @@ internal fun ShelfHome(
             }
         }
         val section = sections.lastOrNull { it.first <= selected }?.label
-        header(games[selected], ShelfBrowsePolicy.caption(browse, section, selected, games.size, allGames.size), frame.landscape)
+        header(games[selected], ShelfBrowsePolicy.caption(browse, section), frame.landscape)
         // While the search keyboard is up the controls would ride up over the books: they wait below it.
         val imeUp = WindowInsets.ime.getBottom(density) > 0
         if (!imeUp) {
@@ -671,6 +680,7 @@ internal fun ShelfHome(
                         scroll = scroll,
                         colors = colors,
                         textColor = textColor,
+                        modifier = Modifier.widthIn(max = ShelfHeaderMetrics.MAX_COLUMN),
                     )
                     Spacer(Modifier.height(16.dp))
                 }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -35,13 +38,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -53,6 +65,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kireibox.data.Game
 import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiMenu
+import com.kireibox.ui.common.KireiMenuItem
+import com.kireibox.ui.common.KireiMenuItemSpec
 import com.kireibox.ui.common.KireiSearchField
 import com.kireibox.ui.common.KireiSearchFieldOptions
 import com.kireibox.ui.library.LibraryCoverArt
@@ -68,7 +83,7 @@ internal fun overviewHeaderIndex(
     section: Int,
 ): Int = sections.take(section).sumOf { it.count + 1 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ShelfOverview(
     browse: ShelfBrowseState,
@@ -101,6 +116,8 @@ internal fun ShelfOverview(
         if (grid.firstVisibleItemIndex > 0) grid.scrollToItem(0)
     }
     val focusManager = LocalFocusManager.current
+    // Tablets and unfolded screens (both sides roomy); a phone on its side keeps phone-size covers.
+    val wide = LocalConfiguration.current.run { screenWidthDp >= 600 && screenHeightDp >= 600 }
     val start = 16.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection)
     val end = 16.dp + safeDrawingPadding.calculateRightPadding(layoutDirection)
     Column(
@@ -164,17 +181,17 @@ internal fun ShelfOverview(
                 Icon(Icons.Rounded.Close, contentDescription = "关闭总览", tint = textColor.copy(alpha = .85f), modifier = Modifier.size(22.dp))
             }
         }
-        // Order and filters right here, so finding a game never means leaving the overview.
-        Row(
+        // Order and filters right here, so finding a game never means leaving the overview. The
+        // order is one drop-down pill; the filters wrap rather than run off the edge of a narrow screen.
+        FlowRow(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(start = start, end = end, top = 12.dp),
+                .padding(start = start, end = end, top = 12.dp)
+                .testTag("shelf-overview-controls"),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ShelfSort.entries.forEach { s -> ShelfChip(s.label, browse.sort == s, textColor, dark) { browse.sort = s } }
-            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(14.dp).background(textColor.copy(alpha = .18f)))
+            OverviewSortPill(browse, colors, textColor, dark)
             ShelfFilter.entries.drop(1).forEach { f ->
                 ShelfChip(f.label, browse.filter == f, textColor, dark) { browse.filter = if (browse.filter == f) ShelfFilter.ALL else f }
             }
@@ -214,10 +231,23 @@ internal fun ShelfOverview(
             )
         }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(100.dp),
+            // Bigger covers on tablets and unfolded screens, so they never turn into a sea of stamps.
+            columns = GridCells.Adaptive(if (wide) 132.dp else 100.dp),
             state = grid,
-            modifier = Modifier.fillMaxSize().testTag("shelf-overview-grid"),
-            contentPadding = PaddingValues(start = start, end = end, top = 4.dp, bottom = bottomContentPadding + 24.dp),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = 6.dp)
+                    // Covers scrolling up fade out under the controls instead of being cut off there.
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = 18.dp.toPx()),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }.testTag("shelf-overview-grid"),
+            contentPadding = PaddingValues(start = start, end = end, top = 10.dp, bottom = bottomContentPadding + 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -305,4 +335,39 @@ private fun overviewMeta(
             else -> "没玩过"
         }
     return listOfNotNull(engine, play).joinToString(" · ")
+}
+
+/** The overview's order as one pill: the current order and a drop-down of the others. */
+@Composable
+private fun OverviewSortPill(
+    browse: ShelfBrowseState,
+    colors: KireiColors,
+    textColor: Color,
+    dark: Boolean,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .height(30.dp)
+                .clip(CircleShape)
+                .background(textColor.copy(alpha = .9f))
+                .clickable(role = Role.DropdownList, onClickLabel = "排序") { open = true }
+                .padding(start = 13.dp, end = 8.dp)
+                .testTag("shelf-overview-sort"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = if (dark) Color(0xFF111215) else Color(0xFFF7F5F1)
+            Text(browse.sort.label, color = ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+        }
+        KireiMenu(expanded = open, onDismissRequest = { open = false }, colors = colors) {
+            ShelfSort.entries.forEach { s ->
+                KireiMenuItem(KireiMenuItemSpec(s.label, selected = browse.sort == s), colors) {
+                    browse.sort = s
+                    open = false
+                }
+            }
+        }
+    }
 }

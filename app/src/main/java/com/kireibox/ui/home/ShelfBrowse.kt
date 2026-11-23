@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -137,25 +138,18 @@ internal object ShelfBrowsePolicy {
         total: Int,
     ): String = if (shown == total) "${index + 1} / $shown" else "${index + 1} / $shown  ·  共 $total"
 
-    /** The line above the title: active filters, the section, and where on the shelf this is. */
+    /** The small line above the title: active filters and the section; empty when there is nothing to say. */
     fun caption(
         browse: ShelfBrowseState,
         section: String?,
-        index: Int,
-        shown: Int,
-        total: Int,
-    ): String {
-        val parts =
-            listOfNotNull(
-                browse.filter.takeIf { it != ShelfFilter.ALL }?.label,
-                browse.engine?.displayName,
-                browse.query.takeIf { it.isNotBlank() }?.let { "“${it.trim()}”" },
-                // The play line under the title already says 还没玩过.
-                section?.takeIf { it != "还没玩过" },
-            )
-        val at = if (shown == 0) "0 / $total" else position(index, shown, total)
-        return (parts + at).joinToString("  ·  ")
-    }
+    ): String =
+        listOfNotNull(
+            browse.filter.takeIf { it != ShelfFilter.ALL }?.label,
+            browse.engine?.displayName,
+            browse.query.takeIf { it.isNotBlank() }?.let { "“${it.trim()}”" },
+            // The play line under the title already says 还没玩过.
+            section?.takeIf { it != "还没玩过" },
+        ).joinToString("  ·  ")
 
     fun titleOf(game: Game): String = displayTitle(game.title)
 
@@ -283,6 +277,24 @@ internal object ShelfBrowsePolicy {
         }
 }
 
+/**
+ * Heights the shelf keeps clear above and below the books, in dp. The header always reserves a
+ * two-line title, so the books never move as titles change length.
+ */
+internal object ShelfHeaderMetrics {
+    val CAPTION = 22.dp
+    val TOP_PAD = 10.dp
+
+    /** Caption, two-line title, play line and breathing room under it. */
+    val HEADER = TOP_PAD + CAPTION + 58.dp + 5.dp + 20.dp + 14.dp
+
+    /** Filmstrip, its gap, the start button and the gap under it. */
+    val CONTROLS = 70.dp + 16.dp + 48.dp + 16.dp + 10.dp
+
+    /** Headers and the filmstrip stop growing here on tablets and unfolded screens. */
+    val MAX_COLUMN = 560.dp
+}
+
 internal data class ShelfSection(
     val label: String,
     val first: Int,
@@ -337,20 +349,24 @@ internal fun ShelfBrowseHeader(
     reducedMotion: Boolean,
     onOpenDetails: (Game) -> Unit,
     onOpenOverview: () -> Unit,
+    /** Landscape: the text keeps to the left column beside the shelf, the button goes to the corner. */
+    textWidthFraction: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                caption,
-                color = textColor.copy(alpha = .5f),
-                fontSize = 11.5.sp,
-                letterSpacing = .6.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp).testTag("shelf-position"),
-            )
-            Spacer(Modifier.height(6.dp))
+        Column(if (textWidthFraction < 1f) Modifier.fillMaxWidth(textWidthFraction) else Modifier.weight(1f)) {
+            // A fixed slot, so the title stays put whether or not there is a caption.
+            Box(Modifier.height(ShelfHeaderMetrics.CAPTION), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    caption,
+                    color = textColor.copy(alpha = .5f),
+                    fontSize = 11.5.sp,
+                    letterSpacing = .6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("shelf-caption"),
+                )
+            }
             AnimatedContent(
                 targetState = selected,
                 contentKey = { it?.id },
@@ -410,7 +426,7 @@ internal fun ShelfBrowseHeader(
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(if (textWidthFraction < 1f) Modifier.weight(1f) else Modifier.width(12.dp))
         Box(Modifier.testTag("shelf-overview-open")) {
             ShelfToolButton(Icons.Rounded.GridView, "全部书目", textColor, dark, onClick = onOpenOverview)
         }
