@@ -257,4 +257,19 @@ class ShelfHomeTest {
             assertTrue("$w x $h cover on screen", (0 until 4).all { cover.pts[it * 2] in 0f..w })
         }
     }
+
+    @Test fun fittedLandscapeCentresTheShelfRightOfThePanel() {
+        for ((w, h) in listOf(2400f to 1080f, 1920f to 1080f, 2560f to 1600f, 2176f to 1812f)) {
+            val centerX = .7f
+            val frame = ShelfFrame.fitLandscape(w, h, centerX, h * .12f, h * .86f)
+            val (t, b) = ShelfFrame.verticalExtent(w, h, frame)!!
+            assertTrue("$w x $h book top $t", t >= h * .1f)
+            assertTrue("$w x $h glass $b", b <= h * .88f)
+            val cover = ShelfCamera(w, h, 0f, frame).book(ShelfMotion.pose(0, 0f, 0f, true)).cover!!
+            val cx = (cover.pts[0] + cover.pts[2] + cover.pts[4] + cover.pts[6]) / 4f
+            // Clear of the left panel (40% of the width) and near the middle of the space it leaves.
+            assertTrue("$w x $h cover left ${cover.pts[0]}", minOf(cover.pts[0], cover.pts[6]) > w * .4f)
+            assertTrue("$w x $h cover centre $cx", abs(cx - w * centerX) < w * .08f)
+        }
+    }
 }

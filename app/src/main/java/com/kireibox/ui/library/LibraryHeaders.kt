@@ -145,8 +145,10 @@ internal fun LibraryPortraitHeader(
             if (!model.libraryEmpty) {
                 // The count rolls like an odometer as filters and search narrow the shelf.
                 Row(Modifier.clearAndSetSemantics { contentDescription = "${model.visibleCount} 部游戏" }) {
-                    KireiRollingText(model.visibleCount.toString(), AppleTypography.bodyMedium, colors.secondary)
-                    Text(" 部游戏", color = colors.secondary, style = AppleTypography.bodyMedium, maxLines = 1)
+                    // On one baseline: Latin digits and CJK text have different line metrics, so top
+                    // alignment left the number riding higher than 部游戏.
+                    KireiRollingText(model.visibleCount.toString(), AppleTypography.bodyMedium, colors.secondary, Modifier.alignByBaseline())
+                    Text(" 部游戏", color = colors.secondary, style = AppleTypography.bodyMedium, maxLines = 1, modifier = Modifier.alignByBaseline())
                 }
             }
         }
@@ -272,8 +274,8 @@ private fun LibraryLandscapeTitle(model: LibraryHeaderModel) {
             Row(
                 Modifier.padding(start = KireiSpacing.xs).clearAndSetSemantics { contentDescription = "${model.visibleCount} 部" },
             ) {
-                KireiRollingText(model.visibleCount.toString(), AppleTypography.labelLarge, colors.secondary)
-                Text(" 部", color = colors.secondary, style = AppleTypography.labelLarge, maxLines = 1)
+                KireiRollingText(model.visibleCount.toString(), AppleTypography.labelLarge, colors.secondary, Modifier.alignByBaseline())
+                Text(" 部", color = colors.secondary, style = AppleTypography.labelLarge, maxLines = 1, modifier = Modifier.alignByBaseline())
             }
         }
     }

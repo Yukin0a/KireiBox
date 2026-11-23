@@ -73,13 +73,34 @@ internal data class ShelfFrame(
             heightPx: Float,
             topPx: Float,
             bottomPx: Float,
+        ): ShelfFrame = fit(PORTRAIT, widthPx, heightPx, topPx, bottomPx, MAX_SCALE)
+
+        /**
+         * Landscape: the shelf on the right of the info panel, centred on [centerX] (a fraction of
+         * the width) and fitted between [topPx] and [bottomPx] like [fitPortrait].
+         */
+        fun fitLandscape(
+            widthPx: Float,
+            heightPx: Float,
+            centerX: Float,
+            topPx: Float,
+            bottomPx: Float,
+        ): ShelfFrame = fit(LANDSCAPE.copy(centerX = centerX), widthPx, heightPx, topPx, bottomPx, 1.05f)
+
+        private fun fit(
+            base: ShelfFrame,
+            widthPx: Float,
+            heightPx: Float,
+            topPx: Float,
+            bottomPx: Float,
+            maxScale: Float,
         ): ShelfFrame {
             val band = bottomPx - topPx
-            if (widthPx <= 0f || heightPx <= 0f || band <= heightPx * .2f) return PORTRAIT
-            var f = PORTRAIT.copy(sceneScale = 1f)
+            if (widthPx <= 0f || heightPx <= 0f || band <= heightPx * .2f) return base
+            var f = base.copy(sceneScale = 1f)
             repeat(4) {
                 val (top, bottom) = verticalExtent(widthPx, heightPx, f) ?: return f
-                val scale = (f.sceneScale * band / (bottom - top)).coerceIn(MIN_SCALE, MAX_SCALE)
+                val scale = (f.sceneScale * band / (bottom - top)).coerceIn(MIN_SCALE, maxScale)
                 // Scaling keeps the vanishing point still, so predict where the extent lands, then centre it.
                 val k = scale / f.sceneScale
                 val o = f.originY * heightPx

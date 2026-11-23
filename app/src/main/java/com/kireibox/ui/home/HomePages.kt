@@ -121,6 +121,8 @@ internal fun HomePage(
                 safeDrawingPadding = safeDrawingPadding,
                 bottomContentPadding = bottomContentPadding,
                 reducedMotion = LocalResolvedMotionMode.current == MotionMode.REDUCED,
+                gutterLeft = adaptiveMetrics.contentFrame.x.dp,
+                gutterRight = (maxWidth.value - adaptiveMetrics.contentFrame.x - adaptiveMetrics.contentFrame.w).coerceAtLeast(16f).dp,
             )
         } else if (kind == HomeRenderKind.IMMERSIVE_PORTRAIT || kind == HomeRenderKind.IMMERSIVE_LANDSCAPE) {
             ImmersiveHome(

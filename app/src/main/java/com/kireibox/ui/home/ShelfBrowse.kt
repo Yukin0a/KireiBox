@@ -9,16 +9,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -285,11 +285,21 @@ internal object ShelfHeaderMetrics {
     val CAPTION = 22.dp
     val TOP_PAD = 10.dp
 
+    /** One line of the shelf title (its 29sp line height): the overview button centres on it. */
+    val TITLE_LINE = 29.dp
+
     /** Caption, two-line title, play line and breathing room under it. */
     val HEADER = TOP_PAD + CAPTION + 58.dp + 5.dp + 20.dp + 14.dp
 
     /** Filmstrip, its gap, the start button and the gap under it. */
     val CONTROLS = 70.dp + 16.dp + 48.dp + 16.dp + 10.dp
+
+    /** Landscape: share of the width the info panel takes; the shelf is centred in the rest. */
+    const val PANEL_FRACTION = .4f
+
+    /** Landscape: room above the shelf (the overview button's row) and below it (above the dock). */
+    val LANDSCAPE_TOP = TOP_PAD + 40.dp
+    val LANDSCAPE_BOTTOM = 14.dp
 
     /** Headers and the filmstrip stop growing here on tablets and unfolded screens. */
     val MAX_COLUMN = 560.dp
@@ -335,9 +345,9 @@ internal class ShelfBrowseState {
 }
 
 /**
- * The top of the shelf, kept quiet: a caption (section and position), the selected book's title
- * (tap for details) with its engine / play time / last played, and one button for the overview,
- * where sorting, filters and search live.
+ * The top of the shelf in portrait, kept quiet: a caption slot (filters and section), the selected
+ * book's title (tap for details) with its play line, and the overview button on the title's first
+ * line, where sorting, filters and search live.
  */
 @Composable
 internal fun ShelfBrowseHeader(
@@ -349,113 +359,150 @@ internal fun ShelfBrowseHeader(
     reducedMotion: Boolean,
     onOpenDetails: (Game) -> Unit,
     onOpenOverview: () -> Unit,
-    /** Landscape: the text keeps to the left column beside the shelf, the button goes to the corner. */
-    textWidthFraction: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier, verticalAlignment = Alignment.Top) {
-        Column(if (textWidthFraction < 1f) Modifier.fillMaxWidth(textWidthFraction) else Modifier.weight(1f)) {
-            // A fixed slot, so the title stays put whether or not there is a caption.
-            Box(Modifier.height(ShelfHeaderMetrics.CAPTION), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    caption,
-                    color = textColor.copy(alpha = .5f),
-                    fontSize = 11.5.sp,
-                    letterSpacing = .6.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("shelf-caption"),
-                )
+    Column(modifier) {
+        ShelfCaption(caption, textColor, centered = false)
+        Row(verticalAlignment = Alignment.Top) {
+            ShelfTitleBlock(browse, selected, textColor, reducedMotion, onOpenDetails, centered = false, modifier = Modifier.weight(1f))
+            // Centred on the title's first line, so button and title read as one row.
+            Box(Modifier.padding(start = 12.dp).height(ShelfHeaderMetrics.TITLE_LINE), contentAlignment = Alignment.Center) {
+                ShelfOverviewButton(textColor, dark, onOpenOverview, Modifier.wrapContentHeight(unbounded = true))
             }
-            AnimatedContent(
-                targetState = selected,
-                contentKey = { it?.id },
-                transitionSpec = {
-                    (fadeIn(tween(if (reducedMotion) 0 else 380)) + slideInVertically(tween(if (reducedMotion) 0 else 380)) { it / 6 }) togetherWith
-                        fadeOut(tween(if (reducedMotion) 0 else 140))
-                },
-                label = "shelf-title",
-            ) { game ->
-                if (game == null) {
-                    Text(
-                        if (browse.query.isNotBlank()) "没有找到「${browse.query.trim()}」" else "没有符合条件的游戏",
-                        color = textColor.copy(alpha = .7f),
-                        fontSize = 17.sp,
-                    )
-                } else {
-                    val now = remember(game.id) { System.currentTimeMillis() }
-                    Column(
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button, onClickLabel = "查看详情") { onOpenDetails(game) }
-                            .testTag("shelf-title-block"),
-                    ) {
-                        Text(
-                            ShelfBrowsePolicy.titleOf(game),
-                            color = textColor,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 23.sp,
-                            lineHeight = 29.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("shelf-title"),
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (game.favorite) {
-                                Icon(Icons.Rounded.Star, contentDescription = "已收藏", tint = Color(0xFFE8B64A), modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Text(
-                                ShelfBrowsePolicy.meta(game, now),
-                                color = textColor.copy(alpha = .6f),
-                                fontSize = 12.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false).testTag("shelf-meta"),
-                            )
-                            Icon(
-                                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = textColor.copy(alpha = .4f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(if (textWidthFraction < 1f) Modifier.weight(1f) else Modifier.width(12.dp))
-        Box(Modifier.testTag("shelf-overview-open")) {
-            ShelfToolButton(Icons.Rounded.GridView, "全部书目", textColor, dark, onClick = onOpenOverview)
         }
     }
 }
 
-/** A round (or, with [label], pill) translucent button on the shelf backdrop. */
+/** Filters and section above the title, in a fixed slot so the title never moves; blank when there is nothing to say. */
+@Composable
+internal fun ShelfCaption(
+    caption: String,
+    textColor: Color,
+    centered: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.height(ShelfHeaderMetrics.CAPTION), contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart) {
+        Text(
+            caption,
+            color = textColor.copy(alpha = .5f),
+            fontSize = 11.5.sp,
+            letterSpacing = .6.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("shelf-caption"),
+        )
+    }
+}
+
+/** The selected book's title (up to two lines) and its play line; tapping either opens the details. */
+@Composable
+internal fun ShelfTitleBlock(
+    browse: ShelfBrowseState,
+    selected: Game?,
+    textColor: Color,
+    reducedMotion: Boolean,
+    onOpenDetails: (Game) -> Unit,
+    centered: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = selected,
+        contentKey = { it?.id },
+        transitionSpec = {
+            (fadeIn(tween(if (reducedMotion) 0 else 380)) + slideInVertically(tween(if (reducedMotion) 0 else 380)) { it / 6 }) togetherWith
+                fadeOut(tween(if (reducedMotion) 0 else 140))
+        },
+        contentAlignment = if (centered) Alignment.TopCenter else Alignment.TopStart,
+        label = "shelf-title",
+        modifier = modifier,
+    ) { game ->
+        val align = if (centered) TextAlign.Center else TextAlign.Start
+        if (game == null) {
+            Text(
+                if (browse.query.isNotBlank()) "没有找到「${browse.query.trim()}」" else "没有符合条件的游戏",
+                color = textColor.copy(alpha = .7f),
+                fontSize = 17.sp,
+                textAlign = align,
+            )
+        } else {
+            val now = remember(game.id) { System.currentTimeMillis() }
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClickLabel = "查看详情") { onOpenDetails(game) }
+                    .testTag("shelf-title-block"),
+                horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+            ) {
+                Text(
+                    ShelfBrowsePolicy.titleOf(game),
+                    color = textColor,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 23.sp,
+                    lineHeight = 29.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = align,
+                    modifier = Modifier.testTag("shelf-title"),
+                )
+                Spacer(Modifier.height(5.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (game.favorite) {
+                        Icon(Icons.Rounded.Star, contentDescription = "已收藏", tint = Color(0xFFE8B64A), modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        ShelfBrowsePolicy.meta(game, now),
+                        color = textColor.copy(alpha = .6f),
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).testTag("shelf-meta"),
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = textColor.copy(alpha = .4f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The one button on the shelf's top: every book at once, with sorting, filters and search. */
+@Composable
+internal fun ShelfOverviewButton(
+    textColor: Color,
+    dark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.testTag("shelf-overview-open")) {
+        ShelfToolButton(Icons.Rounded.GridView, "全部书目", textColor, dark, onClick = onClick)
+    }
+}
+
+/** A round translucent button on the shelf backdrop, the size of the library's top-bar buttons. */
 @Composable
 private fun ShelfToolButton(
     icon: ImageVector,
     description: String,
     textColor: Color,
     dark: Boolean,
-    label: String? = null,
     onClick: () -> Unit,
 ) {
-    Row(
+    Box(
         Modifier
-            .height(36.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .background(textColor.copy(alpha = if (dark) .09f else .06f))
             .border(1.dp, textColor.copy(alpha = if (dark) .12f else .1f), CircleShape)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
-            .padding(horizontal = if (label == null) 8.dp else 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = if (label == null) description else null, tint = textColor.copy(alpha = .85f), modifier = Modifier.size(20.dp))
-        if (label != null) Text(label, color = textColor.copy(alpha = .85f), fontSize = 12.5.sp, maxLines = 1)
+        Icon(icon, contentDescription = description, tint = textColor.copy(alpha = .85f), modifier = Modifier.size(22.dp))
     }
 }
 
