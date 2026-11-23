@@ -1,0 +1,308 @@
+package com.kireibox.ui.home
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kireibox.data.Game
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiSearchField
+import com.kireibox.ui.common.KireiSearchFieldOptions
+import com.kireibox.ui.library.LibraryCoverArt
+import com.kireibox.ui.library.LibraryOverviewPolicy
+import kotlinx.coroutines.launch
+
+// 书架总览：一屏看到书架上的全部封面（跟随当前的排序、筛选与搜索），按排序分组，
+// 顶部的分组条一点就跳过去；点封面回到书架上的那本书，长按看详情。
+
+/** Grid position of each section header: headers take a full row, so they shift the books after them. */
+internal fun overviewHeaderIndex(
+    sections: List<ShelfSection>,
+    section: Int,
+): Int = sections.take(section).sumOf { it.count + 1 }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ShelfOverview(
+    browse: ShelfBrowseState,
+    totalCount: Int,
+    games: List<Game>,
+    sections: List<ShelfSection>,
+    selected: Int,
+    colors: KireiColors,
+    textColor: Color,
+    dark: Boolean,
+    safeDrawingPadding: PaddingValues,
+    bottomContentPadding: Dp,
+    onPick: (Int) -> Unit,
+    onDetails: (Game) -> Unit,
+    onClose: () -> Unit,
+) {
+    val layoutDirection = LocalLayoutDirection.current
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val now = remember { System.currentTimeMillis() }
+    // Open on the book the shelf is showing, with its section heading in view when it is near it.
+    LaunchedEffect(Unit) {
+        val section = sections.indexOfLast { it.first <= selected }.coerceAtLeast(0)
+        val within = selected - (sections.getOrNull(section)?.first ?: 0)
+        val header = overviewHeaderIndex(sections, section)
+        grid.scrollToItem(if (within < 6) header else header + 1 + within)
+    }
+    // A new order or filter starts the grid from the top.
+    LaunchedEffect(browse.sort, browse.filter, browse.engine, browse.query) {
+        if (grid.firstVisibleItemIndex > 0) grid.scrollToItem(0)
+    }
+    val focusManager = LocalFocusManager.current
+    val start = 16.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection)
+    val end = 16.dp + safeDrawingPadding.calculateRightPadding(layoutDirection)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(if (dark) Color(0xFF0B0C0F) else Color(0xFFEDEAE4))
+            .testTag("shelf-overview"),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = start + 4.dp, end = end, top = safeDrawingPadding.calculateTopPadding() + 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (browse.searching) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                KireiSearchField(
+                    value = browse.query,
+                    onValueChange = { browse.query = it },
+                    colors = colors,
+                    modifier = Modifier.weight(1f),
+                    options = KireiSearchFieldOptions(placeholder = "搜索书名", focusRequester = focus, onSearch = { focusManager.clearFocus() }),
+                )
+            } else {
+                Column(Modifier.weight(1f)) {
+                    Text("全部书目", color = textColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    val count = if (games.size == totalCount) "$totalCount 款" else "${games.size} / $totalCount 款"
+                    Text("$count · 点封面回到书架，长按看详情", color = textColor.copy(alpha = .55f), fontSize = 12.sp, maxLines = 1)
+                }
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(textColor.copy(alpha = if (dark) .09f else .06f))
+                        .clickable(role = Role.Button, onClickLabel = "搜索书名") { browse.searching = true }
+                        .testTag("shelf-overview-search"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = "搜索书名", tint = textColor.copy(alpha = .85f), modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(textColor.copy(alpha = if (dark) .09f else .06f))
+                    .clickable(role = Role.Button, onClickLabel = if (browse.searching) "关闭搜索" else "关闭总览") {
+                        if (browse.searching) {
+                            focusManager.clearFocus(force = true)
+                            browse.query = ""
+                            browse.searching = false
+                        } else {
+                            onClose()
+                        }
+                    }
+                    .testTag("shelf-overview-close"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "关闭总览", tint = textColor.copy(alpha = .85f), modifier = Modifier.size(22.dp))
+            }
+        }
+        // Order and filters right here, so finding a game never means leaving the overview.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = start, end = end, top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ShelfSort.entries.forEach { s -> ShelfChip(s.label, browse.sort == s, textColor, dark) { browse.sort = s } }
+            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(14.dp).background(textColor.copy(alpha = .18f)))
+            ShelfFilter.entries.drop(1).forEach { f ->
+                ShelfChip(f.label, browse.filter == f, textColor, dark) { browse.filter = if (browse.filter == f) ShelfFilter.ALL else f }
+            }
+        }
+        // Section index: jump straight to 这一周 / 5 – 20 小时 / M …
+        if (sections.size > 1) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = start, end = end, top = 12.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                sections.forEachIndexed { i, s ->
+                    Row(
+                        Modifier
+                            .height(30.dp)
+                            .clip(CircleShape)
+                            .background(textColor.copy(alpha = if (dark) .07f else .05f))
+                            .clickable(role = Role.Button) { scope.launch { grid.animateScrollToItem(overviewHeaderIndex(sections, i)) } }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(s.label, color = textColor.copy(alpha = .85f), fontSize = 12.5.sp, maxLines = 1)
+                        Spacer(Modifier.width(5.dp))
+                        Text("${s.count}", color = textColor.copy(alpha = .45f), fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+        if (games.isEmpty()) {
+            Text(
+                if (browse.query.isNotBlank()) "没有找到「${browse.query.trim()}」" else "没有符合条件的游戏",
+                color = textColor.copy(alpha = .6f),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(start = start + 4.dp, top = 24.dp),
+            )
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(100.dp),
+            state = grid,
+            modifier = Modifier.fillMaxSize().testTag("shelf-overview-grid"),
+            contentPadding = PaddingValues(start = start, end = end, top = 4.dp, bottom = bottomContentPadding + 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            sections.forEach { section ->
+                item(key = "h-${section.label}-${section.first}", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
+                        Text(section.label, color = textColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${section.count} 款", color = textColor.copy(alpha = .45f), fontSize = 12.sp)
+                    }
+                }
+                items(
+                    (section.first until section.first + section.count).toList(),
+                    key = { games[it].id },
+                ) { i ->
+                    val game = games[i]
+                    val on = i == selected
+                    Column(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = "在书架上查看",
+                                onLongClickLabel = "游戏详情",
+                                onLongClick = { onDetails(game) },
+                            ) { onPick(i) },
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(.72f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .then(if (on) Modifier.border(2.5.dp, textColor, RoundedCornerShape(8.dp)) else Modifier),
+                        ) {
+                            LibraryCoverArt(game, colors, Modifier.fillMaxSize())
+                            if (game.favorite) {
+                                Icon(
+                                    Icons.Rounded.Star,
+                                    contentDescription = "已收藏",
+                                    tint = Color(0xFFE8B64A),
+                                    modifier =
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(18.dp)
+                                            .background(Color(0x66000000), CircleShape)
+                                            .padding(2.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            ShelfBrowsePolicy.titleOf(game),
+                            color = textColor,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            overviewMeta(game, now),
+                            color = textColor.copy(alpha = .5f),
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Kirikiri · 12 小时" / "ONScripter · 没玩过" under each cover. */
+private fun overviewMeta(
+    game: Game,
+    nowMs: Long,
+): String {
+    val engine = game.engine?.takeIf { it != com.kireibox.data.EngineType.UNKNOWN }?.displayName
+    val play =
+        when {
+            game.totalPlayTime > 0L -> LibraryOverviewPolicy.compactPlayTime(game.totalPlayTime)
+            game.lastPlayedAt > 0L -> com.kireibox.ui.library.LibraryLastPlayedLabel.of(game.lastPlayedAt, nowMs)
+            else -> "没玩过"
+        }
+    return listOfNotNull(engine, play).joinToString(" · ")
+}

@@ -113,6 +113,8 @@ internal fun ShelfScrubber(
     count: Int,
     scroll: ShelfScroll,
     titleOf: (Int) -> String,
+    /** The overview section the book is in (这一周, M …), shown above its title while scrubbing. */
+    sectionOf: (Int) -> String,
     textColor: Color,
     dark: Boolean,
     haze: HazeState,
@@ -193,7 +195,7 @@ internal fun ShelfScrubber(
                     }.padding(horizontal = 12.dp, vertical = 7.dp),
             ) {
                 Column {
-                    Text("${idx + 1} / $count", color = textColor.copy(alpha = .6f), fontSize = 10.sp, letterSpacing = .6.sp)
+                    Text("${sectionOf(idx)}  ·  ${idx + 1} / $count", color = textColor.copy(alpha = .6f), fontSize = 10.sp, letterSpacing = .6.sp, maxLines = 1)
                     Text(titleOf(idx), color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

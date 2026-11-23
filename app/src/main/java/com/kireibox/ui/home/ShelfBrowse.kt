@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -104,8 +105,14 @@ internal object ShelfBrowsePolicy {
             ShelfSort.RECENT -> LibraryOverviewPolicy.sorted(kept, LibraryOverviewSort.RECENT)
             ShelfSort.PLAY_TIME -> LibraryOverviewPolicy.sorted(kept, LibraryOverviewSort.PLAY_TIME)
             ShelfSort.TITLE -> {
+                // By initial first (Latin and pinyin share A–Z), so each letter is one run on the shelf.
                 val collator = Collator.getInstance(Locale.CHINA)
-                kept.sortedWith { a, b -> collator.compare(titleOf(a), titleOf(b)) }
+                kept
+                    .map { it to titleOf(it) }
+                    .sortedWith { (_, a), (_, b) ->
+                        val byInitial = initialOrder(initial(a)).compareTo(initialOrder(initial(b)))
+                        if (byInitial != 0) byInitial else collator.compare(a, b)
+                    }.map { it.first }
             }
             ShelfSort.ADDED -> kept.sortedWith(compareByDescending<Game> { it.createdAt }.thenBy { titleOf(it) })
         }
@@ -145,7 +152,122 @@ internal object ShelfBrowsePolicy {
         total: Int,
     ): String = if (shown == total) "${index + 1} / $shown" else "${index + 1} / $shown  ·  共 $total"
 
-    fun titleOf(game: Game): String = game.title?.takeIf { it.isNotBlank() } ?: "未命名游戏"
+    fun titleOf(game: Game): String = displayTitle(game.title)
+
+    private val LEADING_TAGS = Regex("^\\s*(?:[\\[(（【〔［<《][^\\])）】〕］>》]{0,40}[\\])）】〕］>》]\\s*)+")
+
+    /**
+     * The title as a reader wants it: folder names often start with release tags —
+     * "(v45247)(CN)(TY)密语-Silver Snow Sister-", "【KR】寄宿之恋" — that push the name itself out of
+     * view. Leading tags and dangling separators go; a title that is all tags stays as it was.
+     */
+    fun displayTitle(raw: String?): String {
+        val title = raw?.trim().orEmpty()
+        if (title.isEmpty()) return "未命名游戏"
+        val cleaned = title.replace(LEADING_TAGS, "").trim().trim('-', '_', '~', '～', '·', ' ').trim()
+        return cleaned.ifEmpty { title }
+    }
+
+    // First characters of each pinyin initial in Chinese collation order (no I, U, V initials).
+    private val PINYIN_BOUNDS =
+        listOf(
+            'A' to "阿", 'B' to "芭", 'C' to "擦", 'D' to "搭", 'E' to "蛾", 'F' to "发", 'G' to "噶", 'H' to "哈",
+            'J' to "击", 'K' to "喀", 'L' to "垃", 'M' to "妈", 'N' to "拿", 'O' to "哦", 'P' to "啪", 'Q' to "期",
+            'R' to "然", 'S' to "撒", 'T' to "塌", 'W' to "挖", 'X' to "昔", 'Y' to "压", 'Z' to "匝",
+        )
+
+    /** Index letter of a title: A–Z (Latin or pinyin), "#" for digits and symbols, "あ" for kana. */
+    fun initial(title: String): String {
+        val c = title.firstOrNull { it.isLetterOrDigit() } ?: return "#"
+        val block = Character.UnicodeBlock.of(c)
+        return when {
+            c in 'a'..'z' || c in 'A'..'Z' -> c.uppercaseChar().toString()
+            c in 'Ａ'..'Ｚ' || c in 'ａ'..'ｚ' -> (c.uppercaseChar() - 'Ａ' + 'A'.code).toChar().toString()
+            block == Character.UnicodeBlock.HIRAGANA || block == Character.UnicodeBlock.KATAKANA -> "あ"
+            block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS -> {
+                val collator = Collator.getInstance(Locale.CHINA)
+                val ch = c.toString()
+                (PINYIN_BOUNDS.lastOrNull { collator.compare(ch, it.second) >= 0 }?.first ?: 'A').toString()
+            }
+            else -> "#"
+        }
+    }
+
+    private fun initialOrder(initial: String): Int =
+        when (initial) {
+            "#" -> 0
+            "あ" -> 100
+            else -> initial[0].code
+        }
+
+    /** The overview's section a book falls in under [sort]: when it was played, how long, its initial. */
+    fun section(
+        game: Game,
+        sort: ShelfSort,
+        nowMs: Long,
+    ): String {
+        val day = 86_400_000L
+        val hour = 3_600_000L
+        return when (sort) {
+            ShelfSort.RECENT -> {
+                if (game.lastPlayedAt <= 0L) return "还没玩过"
+                val days = daysBetween(game.lastPlayedAt, nowMs)
+                when {
+                    days <= 0L -> "今天"
+                    days < 7L -> "这一周"
+                    days < 30L -> "这个月"
+                    days < 365L -> "今年"
+                    else -> "更早"
+                }
+            }
+            ShelfSort.PLAY_TIME ->
+                when {
+                    game.totalPlayTime >= 20 * hour -> "20 小时以上"
+                    game.totalPlayTime >= 5 * hour -> "5 – 20 小时"
+                    game.totalPlayTime >= hour -> "1 – 5 小时"
+                    game.totalPlayTime > 0L -> "不到 1 小时"
+                    else -> "还没玩过"
+                }
+            ShelfSort.TITLE -> initial(titleOf(game))
+            ShelfSort.ADDED -> {
+                val age = (nowMs - game.createdAt).coerceAtLeast(0L)
+                when {
+                    age < 7 * day -> "最近 7 天"
+                    age < 30 * day -> "最近 30 天"
+                    else -> "更早"
+                }
+            }
+        }
+    }
+
+    /** Consecutive runs of the shelf under one section label, as (label, first index, count). */
+    fun sections(
+        games: List<Game>,
+        sort: ShelfSort,
+        nowMs: Long,
+    ): List<ShelfSection> {
+        val out = ArrayList<ShelfSection>()
+        games.forEachIndexed { i, g ->
+            val label = section(g, sort, nowMs)
+            val last = out.lastOrNull()
+            if (last != null && last.label == label) {
+                out[out.lastIndex] = last.copy(count = last.count + 1)
+            } else {
+                out += ShelfSection(label, i, 1)
+            }
+        }
+        return out
+    }
+
+    private fun daysBetween(
+        fromMs: Long,
+        toMs: Long,
+    ): Long {
+        val zone = java.time.ZoneId.systemDefault()
+        val from = java.time.Instant.ofEpochMilli(fromMs).atZone(zone).toLocalDate()
+        val to = java.time.Instant.ofEpochMilli(toMs).atZone(zone).toLocalDate()
+        return java.time.temporal.ChronoUnit.DAYS.between(from, to)
+    }
 
     private fun ShelfFilter.accepts(g: Game): Boolean =
         when (this) {
@@ -155,6 +277,12 @@ internal object ShelfBrowsePolicy {
             ShelfFilter.UNPLAYED -> !played(g)
         }
 }
+
+internal data class ShelfSection(
+    val label: String,
+    val first: Int,
+    val count: Int,
+)
 
 /** What the browse header shows and changes; the shelf owns the state. */
 internal class ShelfBrowseState {
@@ -204,6 +332,7 @@ internal fun ShelfBrowseHeader(
     dark: Boolean,
     reducedMotion: Boolean,
     onOpenDetails: (Game) -> Unit,
+    onOpenOverview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -231,15 +360,33 @@ internal fun ShelfBrowseHeader(
                     browse.searching = false
                 }
             } else {
-                Text(
-                    position,
-                    color = textColor.copy(alpha = .55f),
-                    fontSize = 12.sp,
-                    letterSpacing = .8.sp,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f).testTag("shelf-position"),
-                )
+                // The way to see every book at once: the overview, with where the shelf is now.
+                Row(Modifier.weight(1f)) {
+                    Row(
+                        Modifier
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(textColor.copy(alpha = if (dark) .09f else .06f))
+                            .border(1.dp, textColor.copy(alpha = if (dark) .12f else .1f), CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = "全部书目", onClick = onOpenOverview)
+                            .padding(start = 10.dp, end = 13.dp)
+                            .testTag("shelf-overview-open"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.GridView, contentDescription = null, tint = textColor.copy(alpha = .85f), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("全部", color = textColor.copy(alpha = .9f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            position,
+                            color = textColor.copy(alpha = .55f),
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("shelf-position"),
+                        )
+                    }
+                }
                 ShelfToolButton(Icons.Rounded.Search, "搜索书架", textColor, dark) { browse.searching = true }
                 Spacer(Modifier.width(8.dp))
                 ShelfSortButton(browse, colors, textColor, dark)
@@ -373,7 +520,7 @@ private fun ShelfToolButton(
 }
 
 @Composable
-private fun ShelfChip(
+internal fun ShelfChip(
     label: String,
     on: Boolean,
     textColor: Color,

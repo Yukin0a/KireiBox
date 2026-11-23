@@ -44,4 +44,35 @@ class ShelfBrowsePolicyTest {
         assertTrue(ShelfBrowsePolicy.meta(games[0], 200L).startsWith("Kirikiri  ·  已玩 2 小时"))
         assertTrue(ShelfBrowsePolicy.meta(games[1], 200L).endsWith("还没玩过"))
     }
+
+    @Test fun displayTitleDropsLeadingReleaseTags() {
+        assertEquals("密语-Silver Snow Sister", ShelfBrowsePolicy.displayTitle("(v45247)(CN)(TY)密语-Silver Snow Sister-"))
+        assertEquals("寄宿之恋", ShelfBrowsePolicy.displayTitle("【KR】寄宿之恋"))
+        assertEquals("9 nine 天色天歌天之音 2部", ShelfBrowsePolicy.displayTitle("9 nine 天色天歌天之音 2部"))
+        assertEquals("[only tags]", ShelfBrowsePolicy.displayTitle("[only tags]"))
+        assertEquals("未命名游戏", ShelfBrowsePolicy.displayTitle("  "))
+    }
+
+    @Test fun initialsUseLatinPinyinAndKana() {
+        assertEquals("S", ShelfBrowsePolicy.initial("silver"))
+        assertEquals("M", ShelfBrowsePolicy.initial("密语"))
+        assertEquals("J", ShelfBrowsePolicy.initial("寄宿之恋"))
+        assertEquals("#", ShelfBrowsePolicy.initial("9 nine"))
+        assertEquals("あ", ShelfBrowsePolicy.initial("さくら"))
+    }
+
+    @Test fun titleSortKeepsEachInitialTogetherAndSectionsFollowIt() {
+        val list =
+            listOf(
+                Game(id = 1, title = "Mio"),
+                Game(id = 2, title = "密语"),
+                Game(id = 3, title = "Alpha"),
+                Game(id = 4, title = "安"),
+            )
+        val sorted = ShelfBrowsePolicy.arrange(list, ShelfSort.TITLE, ShelfFilter.ALL, null, "", emptyMap())
+        val sections = ShelfBrowsePolicy.sections(sorted, ShelfSort.TITLE, 0L)
+        assertEquals(listOf("A", "M"), sections.map { it.label })
+        assertEquals(listOf(2, 2), sections.map { it.count })
+        assertEquals(3, overviewHeaderIndex(sections, 1))
+    }
 }

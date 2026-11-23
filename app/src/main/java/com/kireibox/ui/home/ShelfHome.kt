@@ -2,8 +2,12 @@ package com.kireibox.ui.home
 
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,6 +69,7 @@ import com.kireibox.data.Game
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.LocalNsfwBlurEnabled
+import com.kireibox.ui.interaction.kireiPinch
 import com.kireibox.ui.library.LibraryLastPlayedLabel
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -205,7 +210,7 @@ private fun bookInfos(
         val (number, unit) = ShelfPlayLabels.number(g.totalPlayTime)
         ShelfBookInfo(
             id = g.id,
-            title = g.title?.takeIf { it.isNotBlank() } ?: "未命名游戏",
+            title = ShelfBrowsePolicy.titleOf(g),
             playNumber = number,
             playUnit = unit,
             lastPlayed = LibraryLastPlayedLabel.of(g.lastPlayedAt, nowMs),
@@ -252,16 +257,19 @@ internal fun ShelfHome(
     val dark = colors.isDark
     val textColor = if (dark) Color(0xFFF1F1F3) else Color(0xFF1B1A18)
     val browse = rememberSaveable(saver = ShelfBrowseState.Saver) { ShelfBrowseState() }
-    // Back closes the search before it leaves the home page.
-    BackHandler(enabled = browse.searching) {
-        browse.query = ""
-        browse.searching = false
-    }
     val games =
         remember(allGames, searchIndex, browse.sort, browse.filter, browse.engine, browse.query) {
             ShelfBrowsePolicy.arrange(allGames, browse.sort, browse.filter, browse.engine, browse.query, searchIndex)
         }
     val engines = remember(allGames) { ShelfBrowsePolicy.engines(allGames) }
+    val sections = remember(games, browse.sort) { ShelfBrowsePolicy.sections(games, browse.sort, System.currentTimeMillis()) }
+    var overview by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = overview && !browse.searching) { overview = false }
+    // Back closes the search before it leaves the overview or the home page.
+    BackHandler(enabled = browse.searching) {
+        browse.query = ""
+        browse.searching = false
+    }
     val layoutDirection = LocalLayoutDirection.current
     val header: @Composable (Game?, String, Boolean) -> Unit = { game, position, landscape ->
         ShelfBrowseHeader(
@@ -274,6 +282,7 @@ internal fun ShelfHome(
             dark = dark,
             reducedMotion = reducedMotion,
             onOpenDetails = actions.selectedGame,
+            onOpenOverview = { overview = true },
             modifier =
                 Modifier
                     .fillMaxWidth(if (landscape) .42f else 1f)
@@ -283,6 +292,32 @@ internal fun ShelfHome(
                         top = safeDrawingPadding.calculateTopPadding() + 10.dp,
                     ),
         )
+    }
+    val overviewLayer: @Composable (Int, (Int) -> Unit) -> Unit = { selectedIndex, pick ->
+        AnimatedVisibility(
+            visible = overview,
+            enter = fadeIn(tween(if (reducedMotion) 0 else 220)) + scaleIn(tween(if (reducedMotion) 0 else 260), initialScale = 1.04f),
+            exit = fadeOut(tween(if (reducedMotion) 0 else 180)),
+        ) {
+            ShelfOverview(
+                browse = browse,
+                totalCount = allGames.size,
+                games = games,
+                sections = sections,
+                selected = selectedIndex,
+                colors = colors,
+                textColor = textColor,
+                dark = dark,
+                safeDrawingPadding = safeDrawingPadding,
+                bottomContentPadding = bottomContentPadding,
+                onPick = { i ->
+                    pick(i)
+                    overview = false
+                },
+                onDetails = actions.selectedGame,
+                onClose = { overview = false },
+            )
+        }
     }
     if (games.isEmpty()) {
         Box(modifier.fillMaxSize().background(if (dark) Color(0xFF0B0C0F) else Color(0xFFEDEAE4)).testTag("shelf-home"), contentAlignment = Alignment.Center) {
@@ -308,6 +343,7 @@ internal fun ShelfHome(
                                 .testTag("shelf-clear-filters"),
                     )
                 }
+                overviewLayer(0) { }
             }
         }
         return
@@ -428,7 +464,17 @@ internal fun ShelfHome(
         val currentGames by rememberUpdatedState(games)
         val launch by rememberUpdatedState(actions.launchGame)
         val openDetails by rememberUpdatedState(actions.selectedGame)
-        Box(Modifier.fillMaxSize().hazeSource(localHaze)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .hazeSource(localHaze)
+                // Pinch the shelf together to see every book at once.
+                .kireiPinch(
+                    enabled = !overview,
+                    onPinch = { _, _ -> },
+                    onPinchEnd = { scale -> if (scale < .85f) overview = true },
+                ),
+        ) {
             Canvas(
                 Modifier
                     .fillMaxSize()
@@ -637,6 +683,7 @@ internal fun ShelfHome(
                         count = games.size,
                         scroll = scroll,
                         titleOf = { infos[it].title },
+                        sectionOf = { i -> sections.lastOrNull { it.first <= i }?.label.orEmpty() },
                         textColor = textColor,
                         dark = dark,
                         haze = localHaze,
@@ -651,6 +698,7 @@ internal fun ShelfHome(
                 }
             }
         }
+        overviewLayer(selected) { i -> scroll.target = i.coerceIn(0, games.lastIndex) }
     }
 }
 
