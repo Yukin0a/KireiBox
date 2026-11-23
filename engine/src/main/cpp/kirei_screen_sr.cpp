@@ -1,5 +1,5 @@
-// Super resolution for engines whose game picture is only reachable on screen (ONScripter,
-// Artemis): right before the engine presents a frame, kirei_upscale rebuilds the game's pixels
+// Super resolution for engines whose game picture is only reachable on screen (ONScripter):
+// right before the engine presents a frame, kirei_upscale rebuilds the game's pixels
 // from the back buffer and draws its upscale over the picture. JNI side of
 // com.yuki.yukihub.overlay.KireiScreenUpscale.
 
@@ -22,7 +22,6 @@ enum Engine : int {
     // eglSwapBuffers pointer it looked up with dlsym: SDL's dlsym is hooked to hand out a wrapper.
     // Must be installed before SDL initializes video.
     kEngineOns = 0,
-    kEngineArtemis = 1,  // libartemis* calls eglSwapBuffers itself
 };
 
 KrkrByteHook gHook;
@@ -70,20 +69,8 @@ void* hookedDlsym(void* handle, const char* symbol) {
     return result;
 }
 
-EGLBoolean hookedSwapBuffers(EGLDisplay display, EGLSurface surface) {
-    auto original = reinterpret_cast<SwapBuffersFn>(gHook.previous(reinterpret_cast<void*>(hookedSwapBuffers)));
-    beforePresent();
-    const EGLBoolean result = original != nullptr ? original(display, surface) : EGL_FALSE;
-    gHook.popStack(__builtin_return_address(0));
-    return result;
-}
-
 bool isSdlCaller(const char* caller, void*) {
     return caller != nullptr && std::strstr(caller, "/libSDL2.so") != nullptr;
-}
-
-bool isArtemisCaller(const char* caller, void*) {
-    return caller != nullptr && std::strstr(caller, "libartemis") != nullptr;
 }
 
 }  // namespace
@@ -94,8 +81,6 @@ Java_com_yuki_yukihub_overlay_KireiScreenUpscale_nativeInstall(JNIEnv*, jclass, 
     if (!gHook.load(kTag)) return JNI_FALSE;
     if (engine == kEngineOns) {
         gStub = gHook.hookPartial(isSdlCaller, "dlsym", reinterpret_cast<void*>(hookedDlsym));
-    } else if (engine == kEngineArtemis) {
-        gStub = gHook.hookPartial(isArtemisCaller, "eglSwapBuffers", reinterpret_cast<void*>(hookedSwapBuffers));
     }
     gInstalled.store(gStub != nullptr);
     __android_log_print(gStub != nullptr ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kTag,

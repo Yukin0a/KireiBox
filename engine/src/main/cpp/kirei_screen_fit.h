@@ -1,6 +1,6 @@
 #pragma once
 
-// Screen engines (ONScripter, Artemis) only show their game picture already scaled up on screen.
+// Screen engines (ONScripter) only show their game picture already scaled up on screen.
 // Before super resolution can rebuild the game's own pixels from it, this learns from the screen
 // itself how the engine put the picture there:
 //  - where exactly: engines round the fitted rectangle their own way (ONScripter at 3200x1440 puts

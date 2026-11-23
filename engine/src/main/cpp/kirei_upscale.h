@@ -52,7 +52,7 @@ void noteBindTexture(unsigned int target, unsigned int texture);
 void noteBindFramebuffer(unsigned int target, unsigned int framebuffer);
 
 // GL thread, right before an engine presents a frame whose picture is already on screen, scaled up
-// from gameWidth x gameHeight (engines without an accessible game texture: ONScripter, Artemis).
+// from gameWidth x gameHeight (engines without an accessible game texture: ONScripter).
 // Learns where and how the engine put it there, rebuilds the game's pixels from the screen and
 // draws the result over the picture; while disabled leaves the engine's picture alone and frees
 // the textures. False: the device's graphics driver cannot run it.

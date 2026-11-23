@@ -4,13 +4,12 @@ import android.content.Context;
 import android.util.Log;
 
 /**
- * Super resolution for engines that only show their picture on screen (ONScripter, Artemis): a
+ * Super resolution for engines that only show their picture on screen (ONScripter): a
  * hook right before each present rebuilds the game's own pixels from the screen and draws the
  * same upscale KRKR uses over the picture. Lives in libkirei_screen_sr.
  */
 public final class KireiScreenUpscale {
     public static final int ENGINE_ONS = 0;
-    public static final int ENGINE_ARTEMIS = 1;
 
     // kirei_screen_fit::Model
     public static final int MODEL_UNKNOWN = 0;
