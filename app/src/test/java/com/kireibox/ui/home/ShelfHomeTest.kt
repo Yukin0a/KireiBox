@@ -152,23 +152,15 @@ class ShelfHomeTest {
         assertTrue(ShelfFeel.flingBooks(6000f, per) < 0f)
     }
 
-    @Test fun scrubberMapsTheWholeWidthOntoTheLibrary() {
-        assertEquals(0, ShelfFeel.scrubIndex(0f, 300f, 33))
-        assertEquals(32, ShelfFeel.scrubIndex(300f, 300f, 33))
-        assertEquals(16, ShelfFeel.scrubIndex(150f, 300f, 33))
-        assertEquals(0, ShelfFeel.scrubIndex(-20f, 300f, 33))
-        assertEquals(0, ShelfFeel.scrubIndex(100f, 300f, 1))
-    }
-
-    @Test fun portraitSceneSitsAroundTheMiddleBelowTheBrowseHeader() {
+    @Test fun portraitSceneSitsBelowTheHeaderAndAboveTheFilmstrip() {
         val w = 1080f
         val h = 2400f
         val cover = ShelfCamera(w, h, 3f).book(ShelfMotion.pose(3, 3f, 0f, true)).cover!!
         val cy = (cover.pts[1] + cover.pts[3] + cover.pts[5] + cover.pts[7]) / 4f
         val top = minOf(cover.pts[1], cover.pts[3])
-        assertTrue("cover centre y ${cy / h}", cy / h in .44f..0.54f)
-        // The header (toolbar, two-line title, play info, filter chips) ends near 28% of the height.
-        assertTrue("cover top ${top / h}", top / h > .29f)
+        assertTrue("cover centre y ${cy / h}", cy / h in .36f..0.48f)
+        // The header (caption, two-line title, play line) ends near 20% of the height.
+        assertTrue("cover top ${top / h}", top / h > .22f)
     }
 
     @Test fun quadHitTestIsInsideOnly() {

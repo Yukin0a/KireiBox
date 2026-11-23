@@ -13,12 +13,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +26,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -188,16 +185,6 @@ internal object ShelfFeel {
         velocityPxPerSec: Float,
         pxPerBook: Float,
     ): Float = (-velocityPxPerSec / pxPerBook).coerceIn(-40f, 40f)
-
-    /** Scrubber x → book index. */
-    fun scrubIndex(
-        x: Float,
-        width: Float,
-        count: Int,
-    ): Int {
-        if (count <= 1 || width <= 0f) return 0
-        return ((x / width).coerceIn(0f, 1f) * (count - 1)).roundToInt()
-    }
 }
 
 private fun bookInfos(
@@ -261,7 +248,6 @@ internal fun ShelfHome(
         remember(allGames, searchIndex, browse.sort, browse.filter, browse.engine, browse.query) {
             ShelfBrowsePolicy.arrange(allGames, browse.sort, browse.filter, browse.engine, browse.query, searchIndex)
         }
-    val engines = remember(allGames) { ShelfBrowsePolicy.engines(allGames) }
     val sections = remember(games, browse.sort) { ShelfBrowsePolicy.sections(games, browse.sort, System.currentTimeMillis()) }
     var overview by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = overview && !browse.searching) { overview = false }
@@ -271,13 +257,11 @@ internal fun ShelfHome(
         browse.searching = false
     }
     val layoutDirection = LocalLayoutDirection.current
-    val header: @Composable (Game?, String, Boolean) -> Unit = { game, position, landscape ->
+    val header: @Composable (Game?, String, Boolean) -> Unit = { game, caption, landscape ->
         ShelfBrowseHeader(
             browse = browse,
             selected = game,
-            position = position,
-            engines = engines,
-            colors = colors,
+            caption = caption,
             textColor = textColor,
             dark = dark,
             reducedMotion = reducedMotion,
@@ -329,7 +313,7 @@ internal fun ShelfHome(
                 Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
             } else {
                 Box(Modifier.fillMaxSize()) {
-                    header(null, ShelfBrowsePolicy.position(-1, 0, allGames.size), false)
+                    header(null, ShelfBrowsePolicy.caption(browse, null, -1, 0, allGames.size), false)
                     Text(
                         "清除筛选",
                         color = textColor,
@@ -663,7 +647,8 @@ internal fun ShelfHome(
                 }
             }
         }
-        header(games[selected], ShelfBrowsePolicy.position(selected, games.size, allGames.size), frame.landscape)
+        val section = sections.lastOrNull { it.first <= selected }?.label
+        header(games[selected], ShelfBrowsePolicy.caption(browse, section, selected, games.size, allGames.size), frame.landscape)
         // While the search keyboard is up the controls would ride up over the books: they wait below it.
         val imeUp = WindowInsets.ime.getBottom(density) > 0
         if (!imeUp) {
@@ -679,23 +664,17 @@ internal fun ShelfHome(
                 horizontalAlignment = if (frame.landscape) Alignment.Start else Alignment.CenterHorizontally,
             ) {
                 if (games.size > 1) {
-                    ShelfScrubber(
-                        count = games.size,
+                    // The books either side, as covers: what is left and right of this one at a glance.
+                    ShelfFilmstrip(
+                        games = games,
+                        sections = sections,
                         scroll = scroll,
-                        titleOf = { infos[it].title },
-                        sectionOf = { i -> sections.lastOrNull { it.first <= i }?.label.orEmpty() },
+                        colors = colors,
                         textColor = textColor,
-                        dark = dark,
-                        haze = localHaze,
-                        // A compact ruler under the button's width, not a full-width bar.
-                        modifier = Modifier.widthIn(max = 248.dp).fillMaxWidth(),
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
-                    ShelfDetailsButton(textColor, dark) { games.getOrNull(selected)?.let(actions.selectedGame) }
-                }
+                FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
             }
         }
         overviewLayer(selected) { i -> scroll.target = i.coerceIn(0, games.lastIndex) }
