@@ -1,25 +1,26 @@
 package com.kireibox.ui.home
 
 import android.graphics.Paint
-import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,12 +34,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,9 +57,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -239,7 +240,8 @@ private fun mix(
  */
 @Composable
 internal fun ShelfHome(
-    games: List<Game>,
+    allGames: List<Game>,
+    searchIndex: Map<Long, String>,
     colors: KireiColors,
     actions: KireiActions,
     safeDrawingPadding: PaddingValues,
@@ -249,27 +251,84 @@ internal fun ShelfHome(
 ) {
     val dark = colors.isDark
     val textColor = if (dark) Color(0xFFF1F1F3) else Color(0xFF1B1A18)
+    val browse = rememberSaveable(saver = ShelfBrowseState.Saver) { ShelfBrowseState() }
+    // Back closes the search before it leaves the home page.
+    BackHandler(enabled = browse.searching) {
+        browse.query = ""
+        browse.searching = false
+    }
+    val games =
+        remember(allGames, searchIndex, browse.sort, browse.filter, browse.engine, browse.query) {
+            ShelfBrowsePolicy.arrange(allGames, browse.sort, browse.filter, browse.engine, browse.query, searchIndex)
+        }
+    val engines = remember(allGames) { ShelfBrowsePolicy.engines(allGames) }
+    val layoutDirection = LocalLayoutDirection.current
+    val header: @Composable (Game?, String, Boolean) -> Unit = { game, position, landscape ->
+        ShelfBrowseHeader(
+            browse = browse,
+            selected = game,
+            position = position,
+            engines = engines,
+            colors = colors,
+            textColor = textColor,
+            dark = dark,
+            reducedMotion = reducedMotion,
+            onOpenDetails = actions.selectedGame,
+            modifier =
+                Modifier
+                    .fillMaxWidth(if (landscape) .42f else 1f)
+                    .padding(
+                        start = 20.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
+                        end = 20.dp + if (landscape) 0.dp else safeDrawingPadding.calculateRightPadding(layoutDirection),
+                        top = safeDrawingPadding.calculateTopPadding() + 10.dp,
+                    ),
+        )
+    }
     if (games.isEmpty()) {
         Box(modifier.fillMaxSize().background(if (dark) Color(0xFF0B0C0F) else Color(0xFFEDEAE4)).testTag("shelf-home"), contentAlignment = Alignment.Center) {
             val studio = remember(dark) { ShelfLightStudio(dark) }
             Canvas(Modifier.fillMaxSize()) {
                 drawIntoCanvas { studio.draw(it.nativeCanvas, 0, size.width / 2f, size.height / 2f) }
             }
-            Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
+            if (allGames.isEmpty()) {
+                Text("游戏库还没有游戏", color = textColor.copy(alpha = .7f), fontSize = 15.sp)
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    header(null, ShelfBrowsePolicy.position(-1, 0, allGames.size), false)
+                    Text(
+                        "清除筛选",
+                        color = textColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier =
+                            Modifier
+                                .align(Alignment.Center)
+                                .clickable { browse.clear() }
+                                .padding(16.dp)
+                                .testTag("shelf-clear-filters"),
+                    )
+                }
+            }
         }
         return
     }
-    var saved by rememberSaveable { mutableIntStateOf(0) }
-    val scroll = remember { ShelfScroll(saved.coerceIn(0, games.lastIndex).toFloat()) }
-    LaunchedEffect(games.size) {
-        if (scroll.target > games.lastIndex) scroll.target = games.lastIndex
-    }
+    var savedId by rememberSaveable { mutableLongStateOf(-1L) }
+    val scroll = remember { ShelfScroll(games.indexOfFirst { it.id == savedId }.coerceAtLeast(0).toFloat()) }
     val selected by remember(games) { derivedStateOf { scroll.pos.roundToInt().coerceIn(0, games.lastIndex) } }
     val haptic = LocalHapticFeedback.current
-    LaunchedEffect(selected) {
-        saved = selected
-        // One light tick per book passed while the shelf is being moved.
-        if (scroll.dragging || scroll.scrubbing || abs(scroll.vel) > .6f) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    LaunchedEffect(games) {
+        // A new order or filter keeps the same book in front when it is still on the shelf.
+        val at = games.indexOfFirst { it.id == savedId }.coerceAtLeast(0)
+        if (scroll.target != at || abs(scroll.pos - at) > .001f) {
+            scroll.target = at
+            scroll.pos = at.toFloat()
+            scroll.vel = 0f
+        }
+        snapshotFlow { scroll.pos.roundToInt().coerceIn(0, games.lastIndex) }.collect { i ->
+            savedId = games[i].id
+            // One light tick per book passed while the shelf is being moved.
+            if (scroll.dragging || scroll.scrubbing || abs(scroll.vel) > .6f) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
     }
     val infos = remember(games) { bookInfos(games, System.currentTimeMillis()) }
     val textures = remember(dark) { mutableStateMapOf<Long, ShelfTextures>() }
@@ -317,7 +376,6 @@ internal fun ShelfHome(
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
         val frame = ShelfFrame.forView(widthPx, heightPx)
-        val layoutDirection = LocalLayoutDirection.current
         val unit = ShelfCamera(widthPx, heightPx, 0f, frame).unit
         // Textures are painted at the size the pulled-out book reaches (it comes ~10% closer).
         val pxPerUnit = (unit * 1.12f).coerceIn(1f, 2.8f)
@@ -369,18 +427,32 @@ internal fun ShelfHome(
         val sens = ShelfFeel.pxPerBook(widthPx, unit)
         val currentGames by rememberUpdatedState(games)
         val launch by rememberUpdatedState(actions.launchGame)
+        val openDetails by rememberUpdatedState(actions.selectedGame)
         Box(Modifier.fillMaxSize().hazeSource(localHaze)) {
             Canvas(
                 Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
-                        detectTapGestures { offset ->
-                            val hit =
-                                lastFrame.asReversed().firstOrNull { (_, q) ->
-                                    q.cover?.contains(offset.x, offset.y) == true ||
-                                        q.spine?.contains(offset.x, offset.y) == true ||
-                                        q.top?.contains(offset.x, offset.y) == true
-                                }?.first ?: return@detectTapGestures
+                        fun hitAt(
+                            x: Float,
+                            y: Float
+                        ): Int? =
+                            lastFrame.asReversed().firstOrNull { (_, q) ->
+                                q.cover?.contains(x, y) == true ||
+                                    q.spine?.contains(x, y) == true ||
+                                    q.top?.contains(x, y) == true
+                            }?.first
+                        detectTapGestures(
+                            // Long press on any book: its details, without moving the shelf.
+                            onLongPress = { offset ->
+                                val hit = hitAt(offset.x, offset.y) ?: return@detectTapGestures
+                                currentGames.getOrNull(hit)?.let {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    openDetails(it)
+                                }
+                            },
+                        ) { offset ->
+                            val hit = hitAt(offset.x, offset.y) ?: return@detectTapGestures
                             val list = currentGames
                             if (hit == scroll.target && abs(scroll.pos - hit) < .05f) {
                                 list.getOrNull(hit)?.let(launch)
@@ -545,58 +617,39 @@ internal fun ShelfHome(
                 }
             }
         }
-        AnimatedContent(
-            targetState = infos[selected].title,
-            transitionSpec = {
-                (fadeIn(tween(if (reducedMotion) 0 else 420)) + slideInVertically(tween(if (reducedMotion) 0 else 420)) { it / 5 }) togetherWith fadeOut(tween(if (reducedMotion) 0 else 160))
-            },
-            label = "shelf-title",
-            modifier =
+        header(games[selected], ShelfBrowsePolicy.position(selected, games.size, allGames.size), frame.landscape)
+        // While the search keyboard is up the controls would ride up over the books: they wait below it.
+        val imeUp = WindowInsets.ime.getBottom(density) > 0
+        if (!imeUp) {
+            Column(
                 Modifier
+                    .align(if (frame.landscape) Alignment.BottomStart else Alignment.BottomCenter)
                     .fillMaxWidth(if (frame.landscape) .42f else 1f)
                     .padding(
                         start = 24.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
-                        end = 24.dp + safeDrawingPadding.calculateRightPadding(layoutDirection),
-                        top = safeDrawingPadding.calculateTopPadding() + 22.dp,
+                        end = 24.dp + if (frame.landscape) 0.dp else safeDrawingPadding.calculateRightPadding(layoutDirection),
+                        bottom = bottomContentPadding + 16.dp,
                     ),
-        ) { title ->
-            Text(
-                title,
-                color = textColor,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 25.sp,
-                lineHeight = 31.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("shelf-title"),
-            )
-        }
-        Column(
-            Modifier
-                .align(if (frame.landscape) Alignment.BottomStart else Alignment.BottomCenter)
-                .fillMaxWidth(if (frame.landscape) .42f else 1f)
-                .padding(
-                    start = 24.dp + safeDrawingPadding.calculateLeftPadding(layoutDirection),
-                    end = 24.dp + if (frame.landscape) 0.dp else safeDrawingPadding.calculateRightPadding(layoutDirection),
-                    bottom = bottomContentPadding + 16.dp,
-                ),
-            horizontalAlignment = if (frame.landscape) Alignment.Start else Alignment.CenterHorizontally,
-        ) {
-            if (games.size > 1) {
-                ShelfScrubber(
-                    count = games.size,
-                    scroll = scroll,
-                    titleOf = { infos[it].title },
-                    textColor = textColor,
-                    dark = dark,
-                    haze = localHaze,
-                    // A compact ruler under the button's width, not a full-width bar.
-                    modifier = Modifier.widthIn(max = 248.dp).fillMaxWidth(),
-                )
-                Spacer(Modifier.height(14.dp))
+                horizontalAlignment = if (frame.landscape) Alignment.Start else Alignment.CenterHorizontally,
+            ) {
+                if (games.size > 1) {
+                    ShelfScrubber(
+                        count = games.size,
+                        scroll = scroll,
+                        titleOf = { infos[it].title },
+                        textColor = textColor,
+                        dark = dark,
+                        haze = localHaze,
+                        // A compact ruler under the button's width, not a full-width bar.
+                        modifier = Modifier.widthIn(max = 248.dp).fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
+                    ShelfDetailsButton(textColor, dark) { games.getOrNull(selected)?.let(actions.selectedGame) }
+                }
             }
-            FrostedStartButton(dark, textColor, localHaze) { games.getOrNull(selected)?.let(actions.launchGame) }
         }
     }
 }

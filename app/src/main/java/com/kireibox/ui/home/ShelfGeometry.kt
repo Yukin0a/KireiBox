@@ -52,8 +52,9 @@ internal data class ShelfFrame(
     val landscape: Boolean get() = centerX != .5f
 
     companion object {
-        // Portrait sits a little above the middle so the empty space above and below the book balances.
-        val PORTRAIT = ShelfFrame(centerX = .5f, rigTop = .595f, designHeight = ShelfModel.DESIGN_HEIGHT, originY = .375f)
+        // Portrait sits a little below the middle and slightly smaller, leaving the top for the
+        // browse header (title, play info, filters) without the pulled-out book reaching it.
+        val PORTRAIT = ShelfFrame(centerX = .5f, rigTop = .625f, designHeight = ShelfModel.DESIGN_HEIGHT, originY = .4f, sceneScale = .92f)
         val LANDSCAPE = ShelfFrame(centerX = .62f, rigTop = .64f, designHeight = 480f)
 
         fun forView(

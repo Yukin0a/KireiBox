@@ -160,12 +160,15 @@ class ShelfHomeTest {
         assertEquals(0, ShelfFeel.scrubIndex(100f, 300f, 1))
     }
 
-    @Test fun portraitSceneSitsAboveTheMiddle() {
+    @Test fun portraitSceneSitsAroundTheMiddleBelowTheBrowseHeader() {
         val w = 1080f
         val h = 2400f
         val cover = ShelfCamera(w, h, 3f).book(ShelfMotion.pose(3, 3f, 0f, true)).cover!!
         val cy = (cover.pts[1] + cover.pts[3] + cover.pts[5] + cover.pts[7]) / 4f
-        assertTrue("cover centre y ${cy / h}", cy / h in .38f..0.48f)
+        val top = minOf(cover.pts[1], cover.pts[3])
+        assertTrue("cover centre y ${cy / h}", cy / h in .44f..0.54f)
+        // The header (toolbar, two-line title, play info, filter chips) ends near 28% of the height.
+        assertTrue("cover top ${top / h}", top / h > .29f)
     }
 
     @Test fun quadHitTestIsInsideOnly() {

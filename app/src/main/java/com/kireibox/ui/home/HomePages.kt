@@ -114,7 +114,8 @@ internal fun HomePage(
         val profile = ResponsiveLayoutPolicy.dashboardPresentation(layoutMode, maxHeight.value).profile
         if (kind == HomeRenderKind.SHELF) {
             ShelfHome(
-                games = LibraryOverviewPolicy.sorted(state.games, LibraryOverviewSort.RECENT),
+                allGames = state.games,
+                searchIndex = state.gameSearchIndex,
                 colors = colors,
                 actions = actions,
                 safeDrawingPadding = safeDrawingPadding,
