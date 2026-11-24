@@ -111,6 +111,9 @@ internal fun SettingsSubPage(
             KireiSettingsPage.TYRANO -> TyranoSettingsPage(state, colors, viewModel)
             KireiSettingsPage.SIGLUS -> VnEngineSettingsPage(EngineType.SIGLUS, colors)
             KireiSettingsPage.FVP -> VnEngineSettingsPage(EngineType.FVP, colors)
+            KireiSettingsPage.REALLIVE -> FramebufferEngineSettingsPage(EngineType.REALLIVE, colors)
+            KireiSettingsPage.AVG32 -> FramebufferEngineSettingsPage(EngineType.AVG32, colors)
+            KireiSettingsPage.UK2 -> FramebufferEngineSettingsPage(EngineType.UK2, colors)
             KireiSettingsPage.WINLATOR -> WinlatorSettingsPage(colors, viewModel)
             KireiSettingsPage.COVERS -> CoverSettings(context, scroll)
             KireiSettingsPage.COVER_ACCOUNTS -> CoverAccountSettings(state, colors, viewModel)
@@ -136,6 +139,9 @@ internal fun settingsPageTitle(page: KireiSettingsPage): String =
         KireiSettingsPage.TYRANO -> "Tyrano 引擎设置"
         KireiSettingsPage.SIGLUS -> "Siglus 引擎设置"
         KireiSettingsPage.FVP -> "FVP 引擎设置"
+        KireiSettingsPage.REALLIVE -> "RealLive 引擎设置"
+        KireiSettingsPage.AVG32 -> "AVG32 引擎设置"
+        KireiSettingsPage.UK2 -> "UK2 引擎设置"
         KireiSettingsPage.WINLATOR -> "Winlator 引擎设置"
         KireiSettingsPage.ABOUT -> "关于"
     }

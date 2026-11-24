@@ -90,6 +90,11 @@ enum class KireiSettingsPage {
     SIGLUS,
     FVP,
 
+    /** RealLive / AVG32 / UK2 (siglus_rs game_launcher): screen and text encoding. */
+    REALLIVE,
+    AVG32,
+    UK2,
+
     /** PC 游戏（外置 Winlator）的全局默认：容器、图形、语言环境。 */
     WINLATOR,
     ABOUT,

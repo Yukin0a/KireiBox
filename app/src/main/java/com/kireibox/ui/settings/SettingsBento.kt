@@ -94,7 +94,7 @@ internal fun SettingsBentoBoard(
             KireiTileColor.TEAL,
             badgeCount = attention,
         )
-    val engines = BentoTileSpec(KireiSettingsPage.ENGINES, Icons.Rounded.Gamepad, "全局引擎设置", "每种引擎的默认画面与操作", KireiTileColor.ORANGE)
+    val engines = BentoTileSpec(KireiSettingsPage.ENGINES, Icons.Rounded.Gamepad, "全局引擎设置", "${engineSettingsCount()} 种引擎", KireiTileColor.ORANGE)
     val library = BentoTileSpec(KireiSettingsPage.LIBRARY, Icons.Rounded.Folder, "游戏目录与权限", "扫描目录 · 访问授权", KireiTileColor.GREEN)
     val about = BentoTileSpec(KireiSettingsPage.ABOUT, Icons.Rounded.Info, "关于 KireiBox", "v${BuildConfig.VERSION_NAME}", KireiTileColor.GRAY)
     val checkUpdate =
@@ -102,7 +102,7 @@ internal fun SettingsBentoBoard(
             null,
             Icons.Rounded.Update,
             "检查更新",
-            if (update is UpdateUiState.Checking) "正在检查…" else "点一下看看有没有新版本",
+            "正在检查…".takeIf { update is UpdateUiState.Checking },
             KireiTileColor.INDIGO,
         )
     val landscape = rows.orientation == HomeOrientation.LANDSCAPE

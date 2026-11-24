@@ -47,6 +47,9 @@ object KireiBackPolicy {
             KireiSettingsPage.TYRANO,
             KireiSettingsPage.SIGLUS,
             KireiSettingsPage.FVP,
+            KireiSettingsPage.REALLIVE,
+            KireiSettingsPage.AVG32,
+            KireiSettingsPage.UK2,
             KireiSettingsPage.WINLATOR -> KireiSettingsPage.ENGINES
         }
 
@@ -69,6 +72,9 @@ object KireiBackPolicy {
             KireiSettingsPage.TYRANO,
             KireiSettingsPage.SIGLUS,
             KireiSettingsPage.FVP,
+            KireiSettingsPage.REALLIVE,
+            KireiSettingsPage.AVG32,
+            KireiSettingsPage.UK2,
             KireiSettingsPage.WINLATOR -> 2
             else -> 1
         }

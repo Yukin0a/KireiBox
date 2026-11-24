@@ -27,7 +27,7 @@ object GameLibraryOrdering {
                         .thenBy { it.id }
                 YukiSettingsStore.SORT_NAME ->
                     base
-                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title.orEmpty() }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayTitle }
                         .thenBy { it.id }
                 YukiSettingsStore.SORT_MANUAL ->
                     base

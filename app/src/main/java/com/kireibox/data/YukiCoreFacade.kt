@@ -153,6 +153,9 @@ class YukiCoreFacade(context: Context) {
             "ARTEMIS" -> "internal.artemis"
             "SIGLUS" -> "internal.siglus"
             "FVP" -> "internal.fvp"
+            "REALLIVE" -> "internal.reallive"
+            "AVG32" -> "internal.avg32"
+            "UK2" -> "internal.uk2"
             else -> ""
         }
 }

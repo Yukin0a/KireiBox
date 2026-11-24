@@ -105,6 +105,58 @@ internal object EngineIcons {
         )
     }
 
+    /** RealLive (CLANNAD, Little Busters!): three dango on a skewer, laid on the diagonal. */
+    val RealLive: ImageVector by lazy {
+        glyph(
+            "RealLive",
+            layer(
+                "M4.01 16.74a3.25 3.25 0 1 0 6.5 0a3.25 3.25 0 1 0 -6.5 0Z M9.17 11.58a3.25 3.25 0 1 0 6.5 0a3.25 " +
+                    "3.25 0 1 0 -6.5 0Z M14.34 6.41a3.25 3.25 0 1 0 6.5 0a3.25 3.25 0 1 0 -6.5 0Z",
+                PathFillType.EvenOdd,
+            ),
+            layer(
+                "M2.14 21.09L19.53 3.69L20.31 4.47L2.91 21.86Z",
+                PathFillType.NonZero,
+            ),
+        )
+    }
+
+    /** AVG32 (Kanon, AIR): a white feather with its shaft cut out and two splits in the vane. */
+    val Avg32: ImageVector by lazy {
+        glyph(
+            "Avg32",
+            layer(
+                "M5.49 18.51L5.32 17.58L5.32 16.84L5.37 16.14L5.46 15.48L5.57 14.85L5.72 14.25L5.89 13.68L6.08 " +
+                    "13.12L6.3 12.59L6.54 12.09L6.8 11.6L7.09 11.14L7.39 10.7L7.72 10.28L8.06 9.88L8.43 9.49L8.81 " +
+                    "9.13L9.21 8.79L10.22 9.05L11.01 9.1L10.88 8.22L11 7.59L11.48 7.33L11.98 7.08L12.5 6.85L13.03 " +
+                    "6.63L13.56 6.42L14.12 6.23L14.68 6.04L15.25 5.87L15.83 5.71L16.42 5.55L17.03 5.4L17.64 5.27L18.26 " +
+                    "5.15L18.93 5.07L18.93 5.07L18.8 5.68L18.63 6.26L18.45 6.83L18.27 7.39L18.07 7.95L17.87 8.49L17.66 " +
+                    "9.03L17.44 9.55L17.04 9.9L16.31 9.92L16.48 10.83L16.48 11.57L16.21 12.05L15.93 12.52L15.63 " +
+                    "12.97L15.33 13.41L15.01 13.84L14.67 14.25L14.32 14.65L13.96 15.03L13.58 15.39L13.18 15.74L12.7 " +
+                    "16L11.74 15.8L11.32 16.12L11.38 16.92L10.95 17.24L10.44 17.48L9.92 17.71L9.39 17.92L8.82 18.1L8.24 " +
+                    "18.27L7.64 18.41L7 18.52L6.32 18.58L5.49 18.51Z M5.23 18.24L17.71 6.12L17.88 6.29L5.76 18.77Z",
+                PathFillType.EvenOdd,
+            ),
+            layer(
+                "M2.45 20.84L5.48 17.64L6.36 18.52L3.16 21.55Z",
+                PathFillType.NonZero,
+            ),
+        )
+    }
+
+    /** UK2 (AyPio's Sorcer Kingdom, an RPG): a shield with a sword cut out of it. */
+    val Uk2: ImageVector by lazy {
+        glyph(
+            "Uk2",
+            layer(
+                "M12 2.3L20.2 5.4V11.6C20.2 16.4 16.8 19.9 12 21.9C7.2 19.9 3.8 16.4 3.8 11.6V5.4Z M12 5.6L12.8 " +
+                    "7.2L12.8 13L15.2 13L15.2 14.4L12.8 14.4L12.8 17.6L11.2 17.6L11.2 14.4L8.8 14.4L8.8 13L11.2 13L11.2 " +
+                    "7.2Z",
+                PathFillType.EvenOdd,
+            ),
+        )
+    }
+
     private class Layer(val pathData: String, val fillType: PathFillType)
 
     private fun layer(

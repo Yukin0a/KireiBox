@@ -13,7 +13,11 @@ class GameRepository internal constructor(
 ) {
     constructor(context: Context) : this(YukiDatabaseHelper(context.applicationContext))
 
-    fun getSorted(sortMode: String): List<Game> = getAll(GameLibraryOrdering.orderByClause(sortMode))
+    /** 按名称 sorts by the shown title (release tags dropped), which SQL cannot do. */
+    fun getSorted(sortMode: String): List<Game> =
+        getAll(GameLibraryOrdering.orderByClause(sortMode)).let {
+            if (sortMode == YukiSettingsStore.SORT_NAME) GameLibraryOrdering.sorted(it, sortMode) else it
+        }
 
     fun getAll(): List<Game> {
         return getAll("last_played_at DESC, created_at DESC")

@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.GlassSurface
 import com.kireibox.ui.common.KireiButton
@@ -161,7 +162,7 @@ internal fun RecentGamesItem(
             )
             Column(Modifier.weight(1f).padding(horizontal = if (compact) KireiSpacing.xs else KireiSpacing.sm)) {
                 Text(
-                    game.title.orEmpty(),
+                    game.displayTitle,
                     color = colors.text,
                     style = AppleTypography.bodyLargeEmphasis,
                     maxLines = 1,
@@ -174,7 +175,7 @@ internal fun RecentGamesItem(
                     maxLines = 1,
                 )
             }
-            PlayTriangleButton(colors, "启动 ${game.title.orEmpty()}", 48.dp, onClick = { onLaunchGame(game) })
+            PlayTriangleButton(colors, "启动 ${game.displayTitle}", 48.dp, onClick = { onLaunchGame(game) })
         }
     }
 }

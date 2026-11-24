@@ -29,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
@@ -49,7 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.kireibox.data.EngineType
 import com.kireibox.data.Game
 import com.kireibox.data.GameSearchIndex
-import com.kireibox.ui.library.LibraryLastPlayedLabel
+import com.kireibox.data.GameTitles
 import com.kireibox.ui.library.LibraryOverviewPolicy
 import com.kireibox.ui.library.LibraryOverviewSort
 import java.text.Collator
@@ -116,20 +115,11 @@ internal object ShelfBrowsePolicy {
 
     fun played(game: Game): Boolean = game.totalPlayTime > 0L || game.lastPlayedAt > 0L
 
-    /** "Kirikiri · 12.5 小时 · 3 天前" under the title. */
-    fun meta(
-        game: Game,
-        nowMs: Long,
-    ): String =
-        buildList {
-            game.engine?.takeIf { it != EngineType.UNKNOWN }?.let { add(it.displayName) }
-            if (played(game)) {
-                if (game.totalPlayTime > 0L) add("已玩 " + LibraryOverviewPolicy.compactPlayTime(game.totalPlayTime))
-                add("上次 " + LibraryLastPlayedLabel.of(game.lastPlayedAt, nowMs))
-            } else {
-                add("还没玩过")
-            }
-        }.joinToString("  ·  ")
+    /**
+     * The line under the title: just the engine. The book's obi already prints the play time, its
+     * rank and when it was last played, so the header does not say it twice.
+     */
+    fun meta(game: Game): String = game.engine?.takeIf { it != EngineType.UNKNOWN }?.displayName ?: "游戏详情"
 
     /** "12 / 32", or "3 / 5 · 共 32" while a filter or search narrows the shelf. */
     fun position(
@@ -153,19 +143,8 @@ internal object ShelfBrowsePolicy {
 
     fun titleOf(game: Game): String = displayTitle(game.title)
 
-    private val LEADING_TAGS = Regex("^\\s*(?:[\\[(（【〔［<《][^\\])）】〕］>》]{0,40}[\\])）】〕］>》]\\s*)+")
-
-    /**
-     * The title as a reader wants it: folder names often start with release tags —
-     * "(v45247)(CN)(TY)密语-Silver Snow Sister-", "【KR】寄宿之恋" — that push the name itself out of
-     * view. Leading tags and dangling separators go; a title that is all tags stays as it was.
-     */
-    fun displayTitle(raw: String?): String {
-        val title = raw?.trim().orEmpty()
-        if (title.isEmpty()) return "未命名游戏"
-        val cleaned = title.replace(LEADING_TAGS, "").trim().trim('-', '_', '~', '～', '·', ' ').trim()
-        return cleaned.ifEmpty { title }
-    }
+    /** See [GameTitles.display]. */
+    fun displayTitle(raw: String?): String = GameTitles.display(raw)
 
     // First characters of each pinyin initial in Chinese collation order (no I, U, V initials).
     private val PINYIN_BOUNDS =
@@ -425,7 +404,6 @@ internal fun ShelfTitleBlock(
                 textAlign = align,
             )
         } else {
-            val now = remember(game.id) { System.currentTimeMillis() }
             Column(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -452,7 +430,7 @@ internal fun ShelfTitleBlock(
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        ShelfBrowsePolicy.meta(game, now),
+                        ShelfBrowsePolicy.meta(game),
                         color = textColor.copy(alpha = .6f),
                         fontSize = 12.5.sp,
                         maxLines = 1,

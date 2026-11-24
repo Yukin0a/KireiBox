@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.kireibox.data.CloudPlaytimeWork
 import com.kireibox.data.Game
 import com.kireibox.data.PlaytimeGame
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
 import com.kireibox.ui.common.AppleTypography
@@ -206,7 +207,7 @@ internal fun GamePlaytimeDialog(
     val valid = entered != null && (!add || entered > 0) && result != null && result <= GamePlaytimeInput.MAX_MINUTES
     KireiDialog(
         KireiDialogSpec(
-            game.title?.takeIf { it.isNotBlank() } ?: "游玩时长",
+            game.displayTitle,
             dismissible = false,
             confirm =
                 KireiDialogAction("保存", {

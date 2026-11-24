@@ -44,6 +44,7 @@ import com.kireibox.data.Game
 import com.kireibox.data.KrkrFontScalePatch
 import com.kireibox.data.KrkrGameSettings
 import com.kireibox.data.MotionMode
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
@@ -154,7 +155,7 @@ internal fun KrkrGameSettingsPage(
                     item {
                         KireiListRow(
                             KireiListRowSpec(
-                                title = game.title.orEmpty(),
+                                title = game.displayTitle,
                                 subtitle = GameLocationLabel.forGame(LocalContext.current, game),
                                 leading = { SettingsCoverThumbnail(game, colors) },
                                 tileSize = SettingsCoverThumbWidth,

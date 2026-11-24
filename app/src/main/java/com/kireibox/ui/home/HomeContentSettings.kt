@@ -36,6 +36,7 @@ import com.kireibox.data.ImmersiveGallerySettingsPolicy
 import com.kireibox.data.SpotlightSelectionMode
 import com.kireibox.data.SpotlightSource
 import com.kireibox.data.SpotlightStrategy
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiElevation
 import com.kireibox.ui.common.KireiListGroup
@@ -304,7 +305,7 @@ private fun HomeContentManualGameRow(
     KireiListRow(
         spec =
             KireiListRowSpec(
-                title = game.title.orEmpty().ifBlank { "未命名游戏" },
+                title = game.displayTitle,
                 subtitle = if (selected) "第 ${selectedIndex + 1} 位" else game.engine?.displayName.orEmpty(),
                 leading = { SettingsCoverThumbnail(game, colors) },
                 tileSize = SettingsCoverThumbWidth,

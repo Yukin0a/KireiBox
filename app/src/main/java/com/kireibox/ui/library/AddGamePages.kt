@@ -462,7 +462,10 @@ internal fun addGameEngineTile(engine: EngineType): KireiTileColor =
         EngineType.ONS -> KireiTileColor.ORANGE
         EngineType.TYRANO -> KireiTileColor.PURPLE
         EngineType.ARTEMIS -> KireiTileColor.INDIGO
-        EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 -> KireiTileColor.TEAL
+        EngineType.SIGLUS -> KireiTileColor.TEAL
+        EngineType.REALLIVE -> KireiTileColor.RED
+        EngineType.AVG32 -> KireiTileColor.SLATE
+        EngineType.UK2 -> KireiTileColor.BLUE
         EngineType.FVP -> KireiTileColor.GREEN
         EngineType.WINDOWS -> KireiTileColor.BLUE
         else -> KireiTileColor.GRAY

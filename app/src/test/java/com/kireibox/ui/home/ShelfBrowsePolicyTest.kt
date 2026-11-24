@@ -41,8 +41,9 @@ class ShelfBrowsePolicyTest {
         assertEquals(listOf(EngineType.KIRIKIRI, EngineType.ONS), ShelfBrowsePolicy.engines(games))
         assertEquals("2 / 3", ShelfBrowsePolicy.position(1, 3, 3))
         assertEquals("1 / 2  ·  共 3", ShelfBrowsePolicy.position(0, 2, 3))
-        assertTrue(ShelfBrowsePolicy.meta(games[0], 200L).startsWith("Kirikiri  ·  已玩 2 小时"))
-        assertTrue(ShelfBrowsePolicy.meta(games[1], 200L).endsWith("还没玩过"))
+        // The obi carries play time and last played: the header line is the engine alone.
+        assertEquals("Kirikiri", ShelfBrowsePolicy.meta(games[0]))
+        assertEquals("ONScripter", ShelfBrowsePolicy.meta(games[1]))
     }
 
     @Test fun displayTitleDropsLeadingReleaseTags() {

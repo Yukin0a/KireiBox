@@ -1,6 +1,7 @@
 package com.kireibox.ui.library
 
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import kotlin.math.max
 
 enum class LibraryOverviewSort { RECENT, PLAY_TIME }
@@ -29,7 +30,7 @@ object LibraryOverviewPolicy {
                 val row = rows[game.id]?.row
                 val remote = cloud.firstOrNull { it.workId == row?.workId || (it.match == "BOUND" && it.gameId == game.id) }
                 remote?.let { consumed += it.workId }
-                PlayRecordEntry("local:${game.id}", game.title.orEmpty(), maxOf(game.totalPlayTime, (remote?.minutes ?: 0) * 60_000L), game, remote, row)
+                PlayRecordEntry("local:${game.id}", game.displayTitle, maxOf(game.totalPlayTime, (remote?.minutes ?: 0) * 60_000L), game, remote, row)
             }
         val remote =
             cloud.distinctBy { it.workId }.filter { it.workId !in consumed }.map { work ->

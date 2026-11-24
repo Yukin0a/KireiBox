@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.CoverImageRole
 import com.kireibox.ui.common.KireiSpacing
@@ -194,7 +195,7 @@ internal fun KireiCurtainOverlay(curtain: KireiCurtainState) {
                     style = AppleTypography.labelLarge,
                 )
                 Text(
-                    game.title.orEmpty(),
+                    game.displayTitle,
                     color = KireiTokens.OnImage.ink,
                     style = AppleTypography.displayMedium.copy(fontWeight = FontWeight.Black),
                     maxLines = 2,

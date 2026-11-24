@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.CoverImageRole
 import com.kireibox.ui.common.CoverToneExtractor
@@ -317,7 +318,7 @@ private fun BoxScope.ImmersiveCardTitleOverlay(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            game.title.orEmpty(),
+            game.displayTitle,
             color = CoverOverlayInk,
             style = AppleTypography.displayLarge.copy(lineHeight = TextUnit.Unspecified).withImmersiveTitleShadow(contrast, isDark = true),
             fontSize = designSp(58f, density, scale),
@@ -348,7 +349,7 @@ internal fun ImmersiveLandscapeMetadata(
         )
     }
     layout.title?.let {
-        val title = game.title.orEmpty()
+        val title = game.displayTitle
         val titleStyle =
             LocalTextStyle.current.copy(
                 fontSize = designSp(72f, density, scale),

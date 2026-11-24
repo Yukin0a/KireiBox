@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiShapes
@@ -288,7 +289,7 @@ internal fun KireiPeekOverlay(
                 },
         ) {
             Text(
-                active.game.title.orEmpty(),
+                active.game.displayTitle,
                 color = KireiTokens.OnImage.ink,
                 style = AppleTypography.headlineSmall,
                 maxLines = 1,

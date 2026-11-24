@@ -24,7 +24,8 @@ import com.kireibox.ui.library.addGameEngineTile
 import com.kireibox.ui.library.libraryEngineIcon
 import kotlin.math.roundToInt
 
-// 全局引擎设置: the list of the engines, and the global defaults of ONS, Artemis, Tyrano, Siglus and FVP
+// 全局引擎设置: the list of the engines, and the global defaults of ONS, Artemis, Tyrano, Siglus, FVP
+// and RealLive / AVG32 / UK2
 // (KRKR's page is SettingsKrkrPages.kt). A single game's own options stay in its sheet.
 
 /** The engine pages in the order the list shows them. */
@@ -36,10 +37,28 @@ private val EnginePages =
         KireiSettingsPage.TYRANO to EngineType.TYRANO,
         KireiSettingsPage.SIGLUS to EngineType.SIGLUS,
         KireiSettingsPage.FVP to EngineType.FVP,
+        KireiSettingsPage.REALLIVE to EngineType.REALLIVE,
+        KireiSettingsPage.AVG32 to EngineType.AVG32,
+        KireiSettingsPage.UK2 to EngineType.UK2,
         KireiSettingsPage.WINLATOR to EngineType.WINDOWS,
     )
 
 private const val ENGINE_PAGE_SUFFIX = " 引擎设置"
+
+/** How many engines 全局引擎设置 lists (the settings tile says it instead of a sentence). */
+internal fun engineSettingsCount(): Int = EnginePages.size
+
+/**
+ * The global page a game's sheet links to for engines with no per-game page of their own (KRKR and
+ * Winlator have theirs, Artemis its version row), so a garbled RealLive patch is one tap from 文本编码.
+ */
+internal fun engineSettingsPage(engine: EngineType?): KireiSettingsPage? =
+    when (engine) {
+        EngineType.ONS, EngineType.TYRANO, EngineType.SIGLUS, EngineType.FVP,
+        EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2,
+        -> EnginePages.firstOrNull { it.second == engine }?.first
+        else -> null
+    }
 
 @Composable
 internal fun EngineHubSettings(
@@ -258,10 +277,71 @@ private fun vnBackendLabel(value: String): String =
         else -> "自动"
     }
 
+/**
+ * RealLive / AVG32 / UK2 global defaults. game_launcher draws each frame in software and the
+ * bridge copies it into the window, so there is no renderer to pick: screen rows and the text
+ * encoding (Chinese patches of these engines are GBK or Big5, originals Shift-JIS).
+ */
+@Composable
+internal fun FramebufferEngineSettingsPage(
+    engine: EngineType,
+    colors: KireiColors,
+) {
+    val context = LocalContext.current
+    var settings by remember(engine) { mutableStateOf(VnGlobalSettings.load(context, engine)) }
+    val update: (VnGlobalSettings) -> Unit = {
+        settings = it
+        VnGlobalSettings.save(context, engine, it)
+    }
+    KireiListGroup(colors, SettingsGroupSpacing, title = "显示") {
+        item { EngineOrientationRow(colors) }
+        item { SwitchRow("保持屏幕常亮", settings.keepScreenOn, colors) { update(settings.copy(keepScreenOn = it)) } }
+        item { SwitchRow("铺满刘海区域", settings.fillCutout, colors) { update(settings.copy(fillCutout = it)) } }
+    }
+    KireiListGroup(colors, SettingsGroupSpacing, title = "文本", footer = FRAMEBUFFER_ENCODING_FOOTER) {
+        item {
+            SettingsChoiceRow(
+                SettingsChoiceSpec(
+                    "文本编码",
+                    VnGlobalSettings.encodingsFor(engine).map { SettingsChoiceOption(it, vnEncodingLabel(it), vnEncodingDescription(engine, it)) },
+                    settings.encoding,
+                ),
+                colors,
+            ) { update(settings.copy(encoding = it)) }
+        }
+    }
+    KireiListGroup(colors, SettingsGroupSpacing, title = "操作") {
+        item { KireiListRow(KireiListRowSpec(title = "点按", trailing = KireiRowTrailing.Value("左键 · 前进", chevron = false)), colors) }
+        item { KireiListRow(KireiListRowSpec(title = "两指点按", trailing = KireiRowTrailing.Value("右键 · 菜单", chevron = false)), colors) }
+        item { KireiListRow(KireiListRowSpec(title = "返回键", trailing = KireiRowTrailing.Value("Esc", chevron = false)), colors) }
+    }
+}
+
+private const val FRAMEBUFFER_ENCODING_FOOTER = "汉化版文字乱码时，改选 GBK（简体）或 Big5（繁体）。"
+
+private fun vnEncodingDescription(
+    engine: EngineType,
+    value: String,
+): String? =
+    when (value) {
+        VnGlobalSettings.ENCODING_AUTO -> if (engine == EngineType.REALLIVE) "按 RLdev 的记录" else null
+        "sjis" -> "日文原版"
+        "gbk" -> "简体中文汉化"
+        "big5" -> "繁体中文汉化"
+        "utf8" -> "Unicode 补丁"
+        "western" -> "英文等西欧语言补丁"
+        "korean" -> "韩文补丁"
+        else -> null
+    }
+
 private fun vnEncodingLabel(value: String): String =
     when (value) {
         "sjis" -> "Shift-JIS"
         "gbk" -> "GBK"
+        "big5" -> "Big5"
+        "utf8" -> "UTF-8"
+        "western" -> "Windows-1252"
+        "korean" -> "CP949"
         else -> "自动"
     }
 

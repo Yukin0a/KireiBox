@@ -224,18 +224,12 @@ internal fun LibraryPage(
             viewModel.coverTasks.dismissCoverTaskSessionRows()
         }
     }
-    // RealLive / AVG32 / UK2 are rare: their chips only show once the library has such a game.
+    // Only the engines the library has (a chip that filters to nothing is a dead end); the selected
+    // one stays while its last game is being removed.
     val libraryEngines =
-        remember(state.games) {
-            val rare = listOf(EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2).filter { engine -> state.games.any { it.engine == engine } }
-            listOf(
-                EngineType.KIRIKIRI,
-                EngineType.ONS,
-                EngineType.TYRANO,
-                EngineType.ARTEMIS,
-                EngineType.SIGLUS,
-                EngineType.FVP,
-            ) + rare + EngineType.ANDROID_APP
+        remember(state.games, filter) {
+            val present = state.games.mapNotNullTo(HashSet()) { it.engine }
+            LibraryChipEngines.filter { it in present || it == filter }
         }
     // The page content is its own haze source for the bar (the shell's source would sample itself).
     val pageHaze = remember { HazeState() }
@@ -518,3 +512,19 @@ private val PinchPillTop = 64.dp
 private const val LANDSCAPE_SEARCH_WIDTH_FRACTION = .28f
 private val LANDSCAPE_SEARCH_MIN_WIDTH = 160.dp
 private val LANDSCAPE_SEARCH_MAX_WIDTH = 280.dp
+
+/** Filter chips in display order; [LibraryPage] shows the ones the library has games for. */
+private val LibraryChipEngines =
+    listOf(
+        EngineType.KIRIKIRI,
+        EngineType.ONS,
+        EngineType.TYRANO,
+        EngineType.ARTEMIS,
+        EngineType.SIGLUS,
+        EngineType.FVP,
+        EngineType.REALLIVE,
+        EngineType.AVG32,
+        EngineType.UK2,
+        EngineType.WINDOWS,
+        EngineType.ANDROID_APP,
+    )

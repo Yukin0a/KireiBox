@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -34,8 +35,8 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -70,6 +71,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.kireibox.data.EngineType
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
@@ -107,6 +109,8 @@ import com.kireibox.ui.common.ResponsiveLayoutPolicy
 import com.kireibox.ui.common.SystemBarVisibilityPolicy
 import com.kireibox.ui.home.GameCoverArtwork
 import com.kireibox.ui.settings.GamePlaytimeDialog
+import com.kireibox.ui.settings.engineSettingsPage
+import com.kireibox.ui.settings.settingsPageTitle
 import kotlinx.coroutines.launch
 
 // Library/game action sheets, dialogs and the modal system-bar effect.
@@ -222,7 +226,7 @@ internal fun RemovedGamesSheet(
                         GameCoverArtwork(game, Modifier.size(SheetCoverWidth, SheetCoverHeight), ContentScale.Crop, KireiShapes.Radius.sm)
                         Column(Modifier.weight(1f).padding(horizontal = KireiSpacing.md)) {
                             Text(
-                                game.title.orEmpty(),
+                                game.displayTitle,
                                 color = colors.text,
                                 style = AppleTypography.bodyLargeEmphasis,
                                 maxLines = 1,
@@ -371,7 +375,7 @@ internal fun GameActionSheet(
     if (editPlaytime) GamePlaytimeDialog(game, state, colors, viewModel) { editPlaytime = false }
     var artemisVersionMenuExpanded by remember(game.id) { mutableStateOf(false) }
     val selectedArtemisVersion = com.kireibox.launch.ArtemisVersion.fromStored(game.emulatorPackage)
-    KireiActionSheet(game.title ?: "游戏操作", colors, onDismiss, expanded = true, grouped = true) {
+    KireiActionSheet(game.displayTitle, colors, onDismiss, expanded = true, grouped = true) {
         Text(
             GameLocationLabel.forGame(context, game),
             color = colors.secondary,
@@ -411,7 +415,7 @@ internal fun GameActionSheet(
                     SheetActionRow(
                         icon = Icons.Rounded.Tune,
                         title = "KRKR 游戏设置",
-                        subtitle = "启动、渲染、性能和字体",
+                        subtitle = null,
                         colors = colors,
                         trailing = Icons.Rounded.ChevronRight
                     ) {
@@ -435,7 +439,7 @@ internal fun GameActionSheet(
                     SheetActionRow(
                         icon = Icons.Rounded.Tune,
                         title = "Winlator 游戏设置",
-                        subtitle = "容器、图形和语言环境",
+                        subtitle = null,
                         colors = colors,
                         trailing = Icons.Rounded.ChevronRight
                     ) {
@@ -484,30 +488,45 @@ internal fun GameActionSheet(
                     }
                 }
             }
+            engineSettingsPage(game.engine)?.let { page ->
+                item {
+                    SheetActionRow(
+                        icon = Icons.Rounded.Tune,
+                        title = settingsPageTitle(page),
+                        subtitle = null,
+                        colors = colors,
+                        trailing = Icons.Rounded.ChevronRight,
+                    ) {
+                        onDismiss()
+                        viewModel.navigation.openSettingsShortcut(page)
+                    }
+                }
+            }
         }
         SheetRowGroup(colors, title = "游玩记录") {
             item {
-                SheetActionRow(Icons.Rounded.Edit, "游玩时长", "本机 ${game.totalPlayTime / 60_000L} 分钟 · 查看云端、补录或调整", colors) {
+                val played = LibraryOverviewPolicy.clockParts(game.totalPlayTime).joinToString(" ") { "${it.first} ${it.second}" }.ifEmpty { "未游玩" }
+                SheetActionRow(Icons.Rounded.Schedule, "游玩时长", played, colors) {
                     viewModel.playtime.loadAttention()
                     editPlaytime = true
                 }
             }
         }
         SheetRowGroup(colors, title = "封面与信息") {
-            item { SheetActionRow(Icons.Rounded.Edit, "游戏名称", "只修改 KireiBox 中的显示名称", colors, onClick = onRename) }
+            item { SheetActionRow(Icons.Rounded.Edit, "游戏名称", null, colors, onClick = onRename) }
             item {
-                SheetActionRow(Icons.Rounded.CollectionsBookmark, "游戏封面", "搜索并选择新的封面", colors) {
+                SheetActionRow(Icons.Rounded.CollectionsBookmark, "游戏封面", null, colors) {
                     onDismiss()
                     viewModel.coverPicker.openCoverSearch(game)
                 }
             }
             item {
-                SheetToggleRow(Icons.Rounded.BlurOn, "模糊封面", "仅影响 KireiBox 内的封面显示", game.nsfw, colors) { viewModel.mutations.toggleNsfwCover(game) }
+                SheetToggleRow(Icons.Rounded.BlurOn, "模糊封面", null, game.nsfw, colors) { viewModel.mutations.toggleNsfwCover(game) }
             }
         }
         SheetRowGroup(colors, title = "管理") {
             item {
-                SheetActionRow(Icons.Rounded.Home, "桌面快捷方式", "添加由 KireiBox 启动的快捷方式", colors) {
+                SheetActionRow(Icons.Rounded.AddToHomeScreen, "添加到桌面", null, colors) {
                     onDismiss()
                     actions.pinGameShortcut(game)
                 }
@@ -522,7 +541,7 @@ internal fun GameActionSheet(
             }
         }
         SheetRowGroup(colors) {
-            item { SheetActionRow(Icons.Rounded.DeleteOutline, "移出游戏库", "保留游戏文件和游玩记录", colors, destructive = true, onClick = onRemove) }
+            item { SheetActionRow(Icons.Rounded.DeleteOutline, "移出游戏库", "不删除游戏文件", colors, destructive = true, onClick = onRemove) }
         }
         SheetCancelButton(colors, onDismiss)
     }
@@ -695,7 +714,7 @@ internal fun RemoveGameSheet(
             style = AppleTypography.bodyMedium,
             modifier = Modifier.padding(horizontal = KireiSpacing.xl, vertical = KireiSpacing.md)
         )
-        SheetActionRow(Icons.Rounded.DeleteOutline, "移出 ${game.title ?: "游戏"}", "5 秒内可撤销", colors, destructive = true, onClick = onConfirm)
+        SheetActionRow(Icons.Rounded.DeleteOutline, "移出 ${game.displayTitle}", "5 秒内可撤销", colors, destructive = true, onClick = onConfirm)
         SheetCancelButton(colors, onDismiss)
     }
 }

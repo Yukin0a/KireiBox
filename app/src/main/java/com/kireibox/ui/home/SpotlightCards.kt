@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.CoverImageRole
 import com.kireibox.ui.common.GlassSurface
@@ -76,7 +77,7 @@ internal fun SpotlightPage(
             ) {
                 Text(game.engine?.displayName ?: "游戏", color = ink.copy(alpha = .78f), style = AppleTypography.bodySmall)
                 Text(
-                    game.title.orEmpty(),
+                    game.displayTitle,
                     color = ink,
                     style = if (narrow || compactHeight) AppleTypography.headlineSmall else AppleTypography.headlineMedium,
                     maxLines = 2,
@@ -87,7 +88,7 @@ internal fun SpotlightPage(
             Box(Modifier.align(Alignment.BottomEnd).padding(inset)) {
                 PlayTriangleButton(
                     colors = colors,
-                    description = "启动 ${game.title.orEmpty()}",
+                    description = "启动 ${game.displayTitle}",
                     size = playSize,
                     onClick = onLaunch
                 )

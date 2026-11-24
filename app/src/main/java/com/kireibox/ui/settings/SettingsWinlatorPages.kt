@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardType
 import com.kireibox.data.Game
+import com.kireibox.data.displayTitle
 import com.kireibox.launch.WinlatorAvailability
 import com.kireibox.launch.WinlatorChoices
 import com.kireibox.launch.WinlatorGameOverride
@@ -270,7 +271,7 @@ internal fun WinlatorGameSettingsPage(
                     item {
                         KireiListRow(
                             KireiListRowSpec(
-                                title = game.title.orEmpty(),
+                                title = game.displayTitle,
                                 subtitle = GameLocationLabel.forGame(context, game),
                                 leading = { SettingsCoverThumbnail(game, colors) },
                                 tileSize = SettingsCoverThumbWidth,

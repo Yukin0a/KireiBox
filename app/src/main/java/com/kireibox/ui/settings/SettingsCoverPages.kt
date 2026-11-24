@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.Game
 import com.kireibox.data.MotionMode
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.KireiSettingsPage
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
@@ -309,7 +310,7 @@ private fun CoverGameRow(
 ) {
     KireiListRow(
         KireiListRowSpec(
-            title = game.title.orEmpty(),
+            title = game.displayTitle,
             subtitle = coverBindingStatus(game, state),
             leading = { SettingsCoverThumbnail(game, colors) },
             tileSize = SettingsCoverThumbWidth,

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.kireibox.data.EngineType
 import com.kireibox.data.Game
 import com.kireibox.data.YukiSettingsStore
+import com.kireibox.data.displayTitle
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.CoverDecodePolicy
 import com.kireibox.ui.common.CoverImageRole
@@ -140,7 +141,10 @@ internal fun libraryEngineIcon(engine: EngineType?): ImageVector =
         EngineType.ONS -> EngineIcons.Ons
         EngineType.TYRANO -> EngineIcons.Tyrano
         EngineType.ARTEMIS -> EngineIcons.Artemis
-        EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 -> EngineIcons.Siglus
+        EngineType.SIGLUS -> EngineIcons.Siglus
+        EngineType.REALLIVE -> EngineIcons.RealLive
+        EngineType.AVG32 -> EngineIcons.Avg32
+        EngineType.UK2 -> EngineIcons.Uk2
         EngineType.FVP -> EngineIcons.Fvp
         EngineType.ANDROID_APP -> Icons.Rounded.Android
         EngineType.WINDOWS -> Icons.Rounded.DesktopWindows
@@ -264,7 +268,7 @@ internal fun GameCard(
             if (editMode) LibraryRemoveButton(colors, small, Modifier.align(Alignment.TopEnd), onRemove)
         }
         Text(
-            game.title.orEmpty(),
+            game.displayTitle,
             color = colors.text,
             maxLines = LibraryCardLayoutPolicy.titleMaxLines(compact),
             overflow = TextOverflow.Ellipsis,

@@ -66,11 +66,14 @@ object VnEngineLauncher {
         root: String,
         rootUri: String?,
     ): Intent {
-        Log.i(TAG, "internal ${engine.name} root=$root")
+        val settings = VnGlobalSettings.load(context, engine)
+        Log.i(TAG, "internal ${engine.name} root=$root nls=${settings.encoding}")
         return Intent(context, FramebufferVnActivity::class.java).apply {
             putExtra("orientation", LauncherEngineOptions.orientation(context))
+            putExtra(VnGameActivity.EXTRA_KEEP_SCREEN_ON, settings.keepScreenOn)
+            putExtra(VnGameActivity.EXTRA_FILL_CUTOUT, settings.fillCutout)
             putExtra(FramebufferVnActivity.EXTRA_ENGINE_LABEL, engine.displayName)
-            putExtra(FramebufferVnActivity.EXTRA_NLS, "auto")
+            putExtra(FramebufferVnActivity.EXTRA_NLS, settings.encoding)
             putExtra("path", root)
             putExtra("gamePath", root)
             putExtra("rootUri", rootUri)

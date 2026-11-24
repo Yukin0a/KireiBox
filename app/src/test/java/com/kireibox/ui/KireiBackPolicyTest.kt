@@ -47,6 +47,9 @@ class KireiBackPolicyTest {
                 KireiSettingsPage.TYRANO to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.SIGLUS to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.FVP to KireiSettingsPage.ENGINES,
+                KireiSettingsPage.REALLIVE to KireiSettingsPage.ENGINES,
+                KireiSettingsPage.AVG32 to KireiSettingsPage.ENGINES,
+                KireiSettingsPage.UK2 to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.WINLATOR to KireiSettingsPage.ENGINES,
                 KireiSettingsPage.ABOUT to KireiSettingsPage.ROOT,
             )
