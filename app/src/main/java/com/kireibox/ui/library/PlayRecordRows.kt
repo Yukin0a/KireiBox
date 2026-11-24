@@ -108,12 +108,6 @@ internal fun PlayRecordSummary(
                 )
             }
         }
-        Text(
-            "点按游戏修改时长，长按查看详情",
-            color = colors.tertiary,
-            style = AppleTypography.labelSmall,
-            modifier = Modifier.padding(top = KireiSpacing.xxs),
-        )
     }
 }
 
