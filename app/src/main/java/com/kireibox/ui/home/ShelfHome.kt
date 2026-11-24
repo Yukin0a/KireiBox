@@ -404,7 +404,8 @@ internal fun ShelfHome(
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
         val landscapeView = widthPx > heightPx
-        // Landscape: the shelf centred, the header above it (ShelfLandscape.kt).
+        // Landscape: the text block on the left, the shelf right of it (ShelfLandscape.kt).
+        val panelWidth = maxWidth * ShelfLandscapeLayout.PANEL_FRACTION
         val topRoomPx =
             with(density) {
                 (safeDrawingPadding.calculateTopPadding() + if (landscapeView) ShelfLandscapeLayout.TOP else ShelfHeaderMetrics.HEADER).toPx()
@@ -412,7 +413,6 @@ internal fun ShelfHome(
         val bottomRoomPx =
             with(density) { (bottomContentPadding + if (landscapeView) ShelfLandscapeLayout.BOTTOM else ShelfHeaderMetrics.CONTROLS).toPx() }
         val shelfCenterX = ShelfLandscapeLayout.SHELF_CENTER_X
-        val spread = if (landscapeView) ShelfLandscapeLayout.LEFT_SPREAD else 0f
         val frame =
             remember(widthPx, heightPx, topRoomPx, bottomRoomPx) {
                 if (landscapeView) {
@@ -559,7 +559,7 @@ internal fun ShelfHome(
                 drawIntoCanvas { canvas ->
                     val nc = canvas.nativeCanvas
                     val sel = pos.roundToInt().coerceIn(0, games.lastIndex)
-                    val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus, spread)
+                    val selPose = ShelfMotion.pose(sel, pos, t, reducedMotion, scroll.focus)
                     // 1. The studio: a seamless sweep and one soft light, the selected book's colour behind it.
                     val glowAt = cam.point(selPose.x, selPose.y, selPose.z)
                     studio.draw(nc, studioTint.toArgb(), glowAt[0], glowAt[1])
@@ -569,7 +569,7 @@ internal fun ShelfHome(
                     drawn.clear()
                     poses.clear()
                     for (i in (center - ShelfModel.DRAW_RADIUS).coerceAtLeast(0)..(center + ShelfModel.DRAW_RADIUS).coerceAtMost(games.lastIndex)) {
-                        val pose = ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus, spread)
+                        val pose = ShelfMotion.pose(i, pos, t, reducedMotion, scroll.focus)
                         val quads = cam.book(pose)
                         // Books wholly off screen are neither drawn nor shadowed nor mirrored.
                         if (!quads.onScreen(size.width, size.height)) continue
@@ -702,13 +702,13 @@ internal fun ShelfHome(
                 reducedMotion = reducedMotion,
                 insets =
                     ShelfLandscapeInsets(
+                        panelWidth = panelWidth,
                         start = gutterLeft,
                         end = gutterRight,
                         headerTop = safeDrawingPadding.calculateTopPadding() + ShelfHeaderMetrics.TOP_PAD,
                         top = with(density) { topRoomPx.toDp() },
-                        // The dock's centre: its top is the content padding less the clearance, and
-                        // its height a share of the safe height (AdaptiveUiMetrics); the pill is 48dp.
-                        startBottom = landscapeStartBottom(maxHeight, safeDrawingPadding, bottomContentPadding),
+                        bottom = with(density) { bottomRoomPx.toDp() },
+                        stripBottom = landscapeDockRowBottom(maxHeight, safeDrawingPadding, bottomContentPadding),
                         sideSlot = landscapeSideSlot(maxWidth, maxHeight, safeDrawingPadding, gutterRight, layoutDirection),
                     ),
                 showStart = !imeUp,
