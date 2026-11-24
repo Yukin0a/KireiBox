@@ -275,15 +275,23 @@ private fun LibraryDoneButton(
 @Composable
 private fun LibraryLandscapeTitle(model: LibraryHeaderModel) {
     val colors = model.colors
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("游戏库", color = colors.text, style = AppleTypography.headlineMedium, maxLines = 1, modifier = Modifier.semantics { heading() })
+    // The count sits on the title's baseline, as a footnote to it (centred, it floated above it).
+    Row {
+        Text(
+            "游戏库",
+            color = colors.text,
+            style = AppleTypography.headlineMedium,
+            maxLines = 1,
+            modifier = Modifier.alignByBaseline().semantics { heading() },
+        )
         if (!model.libraryEmpty) {
-            Row(
-                Modifier.padding(start = KireiSpacing.xs).clearAndSetSemantics { contentDescription = "${model.visibleCount} 部" },
-            ) {
-                KireiRollingText(model.visibleCount.toString(), CountLabelStyle, colors.secondary)
-                Text(" 部", color = colors.secondary, style = CountLabelStyle, maxLines = 1)
-            }
+            Text(
+                "${model.visibleCount} 部",
+                color = colors.secondary,
+                style = CountLabelStyle,
+                maxLines = 1,
+                modifier = Modifier.alignByBaseline().padding(start = KireiSpacing.xs).clearAndSetSemantics { contentDescription = "${model.visibleCount} 部" },
+            )
         }
     }
 }

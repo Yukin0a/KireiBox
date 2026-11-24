@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,10 +30,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kireibox.data.GamePlayState
+import com.kireibox.data.playState
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
+import com.kireibox.ui.common.PlayStateGlyph
+import com.kireibox.ui.common.PlayStateLabel
 import com.kireibox.ui.home.GameCoverArtwork
 import com.kireibox.ui.settings.CloudWorkArtwork
 
@@ -79,7 +84,7 @@ internal fun PlayTimeText(
     )
 }
 
-/** 总时长 and how many games have been played, above the sort control. */
+/** 总时长 and how many games are cleared, above the sort control. */
 @Composable
 internal fun PlayRecordSummary(
     entries: List<PlayRecordEntry>,
@@ -87,7 +92,8 @@ internal fun PlayRecordSummary(
     modifier: Modifier = Modifier,
 ) {
     val total = remember(entries) { entries.sumOf { it.milliseconds.coerceAtLeast(0L) } }
-    val played = remember(entries) { entries.count { it.milliseconds > 0L } }
+    val cleared = remember(entries) { entries.count { it.game?.playState == GamePlayState.CLEARED } }
+    val local = remember(entries) { entries.count { it.game != null } }
     Column(modifier.fillMaxWidth().padding(horizontal = KireiSpacing.xl)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
@@ -95,12 +101,12 @@ internal fun PlayRecordSummary(
                 PlayTimeText(total, colors, large = true)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("玩过", color = colors.secondary, style = AppleTypography.labelMedium)
+                PlayStateLabel(GamePlayState.CLEARED, colors, AppleTypography.labelMedium)
                 Text(
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = colors.text)) { append("$played") }
+                        withStyle(SpanStyle(color = colors.text)) { append("$cleared") }
                         withStyle(SpanStyle(color = colors.secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
-                            append(" / ${entries.size} 部")
+                            append(" / $local 部")
                         }
                     },
                     style = AppleTypography.numericLarge,
@@ -159,15 +165,21 @@ internal fun PlayRecordRow(
                     )
                 }
             }
-            if (status.isNotEmpty()) {
-                Text(status, color = colors.secondary, style = AppleTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                game?.let {
+                    PlayStateGlyph(it.playState, colors, size = 10.dp)
+                    Spacer(Modifier.width(5.dp))
+                }
+                if (status.isNotEmpty()) {
+                    Text(status, color = colors.secondary, style = AppleTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         PlayTimeText(entry.milliseconds, colors)
     }
 }
 
-/** "3 天前 · 云端已绑定": when it was last played and where its time syncs. */
+/** "在玩 · 3 天前 · 云端已绑定": the play state, when it was last played and where its time syncs. */
 internal fun playRecordStatus(
     entry: PlayRecordEntry,
     nowMs: Long,
@@ -182,9 +194,8 @@ internal fun playRecordStatus(
                     else -> "云端已绑定"
                 }
             }
-    // An unplayed game already reads 未游玩 on the right.
     val last = if (game.lastPlayedAt > 0L) LibraryLastPlayedLabel.of(game.lastPlayedAt, nowMs) else null
-    return listOfNotNull(last, cloud).joinToString(" · ")
+    return listOfNotNull(game.playState.label, last, cloud).joinToString(" · ")
 }
 
 private val RankWidth = 28.dp

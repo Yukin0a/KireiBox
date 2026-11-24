@@ -224,13 +224,9 @@ internal fun LibraryPage(
             viewModel.coverTasks.dismissCoverTaskSessionRows()
         }
     }
-    // Only the engines the library has (a chip that filters to nothing is a dead end); the selected
-    // one stays while its last game is being removed.
-    val libraryEngines =
-        remember(state.games, filter) {
-            val present = state.games.mapNotNullTo(HashSet()) { it.engine }
-            LibraryChipEngines.filter { it in present || it == filter }
-        }
+    // Every engine KireiBox runs has its chip, games or not: the row doubles as the list of what is
+    // supported, and an empty filter says so with its own empty state.
+    val libraryEngines = LibraryChipEngines
     // The page content is its own haze source for the bar (the shell's source would sample itself).
     val pageHaze = remember { HazeState() }
     val barHaze = pageHaze.takeIf { haze != null }
@@ -513,7 +509,7 @@ private const val LANDSCAPE_SEARCH_WIDTH_FRACTION = .28f
 private val LANDSCAPE_SEARCH_MIN_WIDTH = 160.dp
 private val LANDSCAPE_SEARCH_MAX_WIDTH = 280.dp
 
-/** Filter chips in display order; [LibraryPage] shows the ones the library has games for. */
+/** Filter chips in display order. */
 private val LibraryChipEngines =
     listOf(
         EngineType.KIRIKIRI,

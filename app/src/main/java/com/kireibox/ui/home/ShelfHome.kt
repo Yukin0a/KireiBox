@@ -13,14 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,7 +48,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -68,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kireibox.data.Game
+import com.kireibox.data.playState
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.LocalNsfwBlurEnabled
@@ -211,6 +209,7 @@ private fun bookInfos(
             total = games.size,
             share = if (longest > 0L) g.totalPlayTime.toFloat() / longest else 0f,
             longestLabel = ShelfPlayLabels.longest(longest),
+            state = g.playState,
         )
     }
 }
@@ -271,6 +270,7 @@ internal fun ShelfHome(
             selected = game,
             caption = caption,
             textColor = textColor,
+            colors = colors,
             dark = dark,
             reducedMotion = reducedMotion,
             onOpenDetails = actions.selectedGame,
@@ -404,15 +404,15 @@ internal fun ShelfHome(
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
         val landscapeView = widthPx > heightPx
-        // Landscape: an info panel on the left, the shelf centred in the rest.
-        val panelWidth = maxWidth * ShelfHeaderMetrics.PANEL_FRACTION
+        // Landscape: the text block on the left, the shelf centred in the rest (ShelfLandscape.kt).
+        val panelWidth = maxWidth * ShelfLandscapeLayout.PANEL_FRACTION
         val topRoomPx =
             with(density) {
-                (safeDrawingPadding.calculateTopPadding() + if (landscapeView) ShelfHeaderMetrics.LANDSCAPE_TOP else ShelfHeaderMetrics.HEADER).toPx()
+                (safeDrawingPadding.calculateTopPadding() + if (landscapeView) ShelfLandscapeLayout.TOP else ShelfHeaderMetrics.HEADER).toPx()
             }
         val bottomRoomPx =
-            with(density) { (bottomContentPadding + if (landscapeView) ShelfHeaderMetrics.LANDSCAPE_BOTTOM else ShelfHeaderMetrics.CONTROLS).toPx() }
-        val shelfCenterX = with(density) { (panelWidth.toPx() + (widthPx - gutterRight.toPx())) / 2f / widthPx }
+            with(density) { (bottomContentPadding + if (landscapeView) ShelfLandscapeLayout.BOTTOM else ShelfHeaderMetrics.CONTROLS).toPx() }
+        val shelfCenterX = ShelfLandscapeLayout.SHELF_CENTER_X
         val frame =
             remember(widthPx, heightPx, topRoomPx, bottomRoomPx, shelfCenterX) {
                 if (landscapeView) {
@@ -686,50 +686,27 @@ internal fun ShelfHome(
         // While the search keyboard is up the controls would ride up over the books: they wait below it.
         val imeUp = WindowInsets.ime.getBottom(density) > 0
         if (landscapeView) {
-            // A soft wash behind the panel, so spines sliding under it never fight the title.
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .width(panelWidth + 48.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to (if (dark) Color.Black.copy(alpha = .45f) else Color.White.copy(alpha = .55f)),
-                            .7f to (if (dark) Color.Black.copy(alpha = .3f) else Color.White.copy(alpha = .35f)),
-                            1f to Color.Transparent,
-                        ),
-                    ),
-            )
-            // The panel: one centred stack — caption, title, play line, filmstrip, start — in the
-            // middle of the height the dock leaves.
-            Column(
-                Modifier
-                    .fillMaxHeight()
-                    .width(panelWidth)
-                    .padding(
+            ShelfLandscapeChrome(
+                browse = browse,
+                selected = games[selected],
+                caption = caption,
+                textColor = textColor,
+                colors = colors,
+                dark = dark,
+                reducedMotion = reducedMotion,
+                insets =
+                    ShelfLandscapeInsets(
+                        panelWidth = panelWidth,
                         start = gutterLeft,
-                        end = 12.dp,
-                        top = safeDrawingPadding.calculateTopPadding() + 12.dp,
-                        bottom = bottomContentPadding + 12.dp,
-                    ).testTag("shelf-landscape-panel"),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ShelfCaption(caption, textColor, centered = true)
-                ShelfTitleBlock(browse, games[selected], textColor, reducedMotion, actions.selectedGame, centered = true, modifier = Modifier.fillMaxWidth())
-                if (!imeUp) {
-                    Spacer(Modifier.height(22.dp))
-                    strip(Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(16.dp))
-                    start()
-                }
-            }
-            ShelfOverviewButton(
-                textColor,
-                dark,
-                { overview = true },
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = gutterRight, top = safeDrawingPadding.calculateTopPadding() + ShelfHeaderMetrics.TOP_PAD),
+                        end = gutterRight,
+                        top = with(density) { topRoomPx.toDp() },
+                        bottom = with(density) { bottomRoomPx.toDp() },
+                        overviewTop = safeDrawingPadding.calculateTopPadding() + ShelfHeaderMetrics.TOP_PAD,
+                    ),
+                showStart = !imeUp,
+                onOpenDetails = actions.selectedGame,
+                onOpenOverview = { overview = true },
+                start = start,
             )
         } else {
             header(games[selected], caption)

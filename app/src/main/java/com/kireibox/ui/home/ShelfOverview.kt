@@ -64,18 +64,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kireibox.data.Game
+import com.kireibox.data.GamePlayState
+import com.kireibox.data.playState
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiMenu
 import com.kireibox.ui.common.KireiMenuItem
 import com.kireibox.ui.common.KireiMenuItemSpec
 import com.kireibox.ui.common.KireiSearchField
 import com.kireibox.ui.common.KireiSearchFieldOptions
+import com.kireibox.ui.common.PlayStateGlyph
 import com.kireibox.ui.library.LibraryCoverArt
 import com.kireibox.ui.library.LibraryOverviewPolicy
 import kotlinx.coroutines.launch
 
 // 书架总览：一屏看到书架上的全部封面（跟随当前的排序、筛选与搜索），按排序分组，
-// 顶部的分组条一点就跳过去；点封面回到书架上的那本书，长按看详情。
+// 顶部的分组条一点就跳过去；点封面回到书架上的那本书，长按看详情（界面上不再写出这句提示）。
 
 /** Grid position of each section header: headers take a full row, so they shift the books after them. */
 internal fun overviewHeaderIndex(
@@ -143,10 +146,18 @@ internal fun ShelfOverview(
                     options = KireiSearchFieldOptions(placeholder = "搜索书名", focusRequester = focus, onSearch = { focusManager.clearFocus() }),
                 )
             } else {
-                Column(Modifier.weight(1f)) {
-                    Text("全部书目", color = textColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    val count = if (games.size == totalCount) "$totalCount 款" else "${games.size} / $totalCount 款"
-                    Text("$count · 点封面回到书架，长按看详情", color = textColor.copy(alpha = .55f), fontSize = 12.sp, maxLines = 1)
+                Row(Modifier.weight(1f)) {
+                    Text("全部书目", color = textColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
+                    // Only a narrowed list says how many it shows.
+                    if (games.size != totalCount) {
+                        Text(
+                            "${games.size} / $totalCount",
+                            color = textColor.copy(alpha = .55f),
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            modifier = Modifier.alignByBaseline().padding(start = 8.dp),
+                        )
+                    }
                 }
                 Box(
                     Modifier
@@ -308,13 +319,17 @@ internal fun ShelfOverview(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            overviewMeta(game, now),
-                            color = textColor.copy(alpha = .5f),
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PlayStateGlyph(game.playState, colors, size = 9.dp)
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                overviewMeta(game, now),
+                                color = textColor.copy(alpha = .5f),
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -322,7 +337,7 @@ internal fun ShelfOverview(
     }
 }
 
-/** "Kirikiri · 12 小时" / "ONScripter · 没玩过" under each cover. */
+/** "Kirikiri · 12 小时" / "ONScripter · 未玩" / "Kirikiri · 已通关" under each cover, after its mark. */
 private fun overviewMeta(
     game: Game,
     nowMs: Long,
@@ -330,9 +345,9 @@ private fun overviewMeta(
     val engine = game.engine?.takeIf { it != com.kireibox.data.EngineType.UNKNOWN }?.displayName
     val play =
         when {
+            game.playState != GamePlayState.PLAYING -> game.playState.label
             game.totalPlayTime > 0L -> LibraryOverviewPolicy.compactPlayTime(game.totalPlayTime)
-            game.lastPlayedAt > 0L -> com.kireibox.ui.library.LibraryLastPlayedLabel.of(game.lastPlayedAt, nowMs)
-            else -> "没玩过"
+            else -> com.kireibox.ui.library.LibraryLastPlayedLabel.of(game.lastPlayedAt, nowMs)
         }
     return listOfNotNull(engine, play).joinToString(" · ")
 }

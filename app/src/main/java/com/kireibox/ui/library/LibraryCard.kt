@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -64,8 +67,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.EngineType
 import com.kireibox.data.Game
+import com.kireibox.data.GamePlayState
 import com.kireibox.data.YukiSettingsStore
 import com.kireibox.data.displayTitle
+import com.kireibox.data.playState
 import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.CoverDecodePolicy
 import com.kireibox.ui.common.CoverImageRole
@@ -83,6 +88,7 @@ import com.kireibox.ui.common.KireiSkeleton
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTokens
 import com.kireibox.ui.common.LocalNsfwBlurEnabled
+import com.kireibox.ui.common.PlayStateGlyph
 import com.kireibox.ui.common.kireiApplyTilt
 import com.kireibox.ui.common.kireiDrawPressGlint
 import com.kireibox.ui.common.kireiE2Shadow
@@ -263,6 +269,8 @@ internal fun GameCard(
                     KireiBadge(customOrderPosition.toString(), colors, tone = KireiBadgeTone.ACCENT)
                 }
                 if (game.favorite) LibraryCoverBadge(Icons.Rounded.Favorite, "已收藏", small)
+                // Only 已通关 earns a mark on the art; the line under the title carries all three.
+                if (game.playState == GamePlayState.CLEARED) LibraryCoverBadge(Icons.Rounded.TaskAlt, "已通关", small)
                 if (nsfwBlurred) LibraryCoverBadge(Icons.Rounded.VisibilityOff, "已模糊", small)
             }
             if (editMode) LibraryRemoveButton(colors, small, Modifier.align(Alignment.TopEnd), onRemove)
@@ -278,14 +286,23 @@ internal fun GameCard(
         // Four columns and more: the title alone; a play line that narrow is only an ellipsis.
         if (density != LibraryCardDensity.MINI) {
             val now = remember { System.currentTimeMillis() }
-            Text(
-                "$engineLabel · ${LibraryLastPlayedLabel.of(game.lastPlayedAt, now)}",
-                color = colors.secondary,
-                style = if (small) AppleTypography.labelMedium else AppleTypography.labelLarge,
-                modifier = Modifier.padding(top = 2.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val state = game.playState
+            val stateLine =
+                when (state) {
+                    GamePlayState.PLAYING -> LibraryLastPlayedLabel.of(game.lastPlayedAt, now)
+                    else -> state.label
+                }
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlayStateGlyph(state, colors, size = if (small) 9.dp else 10.dp)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    "$engineLabel · $stateLine",
+                    color = colors.secondary,
+                    style = if (small) AppleTypography.labelMedium else AppleTypography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

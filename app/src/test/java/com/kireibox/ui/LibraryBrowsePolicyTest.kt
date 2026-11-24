@@ -51,7 +51,7 @@ class LibraryBrowsePolicyTest {
         assertTrue(card.contains("LibraryLastPlayedLabel.of(game.lastPlayedAt, now)"))
         assertTrue(
             "the meta line stays on one line",
-            Regex("""LibraryLastPlayedLabel\.of\(game\.lastPlayedAt, now\)}",[\s\S]{0,240}?maxLines = 1,\s*overflow = TextOverflow\.Ellipsis""").containsMatchIn(card)
+            Regex(""""\${'$'}engineLabel · \${'$'}stateLine",[\s\S]{0,240}?maxLines = 1,\s*overflow = TextOverflow\.Ellipsis""").containsMatchIn(card)
         )
     }
 

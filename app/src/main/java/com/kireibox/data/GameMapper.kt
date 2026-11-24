@@ -134,6 +134,7 @@ internal object GameMapper {
         val s = status.trim().lowercase(Locale.ROOT)
         if (s == "completed" || s == "played" || s == "done") return "completed"
         if (s == "playing" || s == "current") return "playing"
+        if (s == GamePlayState.UNSTARTED) return GamePlayState.UNSTARTED
         return "unplayed"
     }
 

@@ -23,6 +23,13 @@ class ExpandingSheetStopsTest {
         assertEquals(peek, ExpandingSheetStops.target(peek + 200f, 0f, peek, window), 0f)
     }
 
+    @Test fun aTallSheetClosesAfterAFifthOfTheWindow() {
+        // Peeking at 88%: 30% of the sheet would be over a quarter of the screen.
+        val tall = 240f
+        assertEquals(window, ExpandingSheetStops.target(tall + 420f, 0f, tall, window), 0f)
+        assertEquals(tall, ExpandingSheetStops.target(tall + 300f, 0f, tall, window), 0f)
+    }
+
     @Test fun expansionRunsFromThePeekToTheTop() {
         assertEquals(0f, ExpandingSheetStops.expansion(peek, peek), 0f)
         assertEquals(.5f, ExpandingSheetStops.expansion(peek / 2, peek), .001f)

@@ -5,10 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.kireibox.data.GamePlayState
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -30,6 +32,8 @@ internal data class ShelfBookInfo(
     /** Share of the longest play time on the shelf, 0..1. */
     val share: Float,
     val longestLabel: String,
+    /** 未玩 / 在玩 / 已通关, printed on the obi as a stamp. */
+    val state: GamePlayState = GamePlayState.UNPLAYED,
 )
 
 internal class ShelfTextures(
@@ -113,6 +117,7 @@ internal object ShelfTexturePainter {
     private val serif = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
     private val mono = Typeface.MONOSPACE
     private val sansLight = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    private val sansMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     fun paint(
         info: ShelfBookInfo,
@@ -337,7 +342,7 @@ internal object ShelfTexturePainter {
         return bmp
     }
 
-    /** The obi: big number + rank, a share-of-longest bar, last played + longest on the shelf. */
+    /** The obi: big number + the play-state stamp, a share-of-longest bar, last played + longest on the shelf. */
     private fun obi(
         c: Canvas,
         info: ShelfBookInfo,
@@ -352,8 +357,7 @@ internal object ShelfTexturePainter {
         c.drawText(info.playNumber, padX, y, big)
         val unit = text(ink.ink, .58f * em, serifBold)
         c.drawText(info.playUnit, padX + big.measureText(info.playNumber) + .3f * em, y, unit)
-        val rank = text(ink.sub, .34f * em, mono, .2f).apply { textAlign = Paint.Align.RIGHT }
-        c.drawText("No.${info.rank} / ${info.total}", w - padX, y, rank)
+        obiStamp(c, info.state, ink, w - padX, y - big.textSize * .3f, em)
         y += .55f * em
         val trackH = .18f * em
         val track = RectF(padX, y, w - padX, y + trackH)
@@ -365,6 +369,67 @@ internal object ShelfTexturePainter {
         c.drawText("上次游玩 ${info.lastPlayed}", padX, y, small)
         small.textAlign = Paint.Align.RIGHT
         c.drawText("书架最长 ${info.longestLabel}", w - padX, y, small)
+    }
+
+    /**
+     * The play state, right-aligned on the obi's first line like a printed stamp: the app's ring
+     * mark (empty / half / filled with a tick) in the band's ink, 在玩 in the cover's accent, and
+     * its word beside it. [right] is the stamp's right edge, [cy] its vertical centre.
+     */
+    private fun obiStamp(
+        c: Canvas,
+        state: GamePlayState,
+        ink: ShelfInk,
+        right: Float,
+        cy: Float,
+        em: Float,
+    ) {
+        val word = text(if (state == GamePlayState.UNPLAYED) ink.sub else ink.ink, .4f * em, sansMedium, .12f).apply { textAlign = Paint.Align.RIGHT }
+        c.drawText(state.label, right, cy + word.textSize * .36f, word)
+        val d = .46f * em
+        val stroke = d * .13f
+        val cx = right - word.measureText(state.label) - .22f * em - d / 2f
+        val r = d / 2f - stroke / 2f
+        val tint =
+            when (state) {
+                GamePlayState.UNPLAYED -> ink.sub
+                GamePlayState.PLAYING -> ink.accent
+                GamePlayState.CLEARED -> ink.ink
+            }
+        val ring =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = tint
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+            }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tint }
+        when (state) {
+            GamePlayState.UNPLAYED -> c.drawCircle(cx, cy, r, ring)
+            GamePlayState.PLAYING -> {
+                c.drawCircle(cx, cy, r, ring)
+                val inner = r - stroke * .9f
+                c.drawArc(RectF(cx - inner, cy - inner, cx + inner, cy + inner), -90f, 180f, true, fill)
+            }
+            GamePlayState.CLEARED -> {
+                c.drawCircle(cx, cy, d / 2f, fill)
+                val tick =
+                    Path().apply {
+                        moveTo(cx - d * .21f, cy + d * .01f)
+                        lineTo(cx - d * .05f, cy + d * .17f)
+                        lineTo(cx + d * .23f, cy - d * .15f)
+                    }
+                c.drawPath(
+                    tick,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = ink.label
+                        style = Paint.Style.STROKE
+                        strokeWidth = d * .13f
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    },
+                )
+            }
+        }
     }
 
     // ---------------------------------------------------------------- spine

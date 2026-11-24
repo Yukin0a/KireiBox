@@ -129,7 +129,8 @@ class PlaySessionRepository(
             }
             // Keep the increment in SQL so a stale Game object cannot overwrite it.
             db.execSQL(
-                "UPDATE games SET total_play_time = total_play_time + ?, last_played_at = MAX(IFNULL(last_played_at,0), ?), updated_at = ? WHERE id = ?",
+                "UPDATE games SET total_play_time = total_play_time + ?, last_played_at = MAX(IFNULL(last_played_at,0), ?), updated_at = ?, " +
+                    "play_status = CASE WHEN play_status = '${GamePlayState.UNSTARTED}' THEN '${GamePlayState.AUTO}' ELSE play_status END WHERE id = ?",
                 arrayOf<Any>(duration, end, end, gameId),
             )
             GameMapper.ensureSingleChangedRow(db, "结算游玩会话时找不到游戏: $gameId")
@@ -192,7 +193,8 @@ class PlaySessionRepository(
                 throw IllegalStateException("结算游玩会话失败: $sessionId")
             }
             db.execSQL(
-                "UPDATE games SET total_play_time=total_play_time+?,last_played_at=MAX(IFNULL(last_played_at,0),?),updated_at=? WHERE id=?",
+                "UPDATE games SET total_play_time=total_play_time+?,last_played_at=MAX(IFNULL(last_played_at,0),?),updated_at=?, " +
+                    "play_status = CASE WHEN play_status = '${GamePlayState.UNSTARTED}' THEN '${GamePlayState.AUTO}' ELSE play_status END WHERE id=?",
                 arrayOf<Any>(duration, safeEnd, safeEnd, gameId),
             )
             GameMapper.ensureSingleChangedRow(db, "结算游玩会话时找不到游戏: $gameId")
@@ -341,7 +343,8 @@ class PlaySessionRepository(
                 throw IllegalStateException("写入手动游玩记录失败: $gameId")
             }
             db.execSQL(
-                "UPDATE games SET total_play_time = total_play_time + ?, last_played_at = MAX(IFNULL(last_played_at,0), ?), updated_at = ? WHERE id = ?",
+                "UPDATE games SET total_play_time = total_play_time + ?, last_played_at = MAX(IFNULL(last_played_at,0), ?), updated_at = ?, " +
+                    "play_status = CASE WHEN play_status = '${GamePlayState.UNSTARTED}' THEN '${GamePlayState.AUTO}' ELSE play_status END WHERE id = ?",
                 arrayOf<Any>(duration, safeEnd, now, gameId),
             )
             GameMapper.ensureSingleChangedRow(db, "累计手动游玩时长时找不到游戏: $gameId")

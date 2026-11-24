@@ -85,7 +85,7 @@ internal data class ShelfFrame(
             centerX: Float,
             topPx: Float,
             bottomPx: Float,
-        ): ShelfFrame = fit(LANDSCAPE.copy(centerX = centerX), widthPx, heightPx, topPx, bottomPx, 1.05f)
+        ): ShelfFrame = fit(LANDSCAPE.copy(centerX = centerX), widthPx, heightPx, topPx, bottomPx, ShelfLandscapeLayout.MAX_SCALE)
 
         private fun fit(
             base: ShelfFrame,

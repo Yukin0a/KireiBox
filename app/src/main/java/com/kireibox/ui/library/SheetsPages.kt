@@ -72,6 +72,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.kireibox.data.EngineType
 import com.kireibox.data.Game
 import com.kireibox.data.displayTitle
+import com.kireibox.data.playState
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
@@ -105,6 +106,8 @@ import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTextField
 import com.kireibox.ui.common.KireiTextFieldOptions
 import com.kireibox.ui.common.KireiTileColor
+import com.kireibox.ui.common.PlayStatePicker
+import com.kireibox.ui.common.PlayStatePickerPadding
 import com.kireibox.ui.common.ResponsiveLayoutPolicy
 import com.kireibox.ui.common.SystemBarVisibilityPolicy
 import com.kireibox.ui.home.GameCoverArtwork
@@ -504,6 +507,9 @@ internal fun GameActionSheet(
             }
         }
         SheetRowGroup(colors, title = "游玩记录") {
+            item {
+                PlayStatePicker(game.playState, colors, PlayStatePickerPadding) { viewModel.mutations.setPlayState(game, it) }
+            }
             item {
                 val played = LibraryOverviewPolicy.clockParts(game.totalPlayTime).joinToString(" ") { "${it.first} ${it.second}" }.ifEmpty { "未游玩" }
                 SheetActionRow(Icons.Rounded.Schedule, "游玩时长", played, colors) {

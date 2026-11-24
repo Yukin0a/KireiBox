@@ -32,7 +32,7 @@ data class Game
         @JvmField var launchTarget: String? = null,
         @JvmField var description: String? = null,
         @JvmField var tags: String? = null,
-        // unplayed / playing / completed
+        // unplayed (auto) / playing / completed / unstarted — see GamePlayState
         @JvmField var playStatus: String = "unplayed",
         @JvmField var totalPlayTime: Long = 0L,
         @JvmField var lastPlayedAt: Long = 0L,

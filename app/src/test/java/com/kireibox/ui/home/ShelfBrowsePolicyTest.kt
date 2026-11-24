@@ -30,7 +30,7 @@ class ShelfBrowsePolicyTest {
 
     @Test fun filtersCombineWithEngineAndSearch() {
         assertEquals(listOf(2L), ids(filter = ShelfFilter.FAVORITE))
-        assertEquals(listOf(3L, 1L), ids(filter = ShelfFilter.PLAYED))
+        assertEquals(listOf(3L, 1L), ids(filter = ShelfFilter.PLAYING))
         assertEquals(listOf(2L), ids(filter = ShelfFilter.UNPLAYED))
         assertEquals(listOf(3L, 1L), ids(engine = EngineType.KIRIKIRI))
         assertEquals(listOf(3L), ids(engine = EngineType.KIRIKIRI, query = "gam"))

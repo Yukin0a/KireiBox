@@ -4,6 +4,7 @@ import com.kireibox.data.EngineType
 import com.kireibox.data.ExternalShortcutIdentity
 import com.kireibox.data.Game
 import com.kireibox.data.GameLibraryOrdering
+import com.kireibox.data.GamePlayState
 import com.kireibox.data.GameRepository
 import com.kireibox.data.YukiSettingsStore
 import com.kireibox.ui.ExternalShortcutPickerUi
@@ -45,6 +46,36 @@ internal class KireiLibraryMutationController(
                     } else {
                         mutableState.value.withNotice(result.exceptionOrNull()?.message ?: "保存 NSFW 封面设置失败", NoticeTone.ERROR)
                     }
+            }
+        }
+    }
+
+    /** 未玩 / 在玩 / 已通关, picked in the game's sheet; the sheet stays open on the updated game. */
+    fun setPlayState(
+        game: Game,
+        state: GamePlayState,
+    ) {
+        if (game.id <= 0L) return
+        val stored = GamePlayState.storedFor(game, state)
+        if (stored == game.playStatus) return
+        val updated = game.copy(playStatus = stored, updatedAt = System.currentTimeMillis())
+
+        // Optimistic: the marker moves under the finger; a failed save puts the old game back.
+        fun apply(g: Game) {
+            mutableState.value =
+                mutableState.value.copy(
+                    games = mutableState.value.games.map { if (it.id == g.id) g else it },
+                    selectedGame = mutableState.value.selectedGame?.let { if (it.id == g.id) g else it },
+                )
+        }
+        apply(updated)
+        scope.launch(Dispatchers.IO) {
+            val saved = runCatching { repository.update(updated) == 1 }.getOrDefault(false)
+            if (!saved) {
+                withContext(Dispatchers.Main) {
+                    apply(game)
+                    mutableState.value = mutableState.value.withNotice("游玩状态保存失败", NoticeTone.ERROR)
+                }
             }
         }
     }

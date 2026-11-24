@@ -1,6 +1,7 @@
 package com.kireibox.ui.common
 
 import android.os.Build
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -43,6 +45,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -68,8 +71,11 @@ internal object ExpandingSheetStops {
     /** How far (in seconds of the release velocity) a fling is projected ahead. */
     private const val PROJECTION_S = .18f
 
-    /** Pulled this share of the peek height below the peek stop, the sheet closes. */
+    /** Pulled this share of the peek height below the peek stop, the sheet closes… */
     const val DISMISS_SHARE = .3f
+
+    /** …or this share of the window, whichever is less: a tall sheet need not be dragged half off. */
+    const val DISMISS_WINDOW_SHARE = .2f
 
     fun target(
         top: Float,
@@ -80,7 +86,7 @@ internal object ExpandingSheetStops {
         val projected = top + velocityY * PROJECTION_S
         val peekHeight = windowHeight - peekTop
         return when {
-            projected > peekTop + peekHeight * DISMISS_SHARE -> windowHeight
+            projected > peekTop + minOf(peekHeight * DISMISS_SHARE, windowHeight * DISMISS_WINDOW_SHARE) -> windowHeight
             projected < peekTop / 2f -> 0f
             else -> peekTop
         }
@@ -189,12 +195,19 @@ internal fun KireiExpandingSheet(
             val top = remember { Animatable(windowHeight) }
             val closing = remember { booleanArrayOf(false) }
             val dragging = remember { booleanArrayOf(false) }
+            // Where the finger has taken the top edge. Each drag step snaps the sheet to this absolute
+            // value: a snap launched per step can be cancelled by the next before it applies, and
+            // adding deltas to top.value then lost those steps (the sheet trailed the finger and a
+            // pull to mid-screen fell short of closing). The fling velocity is tracked on it too.
+            val finger = remember { floatArrayOf(0f) }
+            val tracker = remember { VelocityTracker() }
             val expansion by remember { derivedStateOf { ExpandingSheetStops.expansion(top.value, peekTop) } }
             val full by remember { derivedStateOf { expansion >= .999f } }
             val showBack by remember { derivedStateOf { expansion > .02f } }
             LaunchedEffect(full) { if (full) haptics.tick() }
 
-            fun settle(velocityY: Float) {
+            fun settle(reported: Float) {
+                val velocityY = if (dragging[0]) tracker.calculateVelocity().y else reported
                 dragging[0] = false
                 scope.launch {
                     val target = ExpandingSheetStops.target(top.value, velocityY, peekTop, windowHeight)
@@ -218,8 +231,15 @@ internal fun KireiExpandingSheet(
             }
 
             fun dragBy(dy: Float) {
-                dragging[0] = true
-                scope.launch { top.snapTo((top.value + dy).coerceIn(0f, windowHeight)) }
+                if (!dragging[0]) {
+                    dragging[0] = true
+                    finger[0] = top.value
+                    tracker.resetTracking()
+                }
+                finger[0] = (finger[0] + dy).coerceIn(0f, windowHeight)
+                tracker.addPosition(SystemClock.uptimeMillis(), Offset(0f, finger[0]))
+                val to = finger[0]
+                scope.launch { top.snapTo(to) }
             }
             // Rise to the peek once the content is measured; follow the peek when the content changes
             // or the window is resized (rotation), and stay a page if it is one.
@@ -326,7 +346,12 @@ internal fun KireiExpandingSheet(
                         onBack = ::close,
                     )
                     CompositionLocalProvider(LocalKireiListDivider provides false) {
-                        Column(Modifier.fillMaxWidth().weight(1f, fill = false), content = content)
+                        // The content keeps the peek's column as the sheet opens into a page: on a wide
+                        // (landscape) window only the surface grows, the rows do not stretch across it.
+                        Column(
+                            Modifier.align(Alignment.CenterHorizontally).widthIn(max = maxPeekWidth).fillMaxWidth().weight(1f, fill = false),
+                            content = content,
+                        )
                     }
                 }
             }

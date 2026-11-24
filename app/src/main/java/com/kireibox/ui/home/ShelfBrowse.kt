@@ -47,8 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kireibox.data.EngineType
 import com.kireibox.data.Game
+import com.kireibox.data.GamePlayState
 import com.kireibox.data.GameSearchIndex
 import com.kireibox.data.GameTitles
+import com.kireibox.data.playState
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.PlayStateGlyph
 import com.kireibox.ui.library.LibraryOverviewPolicy
 import com.kireibox.ui.library.LibraryOverviewSort
 import java.text.Collator
@@ -66,8 +70,9 @@ internal enum class ShelfSort(val label: String) {
 internal enum class ShelfFilter(val label: String) {
     ALL("全部"),
     FAVORITE("收藏"),
-    PLAYED("玩过"),
-    UNPLAYED("没玩过"),
+    PLAYING("在玩"),
+    CLEARED("已通关"),
+    UNPLAYED("未玩"),
 }
 
 /** Which books the shelf shows and in what order; pure so it can be tested. */
@@ -137,8 +142,8 @@ internal object ShelfBrowsePolicy {
             browse.filter.takeIf { it != ShelfFilter.ALL }?.label,
             browse.engine?.displayName,
             browse.query.takeIf { it.isNotBlank() }?.let { "“${it.trim()}”" },
-            // The play line under the title already says 还没玩过.
-            section?.takeIf { it != "还没玩过" },
+            // The play line under the title already says 未玩.
+            section?.takeIf { it != "未玩" },
         ).joinToString("  ·  ")
 
     fun titleOf(game: Game): String = displayTitle(game.title)
@@ -188,7 +193,7 @@ internal object ShelfBrowsePolicy {
         val hour = 3_600_000L
         return when (sort) {
             ShelfSort.RECENT -> {
-                if (game.lastPlayedAt <= 0L) return "还没玩过"
+                if (game.lastPlayedAt <= 0L) return "未玩"
                 val days = daysBetween(game.lastPlayedAt, nowMs)
                 when {
                     days <= 0L -> "今天"
@@ -204,7 +209,7 @@ internal object ShelfBrowsePolicy {
                     game.totalPlayTime >= 5 * hour -> "5 – 20 小时"
                     game.totalPlayTime >= hour -> "1 – 5 小时"
                     game.totalPlayTime > 0L -> "不到 1 小时"
-                    else -> "还没玩过"
+                    else -> "未玩"
                 }
             ShelfSort.TITLE -> initial(titleOf(game))
             ShelfSort.ADDED -> {
@@ -251,8 +256,9 @@ internal object ShelfBrowsePolicy {
         when (this) {
             ShelfFilter.ALL -> true
             ShelfFilter.FAVORITE -> g.favorite
-            ShelfFilter.PLAYED -> played(g)
-            ShelfFilter.UNPLAYED -> !played(g)
+            ShelfFilter.PLAYING -> g.playState == GamePlayState.PLAYING
+            ShelfFilter.CLEARED -> g.playState == GamePlayState.CLEARED
+            ShelfFilter.UNPLAYED -> g.playState == GamePlayState.UNPLAYED
         }
 }
 
@@ -272,13 +278,6 @@ internal object ShelfHeaderMetrics {
 
     /** Filmstrip, its gap, the start button and the gap under it. */
     val CONTROLS = 70.dp + 16.dp + 48.dp + 16.dp + 10.dp
-
-    /** Landscape: share of the width the info panel takes; the shelf is centred in the rest. */
-    const val PANEL_FRACTION = .4f
-
-    /** Landscape: room above the shelf (the overview button's row) and below it (above the dock). */
-    val LANDSCAPE_TOP = TOP_PAD + 40.dp
-    val LANDSCAPE_BOTTOM = 14.dp
 
     /** Headers and the filmstrip stop growing here on tablets and unfolded screens. */
     val MAX_COLUMN = 560.dp
@@ -334,6 +333,7 @@ internal fun ShelfBrowseHeader(
     selected: Game?,
     caption: String,
     textColor: Color,
+    colors: KireiColors,
     dark: Boolean,
     reducedMotion: Boolean,
     onOpenDetails: (Game) -> Unit,
@@ -343,7 +343,7 @@ internal fun ShelfBrowseHeader(
     Column(modifier) {
         ShelfCaption(caption, textColor, centered = false)
         Row(verticalAlignment = Alignment.Top) {
-            ShelfTitleBlock(browse, selected, textColor, reducedMotion, onOpenDetails, centered = false, modifier = Modifier.weight(1f))
+            ShelfTitleBlock(browse, selected, textColor, colors, reducedMotion, onOpenDetails, centered = false, modifier = Modifier.weight(1f))
             // Centred on the title's first line, so button and title read as one row.
             Box(Modifier.padding(start = 12.dp).height(ShelfHeaderMetrics.TITLE_LINE), contentAlignment = Alignment.Center) {
                 ShelfOverviewButton(textColor, dark, onOpenOverview, Modifier.wrapContentHeight(unbounded = true))
@@ -379,10 +379,13 @@ internal fun ShelfTitleBlock(
     browse: ShelfBrowseState,
     selected: Game?,
     textColor: Color,
+    colors: KireiColors,
     reducedMotion: Boolean,
     onOpenDetails: (Game) -> Unit,
     centered: Boolean,
     modifier: Modifier = Modifier,
+    /** Landscape's hero title: a size up, beside the book instead of above it. */
+    large: Boolean = false,
 ) {
     AnimatedContent(
         targetState = selected,
@@ -416,8 +419,8 @@ internal fun ShelfTitleBlock(
                     color = textColor,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 23.sp,
-                    lineHeight = 29.sp,
+                    fontSize = if (large) 30.sp else 23.sp,
+                    lineHeight = if (large) 37.sp else 29.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = align,
@@ -429,8 +432,11 @@ internal fun ShelfTitleBlock(
                         Icon(Icons.Rounded.Star, contentDescription = "已收藏", tint = Color(0xFFE8B64A), modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                     }
+                    val state = game.playState
+                    PlayStateGlyph(state, colors, size = 11.dp)
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        ShelfBrowsePolicy.meta(game),
+                        "${state.label}  ·  ${ShelfBrowsePolicy.meta(game)}",
                         color = textColor.copy(alpha = .6f),
                         fontSize = 12.5.sp,
                         maxLines = 1,
