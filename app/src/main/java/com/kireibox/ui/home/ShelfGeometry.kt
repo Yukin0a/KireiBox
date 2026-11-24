@@ -201,6 +201,12 @@ internal object ShelfMotion {
         timeSec: Float,
         reducedMotion: Boolean,
         focus: Float = 1f,
+        /**
+         * Extra room (design px) the books left of the chosen one move aside. The pulled-out book
+         * turns its cover towards them; on a wide landscape screen they step out from behind it,
+         * so both neighbours stay in view.
+         */
+        spread: Float = 0f,
     ): ShelfPose {
         val d = index - pos
         val a = nearness(index, pos, focus)
@@ -211,7 +217,7 @@ internal object ShelfMotion {
         val tanY = tan(Math.toRadians(ShelfModel.RIG_ROT_Y.toDouble())).toFloat()
         // The sideways glide that brings the book back to the centre of the view happens only in
         // phase 2, when the book is in front of the row.
-        val x = index * ShelfModel.GAP + d.coerceIn(-1f, 1f) * ShelfModel.PART - tanY * out * p2
+        val x = index * ShelfModel.GAP + d.coerceIn(-1f, 1f) * ShelfModel.PART - tanY * out * p2 + (-d).coerceIn(0f, 1f) * -spread
         val bob = if (reducedMotion) 0f else p2 * sin(timeSec * 1.3f) * 1.8f
         val sway = if (reducedMotion) 0f else p2 * sin(timeSec * .9f + .7f) * 1.5f
         // Standing books: a hair out of line in depth and angle. Fades as the book is picked.

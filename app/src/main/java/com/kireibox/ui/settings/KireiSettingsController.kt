@@ -35,6 +35,12 @@ internal class KireiSettingsController(
         library.refreshSettings()
     }
 
+    fun setHideTitleTags(value: Boolean) {
+        settings.putBoolean(com.kireibox.data.YukiSettingsStore.KEY_HIDE_TITLE_TAGS, value)
+        com.kireibox.data.GameTitles.stripTags = value
+        library.reload()
+    }
+
     fun setAutoScanOnStartup(value: Boolean) {
         settings.putBoolean(com.kireibox.data.YukiSettingsStore.KEY_AUTO_SCAN_ON_STARTUP, value)
         library.refreshSettings()

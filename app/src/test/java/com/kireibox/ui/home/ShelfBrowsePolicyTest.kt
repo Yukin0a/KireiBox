@@ -46,12 +46,20 @@ class ShelfBrowsePolicyTest {
         assertEquals("ONScripter", ShelfBrowsePolicy.meta(games[1]))
     }
 
+    @Test fun titlesKeepTheirTagsUnlessTheSettingIsOn() {
+        // 隐藏名称前的标签 is off by default: the folder name shows as it is.
+        assertEquals("【KR】寄宿之恋", com.kireibox.data.GameTitles.display("【KR】寄宿之恋", strip = false))
+        assertEquals("寄宿之恋", com.kireibox.data.GameTitles.display("【KR】寄宿之恋", strip = true))
+    }
+
     @Test fun displayTitleDropsLeadingReleaseTags() {
+        com.kireibox.data.GameTitles.stripTags = true
         assertEquals("密语-Silver Snow Sister", ShelfBrowsePolicy.displayTitle("(v45247)(CN)(TY)密语-Silver Snow Sister-"))
         assertEquals("寄宿之恋", ShelfBrowsePolicy.displayTitle("【KR】寄宿之恋"))
         assertEquals("9 nine 天色天歌天之音 2部", ShelfBrowsePolicy.displayTitle("9 nine 天色天歌天之音 2部"))
         assertEquals("[only tags]", ShelfBrowsePolicy.displayTitle("[only tags]"))
         assertEquals("未命名游戏", ShelfBrowsePolicy.displayTitle("  "))
+        com.kireibox.data.GameTitles.stripTags = false
     }
 
     @Test fun initialsUseLatinPinyinAndKana() {

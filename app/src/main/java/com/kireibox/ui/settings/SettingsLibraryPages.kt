@@ -137,6 +137,17 @@ internal fun LibrarySettings(
             )
         }
     }
+    KireiListGroup(colors, SettingsGroupSpacing, title = "显示") {
+        item {
+            SettingsToggleRow(
+                "隐藏名称前的标签",
+                state.settings?.hideTitleTags == true,
+                colors,
+                subtitle = "如 [KRKR]、(v1.2)、【汉化】",
+                onCheckedChange = viewModel.settings::setHideTitleTags,
+            )
+        }
+    }
     KireiListGroup(colors, SettingsGroupSpacing, title = "文件选择") {
         item { SwitchRow("使用内置文件浏览器", state.settings?.useBuiltinFileChooser != false, colors, viewModel.settings::setUseBuiltinFileChooser) }
     }

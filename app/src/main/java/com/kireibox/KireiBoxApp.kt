@@ -161,6 +161,8 @@ fun KireiBoxApp(
                 resolveMotionMode(context, settings?.motionMode ?: MotionMode.AUTO)
             }
         val reducedMotion = resolvedMotion == MotionMode.REDUCED
+        // 隐藏名称前的标签: titles read the setting through GameTitles (off by default).
+        com.kireibox.data.GameTitles.stripTags = settings?.hideTitleTags == true
         CompositionLocalProvider(
             LocalResolvedMotionMode provides resolvedMotion,
             LocalNsfwBlurEnabled provides (settings?.nsfwBlurEnabled != false),

@@ -384,8 +384,8 @@ internal fun ShelfTitleBlock(
     onOpenDetails: (Game) -> Unit,
     centered: Boolean,
     modifier: Modifier = Modifier,
-    /** Landscape's hero title: a size up, beside the book instead of above it. */
-    large: Boolean = false,
+    /** Landscape: the title on one line, so the shelf below keeps the height. */
+    oneLine: Boolean = false,
 ) {
     AnimatedContent(
         targetState = selected,
@@ -419,9 +419,9 @@ internal fun ShelfTitleBlock(
                     color = textColor,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (large) 30.sp else 23.sp,
-                    lineHeight = if (large) 37.sp else 29.sp,
-                    maxLines = 2,
+                    fontSize = 23.sp,
+                    lineHeight = 29.sp,
+                    maxLines = if (oneLine) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = align,
                     modifier = Modifier.testTag("shelf-title"),

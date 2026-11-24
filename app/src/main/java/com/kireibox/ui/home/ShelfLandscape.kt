@@ -4,60 +4,61 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kireibox.data.Game
 import com.kireibox.ui.common.KireiColors
 
-// 书架首页的横屏版式：一本书是主角，文字是它的说明。
+// 书架首页的横屏版式：书架居中，左右两边的书都看得见。
 //
-// The shelf sits right of centre and is drawn as large as the height allows, so the pulled-out
-// book is the one thing the eye lands on. Left of it, on the same horizontal axis as the book's
-// cover, a left-aligned editorial block: the caption, the title a size up, the play line and the
-// one 开始游戏 button. Nothing else: the shelf already shows the neighbouring books, so the
-// portrait filmstrip is left out.
+// The shelf is the page: centred and as large as the band between the header and the dock
+// allows, so the pulled-out book sits in the middle with its neighbours on both sides, ready to
+// be swiped or tapped. The words stay out of its way: one compact header line at the top (title,
+// play state, engine) with the overview button opposite, and 开始游戏 at the bottom-left, level
+// with the dock, where the thumb rests.
 
-/** How the landscape shelf divides the width; the geometry fit reads the same numbers. */
+/** How the landscape shelf divides the screen; the geometry fit reads the same numbers. */
 internal object ShelfLandscapeLayout {
-    /** Share of the width the text block takes; the shelf is centred in the rest. */
-    const val PANEL_FRACTION = .42f
+    /** The pulled-out book stands in the middle: as many books show on its left as on its right. */
+    const val SHELF_CENTER_X = .5f
 
-    /**
-     * Where the pulled-out book stands, as a share of the width: just right of the text block, not
-     * in the middle of what is left, so title and book read together and the books stacked to its
-     * right stay clear of the overview button.
-     */
-    const val SHELF_CENTER_X = .63f
+    /** How far (design px) the books left of the chosen one step out from behind its cover. */
+    const val LEFT_SPREAD = 112f
 
-    /** The fit may grow the scene this far: the book, not the room around it, fills the height. */
-    const val MAX_SCALE = 1.4f
+    /** The fit may grow the scene this far: the books, not the room around them, fill the band. */
+    const val MAX_SCALE = 1.3f
 
-    /** Above the shelf: the overview button's row. Below: a breath over the dock. */
-    val TOP = ShelfHeaderMetrics.TOP_PAD + 30.dp
-    val BOTTOM = 6.dp
+    /** The header above the shelf: one title line (29sp) and the play line under it. */
+    val TOP = ShelfHeaderMetrics.TOP_PAD + 29.dp + 5.dp + 20.dp + 10.dp
 
-    /** The text block's own measure: a title wider than this wraps rather than running into the shelf. */
-    val TEXT_MAX = 340.dp
+    /** Below the shelf: a breath over the dock. */
+    val BOTTOM = 4.dp
+
+    /** The header's measure, so a long title ellipsizes before it reaches the overview button. */
+    val HEADER_MAX = 520.dp
 }
 
-/** Everything drawn over the landscape shelf: the wash, the text block and the overview button. */
+/** Everything drawn over the landscape shelf: the top wash, the header, the overview button and 开始游戏. */
 @Composable
 internal fun BoxScope.ShelfLandscapeChrome(
     browse: ShelfBrowseState,
     selected: Game?,
+    /** "3 / 32": where the chosen book is on the shelf, opposite 开始游戏. */
+    position: String,
     caption: String,
     textColor: Color,
     colors: KireiColors,
@@ -69,32 +70,27 @@ internal fun BoxScope.ShelfLandscapeChrome(
     onOpenOverview: () -> Unit,
     start: @Composable () -> Unit,
 ) {
-    // A soft wash behind the text, so spines passing under it never fight the title.
+    // A soft wash down from the top edge, so the header reads over the tops of the spines.
     Box(
         Modifier
-            .fillMaxHeight()
-            .width(insets.panelWidth + 64.dp)
+            .fillMaxWidth()
+            .height(insets.top + 24.dp)
             .background(
-                Brush.horizontalGradient(
+                Brush.verticalGradient(
                     0f to (if (dark) Color.Black.copy(alpha = .5f) else Color.White.copy(alpha = .6f)),
-                    .62f to (if (dark) Color.Black.copy(alpha = .28f) else Color.White.copy(alpha = .32f)),
+                    .7f to (if (dark) Color.Black.copy(alpha = .2f) else Color.White.copy(alpha = .25f)),
                     1f to Color.Transparent,
                 ),
             ),
     )
-    // Centred on the shelf's band (between the overview row and the dock), which is where the
-    // book's cover sits, so title and book read as one line across the screen.
-    Column(
+    Row(
         Modifier
-            .fillMaxHeight()
-            .width(insets.panelWidth)
-            .padding(start = insets.start, end = 20.dp, top = insets.top, bottom = insets.bottom)
+            .fillMaxWidth()
+            .padding(start = insets.start, end = insets.end, top = insets.headerTop)
             .testTag("shelf-landscape-panel"),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-        horizontalAlignment = Alignment.Start,
+        verticalAlignment = Alignment.Top,
     ) {
-        Column(Modifier.fillMaxWidth().padding(end = 0.dp)) {
-            ShelfCaption(caption, textColor, centered = false)
+        Column(Modifier.weight(1f).widthIn(max = ShelfLandscapeLayout.HEADER_MAX)) {
             ShelfTitleBlock(
                 browse,
                 selected,
@@ -103,33 +99,70 @@ internal fun BoxScope.ShelfLandscapeChrome(
                 reducedMotion,
                 onOpenDetails,
                 centered = false,
-                modifier = Modifier.fillMaxWidth(),
-                large = true,
+                modifier = Modifier.widthIn(max = ShelfLandscapeLayout.HEADER_MAX),
+                oneLine = true,
             )
-            if (showStart) {
-                Spacer(Modifier.height(26.dp))
-                // The pill's own shadow needs a few dp; it starts flush with the title's left edge.
-                Box(Modifier.offset(x = (-2).dp)) { start() }
+        }
+        // The caption (filter, section) sits by the overview button instead of above the title.
+        if (caption.isNotBlank()) {
+            Box(Modifier.padding(end = 12.dp).height(ShelfHeaderMetrics.TITLE_LINE), contentAlignment = Alignment.CenterEnd) {
+                ShelfCaption(caption, textColor, centered = false)
             }
         }
+        Box(Modifier.height(ShelfHeaderMetrics.TITLE_LINE), contentAlignment = Alignment.Center) {
+            ShelfOverviewButton(textColor, dark, onOpenOverview)
+        }
     }
-    ShelfOverviewButton(
-        textColor,
-        dark,
-        onOpenOverview,
-        Modifier
-            .align(Alignment.TopEnd)
-            .padding(end = insets.end, top = insets.overviewTop),
-    )
+    if (showStart) {
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = insets.start, bottom = insets.startBottom),
+        ) { start() }
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = insets.end + 6.dp, bottom = insets.startBottom)
+                .height(48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                position,
+                color = textColor.copy(alpha = .5f),
+                fontSize = 13.sp,
+                letterSpacing = .6.sp,
+                fontFamily = FontFamily.Serif,
+                maxLines = 1,
+                modifier = Modifier.testTag("shelf-position"),
+            )
+        }
+    }
 }
 
-/** Where the landscape chrome sits: the text block's width and the page's insets. */
+/** Where the landscape chrome sits. */
 internal data class ShelfLandscapeInsets(
-    val panelWidth: Dp,
     val start: Dp,
     val end: Dp,
-    /** Top and bottom of the shelf's band (the text block centres in it). */
+    /** The header's top: under the status bar. */
+    val headerTop: Dp,
+    /** The shelf band's top (the wash fades out just below it). */
     val top: Dp,
-    val bottom: Dp,
-    val overviewTop: Dp,
+    /** 开始游戏's bottom padding: its centre on the dock's. */
+    val startBottom: Dp,
 )
+
+/** Bottom padding that puts the 48dp 开始游戏 pill's centre on the landscape dock's centre. */
+internal fun landscapeStartBottom(
+    windowHeight: Dp,
+    safe: androidx.compose.foundation.layout.PaddingValues,
+    bottomContentPadding: Dp,
+): Dp {
+    val safeHeight = windowHeight - safe.calculateTopPadding() - safe.calculateBottomPadding()
+    val dockHeight =
+        maxOf(
+            com.kireibox.ui.common.AdaptiveLayoutConstants.DOCK_MIN_HEIGHT_DP.dp,
+            safeHeight * com.kireibox.ui.common.AdaptiveLayoutConstants.DOCK_LANDSCAPE_HEIGHT_FRACTION,
+        )
+    val dockTop = bottomContentPadding - com.kireibox.ui.common.AdaptiveLayoutConstants.CONTENT_DOCK_CLEARANCE_DP.dp
+    return (dockTop - dockHeight / 2 - 24.dp).coerceAtLeast(8.dp)
+}

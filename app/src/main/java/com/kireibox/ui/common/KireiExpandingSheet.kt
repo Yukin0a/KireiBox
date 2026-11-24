@@ -68,6 +68,15 @@ import kotlin.math.roundToInt
  * for the stop its fling would carry it closest to.
  */
 internal object ExpandingSheetStops {
+    /**
+     * Every sheet first stops at mid-screen (iOS's medium detent), or lower when its content is
+     * shorter; pulled up it becomes the full page.
+     */
+    const val HALF = .5f
+
+    /** The peek in landscape, where half the height is too little to show a list. */
+    const val LANDSCAPE_PEEK = .66f
+
     /** How far (in seconds of the release velocity) a fling is projected ahead. */
     private const val PROJECTION_S = .18f
 
@@ -119,7 +128,7 @@ internal fun KireiExpandingSheet(
     colors: KireiColors,
     onDismiss: () -> Unit,
     containerColor: Color = colors.surfaceOverlay,
-    peekFraction: Float = .62f,
+    peekFraction: Float = ExpandingSheetStops.HALF,
     maxPeekHeight: Dp = Dp.Infinity,
     maxPeekWidth: Dp = 640.dp,
     content: @Composable ColumnScope.() -> Unit,
@@ -182,7 +191,9 @@ internal fun KireiExpandingSheet(
             // The tallest the peek may be; a sheet whose content is shorter peeks at the content.
             val cap =
                 with(density) {
-                    val byFraction = windowHeight * peekFraction.coerceIn(.3f, .95f)
+                    // Landscape's half is only ~200dp: there the peek may reach a little higher.
+                    val fraction = if (windowWidth > windowHeight) maxOf(peekFraction, ExpandingSheetStops.LANDSCAPE_PEEK) else peekFraction
+                    val byFraction = windowHeight * fraction.coerceIn(.3f, .95f)
                     if (maxPeekHeight == Dp.Infinity) byFraction else minOf(byFraction, maxPeekHeight.toPx())
                 }
             // The sheet's own height at the peek, measured from the content (0 until it is).

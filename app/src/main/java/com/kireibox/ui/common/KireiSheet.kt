@@ -15,9 +15,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Layout options of a [KireiSheet]. [expanded] sheets peek at 88% of the window and give the content
- * the remaining height; otherwise the sheet peeks at its content's height, at most [maxContentHeight]
- * of content. Either way it can be pulled up into a full page. Disable [scrollable] when the content
+ * Layout options of a [KireiSheet]. Every sheet peeks at its content's height, at most half the
+ * window ([ExpandingSheetStops.HALF]), and can be pulled up into a full page; an [expanded] sheet's
+ * content fills that page (a long action list), otherwise it wraps. [maxContentHeight] is kept for
+ * callers and no longer caps the peek. Disable [scrollable] when the content
  * owns its own lazy list. A [grouped] sheet holds grouped list cards: in light mode it takes the
  * grouped page background, so the white cards stand off it the way they do on a settings page (dark
  * keeps surfaceOverlay).
@@ -33,13 +34,6 @@ internal data class KireiSheetSpec(
 internal object KireiSheetDefaults {
     val HandleWidth = 36.dp
     val HandleHeight = 5.dp
-    const val EXPANDED_HEIGHT_FRACTION = .88f
-
-    /** A content-height sheet peeks at no more than this share of the window. */
-    const val CONTENT_HEIGHT_FRACTION = .9f
-
-    /** Handle/title bar above the content and the gap under it, added to [KireiSheetSpec.maxContentHeight]. */
-    val ChromeHeight = 80.dp
 }
 
 /**
@@ -61,8 +55,6 @@ internal fun KireiSheet(
         colors = colors,
         onDismiss = onDismiss,
         containerColor = sheetColor,
-        peekFraction = if (spec.expanded) KireiSheetDefaults.EXPANDED_HEIGHT_FRACTION else KireiSheetDefaults.CONTENT_HEIGHT_FRACTION,
-        maxPeekHeight = if (spec.expanded) Dp.Infinity else spec.maxContentHeight + KireiSheetDefaults.ChromeHeight,
     ) {
         // An expanded sheet's content fills the sheet; otherwise it wraps and the sheet peeks at it.
         Column(
