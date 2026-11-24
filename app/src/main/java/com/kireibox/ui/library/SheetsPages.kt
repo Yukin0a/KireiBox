@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -303,7 +305,12 @@ internal fun LibraryOverviewSheet(
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f),
                 state = listState,
-                contentPadding = PaddingValues(vertical = KireiSpacing.xs),
+                // Rows scroll on under the clear gesture bar; the last one stops above it.
+                contentPadding =
+                    PaddingValues(
+                        top = KireiSpacing.xs,
+                        bottom = KireiSpacing.xs + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    ),
             ) {
                 itemsIndexed(orderedGames, key = { _, entry -> entry.key }) { index, entry ->
                     val game = entry.game

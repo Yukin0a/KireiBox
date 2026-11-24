@@ -18,16 +18,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,11 +31,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -96,19 +94,27 @@ internal object ExpandingSheetStops {
 }
 
 /**
- * A sheet that rises to [peekFraction] of the window and can be pulled on up into a full page: the
- * list scrolls only once the page is full, a pull down at the top of the list brings it back to the
- * peek and further closes it. On the way the corners square off, the handle gives way to a close
- * button, the width opens from [maxPeekWidth] to the window and the status bar inset is taken up,
- * all following the finger; release springs to the nearest stop with the fling's velocity.
- * The content is a column that owns the remaining height (give its list `weight(1f)`).
+ * The one bottom sheet (spec §5/§8), after the iOS sheet with its medium and large detents: it rises
+ * to its content's height, at most [peekFraction] of the window (and [maxPeekHeight]), and can be
+ * pulled on up into a full page with a back button. The list scrolls only once the page is full; a
+ * pull down at the top of the list brings it back to the peek and further closes it. On the way the
+ * corners square off, the handle gives way to the back button, the width opens from [maxPeekWidth]
+ * to the window and the status bar inset is taken up, all following the finger; release springs to
+ * the nearest stop with the fling's velocity.
+ *
+ * The content is a column that wraps what it holds; give a list `weight(1f)` and the sheet treats it
+ * as filling (it peeks at the cap). The sheet draws behind the navigation bar, which stays clear:
+ * the content pads itself for it (a list through its content padding, so rows scroll under the bar).
  */
 @Composable
+@Suppress("LongParameterList")
 internal fun KireiExpandingSheet(
-    title: String,
+    title: String?,
     colors: KireiColors,
     onDismiss: () -> Unit,
+    containerColor: Color = colors.surfaceOverlay,
     peekFraction: Float = .62f,
+    maxPeekHeight: Dp = Dp.Infinity,
     maxPeekWidth: Dp = 640.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -118,7 +124,10 @@ internal fun KireiExpandingSheet(
             DialogProperties(
                 dismissOnBackPress = false,
                 dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
+                // Compose 1.7 sizes a dialog that opts out of the platform width to the screen minus the
+                // system bars (and keeps resetting the window to it). Left on, it leaves the window
+                // alone, so the MATCH_PARENT set below holds and the sheet reaches behind both bars.
+                usePlatformDefaultWidth = true,
                 decorFitsSystemWindows = false,
             ),
     ) {
@@ -131,6 +140,21 @@ internal fun KireiExpandingSheet(
                 // The whole screen, behind the system bars, so the sheet can become a full page.
                 window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
                 window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                // The window draws its own (transparent) bar backgrounds, so the system paints no black
+                // band under the status bar or the gesture handle, and no contrast scrim either: the
+                // sheet shows through behind both bars the way the page under it does.
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                // The keyboard comes in as an inset the content pads for.
+                @Suppress("DEPRECATION")
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                    window.isStatusBarContrastEnforced = false
+                }
                 window.attributes =
                     window.attributes.apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -149,17 +173,29 @@ internal fun KireiExpandingSheet(
             if (!constraints.hasBoundedHeight || !constraints.hasBoundedWidth || constraints.maxHeight == 0) return@BoxWithConstraints
             val windowHeight = constraints.maxHeight.toFloat()
             val windowWidth = constraints.maxWidth.toFloat()
-            val peekTop = windowHeight * (1f - peekFraction.coerceIn(.3f, .95f))
+            // The tallest the peek may be; a sheet whose content is shorter peeks at the content.
+            val cap =
+                with(density) {
+                    val byFraction = windowHeight * peekFraction.coerceIn(.3f, .95f)
+                    if (maxPeekHeight == Dp.Infinity) byFraction else minOf(byFraction, maxPeekHeight.toPx())
+                }
+            // The sheet's own height at the peek, measured from the content (0 until it is).
+            val natural = remember { mutableIntStateOf(0) }
+            val peekTop by remember(cap, windowHeight) {
+                derivedStateOf { windowHeight - if (natural.intValue <= 0) cap else minOf(natural.intValue.toFloat(), cap) }
+            }
             val peekWidth = minOf(windowWidth, with(density) { maxPeekWidth.toPx() })
             val statusBar = WindowInsets.statusBars.getTop(density).toFloat()
             val top = remember { Animatable(windowHeight) }
             val closing = remember { booleanArrayOf(false) }
-            val expansion by remember(peekTop) { derivedStateOf { ExpandingSheetStops.expansion(top.value, peekTop) } }
+            val dragging = remember { booleanArrayOf(false) }
+            val expansion by remember { derivedStateOf { ExpandingSheetStops.expansion(top.value, peekTop) } }
             val full by remember { derivedStateOf { expansion >= .999f } }
-            val pageLike by remember { derivedStateOf { expansion > .5f } }
+            val showBack by remember { derivedStateOf { expansion > .02f } }
             LaunchedEffect(full) { if (full) haptics.tick() }
 
             fun settle(velocityY: Float) {
+                dragging[0] = false
                 scope.launch {
                     val target = ExpandingSheetStops.target(top.value, velocityY, peekTop, windowHeight)
                     if (target >= windowHeight) {
@@ -182,17 +218,20 @@ internal fun KireiExpandingSheet(
             }
 
             fun dragBy(dy: Float) {
+                dragging[0] = true
                 scope.launch { top.snapTo((top.value + dy).coerceIn(0f, windowHeight)) }
             }
-            // Rise to the peek; after a resize (rotation) stay a page, or settle at the new peek.
+            // Rise to the peek once the content is measured; follow the peek when the content changes
+            // or the window is resized (rotation), and stay a page if it is one.
             LaunchedEffect(windowHeight, peekTop) {
-                if (!closing[0]) top.animateTo(if (top.value < 1f) 0f else peekTop, spring(dampingRatio = .86f, stiffness = 380f))
+                if (natural.intValue <= 0 || closing[0] || dragging[0]) return@LaunchedEffect
+                top.animateTo(if (top.value < 1f) 0f else peekTop, spring(dampingRatio = .86f, stiffness = 380f))
             }
             BackHandler { close() }
             // The list scrolls only on a full page; before that a pull up lifts the sheet, and a pull
             // down from the list's top lowers it.
             val nested =
-                remember(peekTop, windowHeight) {
+                remember(windowHeight) {
                     object : NestedScrollConnection {
                         override fun onPreScroll(
                             available: Offset,
@@ -224,6 +263,7 @@ internal fun KireiExpandingSheet(
                                 settle(available.y)
                                 return available
                             }
+                            if (dragging[0]) dragging[0] = false
                             return Velocity.Zero
                         }
                     }
@@ -235,8 +275,7 @@ internal fun KireiExpandingSheet(
                     .background(colors.scrim)
                     .pointerInput(Unit) { detectTapGestures { close() } },
             )
-            val sheetColor = colors.surfaceOverlay
-            Column(
+            Box(
                 Modifier
                     .layout { measurable, _ ->
                         // Height and width follow the top edge in the layout pass: no recomposition per frame.
@@ -256,71 +295,114 @@ internal fun KireiExpandingSheet(
                         clip = true
                         shadowElevation = 12.dp.toPx() * (1f - expansion)
                     }
-                    .background(sheetColor)
-                    // Anywhere on the sheet that is not the list (handle, title, sort control) drags it.
+                    .background(containerColor)
+                    // Anywhere on the sheet that is not the list (handle, title, controls) drags it.
                     .draggable(
                         rememberDraggableState { dragBy(it) },
                         Orientation.Vertical,
                         onDragStopped = { settle(it) },
                     )
-                    .nestedScroll(nested)
-                    .navigationBarsPadding(),
+                    .nestedScroll(nested),
             ) {
-                // Header: the handle on the sheet; a close button and the status bar inset on the page.
-                Column(Modifier.fillMaxWidth()) {
-                    // The status bar inset, taken up as the sheet reaches the top.
-                    Box(
-                        Modifier.fillMaxWidth().layout { measurable, c ->
-                            val h = (statusBar * expansion).roundToInt()
-                            val placeable = measurable.measure(c.copy(minHeight = h, maxHeight = h))
-                            layout(placeable.width, h) { placeable.place(0, 0) }
-                        },
+                Column(
+                    Modifier.layout { measurable, c ->
+                        // The content is laid out for at least the peek's room, so a sheet sliding in or
+                        // out keeps its layout instead of squeezing; what is below the window is clipped.
+                        val room = maxOf(c.maxHeight.toFloat(), cap).roundToInt()
+                        val placeable = measurable.measure(c.copy(minHeight = 0, maxHeight = room))
+                        // At the peek (and below) the measured height is the sheet's natural one.
+                        if (ExpandingSheetStops.expansion(top.value, peekTop) <= 0f && placeable.height != natural.intValue) {
+                            natural.intValue = placeable.height
+                        }
+                        layout(c.maxWidth, c.maxHeight) { placeable.place(0, 0) }
+                    },
+                ) {
+                    SheetHeader(
+                        title = title,
+                        colors = colors,
+                        statusBar = statusBar,
+                        expansion = { expansion },
+                        showBack = showBack,
+                        onBack = ::close,
                     )
-                    Box(Modifier.fillMaxWidth().height(HeaderBarHeight)) {
-                        Box(
-                            Modifier.align(Alignment.TopCenter)
-                                .padding(top = KireiSpacing.xs)
-                                .graphicsLayer { alpha = 1f - expansion }
-                                .size(KireiSheetDefaults.HandleWidth, KireiSheetDefaults.HandleHeight)
-                                .background(colors.tertiary, KireiShapes.full),
-                        )
-                        IconButton(
-                            onClick = { close() },
-                            enabled = pageLike,
-                            modifier =
-                                Modifier.align(Alignment.CenterStart)
-                                    .padding(start = KireiSpacing.xs)
-                                    .graphicsLayer {
-                                        alpha = expansion
-                                        rotationZ = -90f * (1f - expansion)
-                                    },
-                        ) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "收起", tint = colors.text) }
-                        Text(
-                            title,
-                            color = colors.text,
-                            style = AppleTypography.headlineMedium,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier =
-                                Modifier.align(Alignment.BottomCenter)
-                                    .padding(horizontal = HeaderSideSpace)
-                                    .graphicsLayer {
-                                        // The title rises into the page bar as the sheet fills the window.
-                                        translationY = -(HeaderBarHeight.toPx() - TitleLineHeight.toPx()) / 2f * expansion
-                                    }
-                                    .semantics { heading() },
-                        )
+                    CompositionLocalProvider(LocalKireiListDivider provides false) {
+                        Column(Modifier.fillMaxWidth().weight(1f, fill = false), content = content)
                     }
-                }
-                CompositionLocalProvider(LocalKireiListDivider provides false) {
-                    Column(Modifier.fillMaxWidth().weight(1f), content = content)
                 }
             }
         }
     }
 }
 
+/** The handle on the sheet; the status bar inset, a back button and the title in a bar on the page. */
+@Composable
+private fun SheetHeader(
+    title: String?,
+    colors: KireiColors,
+    statusBar: Float,
+    expansion: () -> Float,
+    showBack: Boolean,
+    onBack: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        // The status bar inset, taken up as the sheet reaches the top.
+        Box(
+            Modifier.fillMaxWidth().layout { measurable, c ->
+                val h = (statusBar * expansion()).roundToInt()
+                val placeable = measurable.measure(c.copy(minHeight = h, maxHeight = h))
+                layout(placeable.width, h) { placeable.place(0, 0) }
+            },
+        )
+        Box(
+            Modifier.fillMaxWidth().layout { measurable, c ->
+                // An untitled sheet has only the handle row until it opens into a page with a bar.
+                val bar = HeaderBarHeight.toPx()
+                val peek = if (title == null) HandleRowHeight.toPx() else bar
+                val h = (peek + (bar - peek) * expansion()).roundToInt()
+                val placeable = measurable.measure(c.copy(minHeight = h, maxHeight = h))
+                layout(placeable.width, h) { placeable.place(0, 0) }
+            },
+        ) {
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .padding(top = KireiSpacing.xs)
+                    .graphicsLayer { alpha = 1f - expansion() }
+                    .size(KireiSheetDefaults.HandleWidth, KireiSheetDefaults.HandleHeight)
+                    .background(colors.tertiary, KireiShapes.full),
+            )
+            if (showBack) {
+                Box(
+                    Modifier.align(Alignment.CenterStart)
+                        .padding(start = KireiSpacing.sm)
+                        .graphicsLayer {
+                            alpha = expansion()
+                            translationX = -KireiSpacing.lg.toPx() * (1f - expansion())
+                        },
+                ) { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", colors, null, onBack) }
+            }
+            title?.let {
+                Text(
+                    it,
+                    color = colors.text,
+                    style = AppleTypography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .padding(horizontal = HeaderSideSpace)
+                            .graphicsLayer {
+                                // The title rises into the page bar as the sheet fills the window.
+                                translationY = -(HeaderBarHeight.toPx() - TitleLineHeight.toPx()) / 2f * expansion()
+                            }
+                            .semantics { heading() },
+                )
+            }
+        }
+    }
+}
+
 private val HeaderBarHeight = 56.dp
+private val HandleRowHeight = 22.dp
 private val TitleLineHeight = 30.dp
-private val HeaderSideSpace = 56.dp
+private val HeaderSideSpace = 64.dp

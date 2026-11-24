@@ -107,7 +107,9 @@ class ColorTokenSweepContractTest {
         val sheet = UiSourceFiles.designSystemFile("components/KireiSheet.kt")
         // Grouped sheets (game actions, 添加游戏) take the grouped page background in light mode only.
         assertTrue(sheet.contains("val sheetColor = if (spec.grouped && !colors.isDark) colors.background else colors.surfaceOverlay"))
-        assertTrue(sheet.contains("scrimColor = colors.scrim"))
+        // The sheet engine (KireiExpandingSheet) draws the scrim token itself.
+        assertTrue(sheet.contains("KireiExpandingSheet("))
+        assertTrue(UiSourceFiles.designSystemFile("components/KireiExpandingSheet.kt").contains(".background(colors.scrim)"))
         assertTrue(UiSourceFiles.file("SheetsPages.kt").contains("KireiSheet("))
         assertTrue(UiSourceFiles.designSystemFile("components/KireiDialog.kt").contains("setDimAmount(colors.scrim.alpha)"))
         assertEquals(2, Regex("""\.background\(colors\.scrim\)""").findAll(UiSourceFiles.file("KireiShell.kt")).count())

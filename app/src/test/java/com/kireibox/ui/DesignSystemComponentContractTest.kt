@@ -82,11 +82,15 @@ class DesignSystemComponentContractTest {
         assertTrue(actionSheet.contains("ModalSystemBarVisibilityEffect(isDark = colors.isDark)"))
         val taskSheet = functionBody(all, "CoverTaskBottomSheet")
         assertTrue("the cover task sheet no longer uses the stock M3 handle/shape", taskSheet.contains("KireiSheet("))
-        assertEquals("only KireiSheet builds a ModalBottomSheet", 1, Regex("""\bModalBottomSheet\(""").findAll(all).count())
+        // Every sheet is one KireiExpandingSheet: it peeks, then pulls up into a page with a back button.
+        assertEquals("no stock M3 bottom sheet is left", 0, Regex("""\bModalBottomSheet\(""").findAll(all).count())
 
         val sheet = UiSourceFiles.designSystemFile("components/KireiSheet.kt")
-        listOf("KireiShapes.sheet", "colors.tertiary", "AppleTypography.headlineMedium", "scrimColor = colors.scrim", "colors.surfaceOverlay")
-            .forEach { assertTrue("KireiSheet uses $it", sheet.contains(it)) }
+        assertTrue(sheet.contains("KireiExpandingSheet("))
+        assertTrue(sheet.contains("colors.surfaceOverlay"))
+        val engine = UiSourceFiles.designSystemFile("components/KireiExpandingSheet.kt")
+        listOf("KireiShapes.Radius.xl", "colors.tertiary", "AppleTypography.headlineMedium", ".background(colors.scrim)", "Icons.AutoMirrored.Rounded.ArrowBack")
+            .forEach { assertTrue("the sheet uses $it", engine.contains(it)) }
     }
 
     @Test
@@ -195,7 +199,7 @@ class DesignSystemComponentContractTest {
     fun overlaysResetTheListDividerFlagTheyWouldInheritFromAGroupedRow() {
         // Sheets, dialogs and menus inherit CompositionLocals from the row that opened them; a row
         // inside a KireiListGroup must not make every option in its sheet draw a divider.
-        listOf("components/KireiSheet.kt", "components/KireiDialog.kt", "components/KireiMenu.kt").forEach { file ->
+        listOf("components/KireiExpandingSheet.kt", "components/KireiDialog.kt", "components/KireiMenu.kt").forEach { file ->
             assertTrue("$file resets the divider flag", UiSourceFiles.designSystemFile(file).contains("LocalKireiListDivider provides false"))
         }
         val segmentedRow = functionBody(all, "SettingsSegmentedRow")
