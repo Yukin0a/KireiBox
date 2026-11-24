@@ -39,7 +39,9 @@ import com.kireibox.data.GamePlayState
 
 // 未玩 / 在玩 / 已通关 as one mark that reads at 10dp: a ring that fills. 未玩 is the empty ring,
 // 在玩 the ring half filled (a game under way), 已通关 the filled disc with a tick cut into it.
-// Grey, the accent and green, so the three also differ for a colour-blind eye by shape alone.
+// Grey, the accent and the page's ink (white on dark, near-black on light): the palette's own
+// black / white / grey / purple, and the three differ by shape alone for a colour-blind eye.
+// 已通关 is the solid, finished mark, the strongest of the three.
 
 internal fun playStateColor(
     state: GamePlayState,
@@ -48,7 +50,7 @@ internal fun playStateColor(
     when (state) {
         GamePlayState.UNPLAYED -> colors.tertiary
         GamePlayState.PLAYING -> colors.accent
-        GamePlayState.CLEARED -> colors.success
+        GamePlayState.CLEARED -> colors.text
     }
 
 /** The mark alone; [tint] overrides the state's colour (e.g. white on a cover). */

@@ -8,18 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kireibox.data.Game
 import com.kireibox.ui.common.KireiColors
 
@@ -57,8 +56,8 @@ internal object ShelfLandscapeLayout {
 internal fun BoxScope.ShelfLandscapeChrome(
     browse: ShelfBrowseState,
     selected: Game?,
-    /** "3 / 32": where the chosen book is on the shelf, opposite 开始游戏. */
-    position: String,
+    /** The compact cover strip, opposite 开始游戏 beside the dock; null with a single book. */
+    strip: (@Composable (Modifier) -> Unit)?,
     caption: String,
     textColor: Color,
     colors: KireiColors,
@@ -119,23 +118,14 @@ internal fun BoxScope.ShelfLandscapeChrome(
                 .align(Alignment.BottomStart)
                 .padding(start = insets.start, bottom = insets.startBottom),
         ) { start() }
-        Box(
+        strip?.invoke(
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = insets.end + 6.dp, bottom = insets.startBottom)
-                .height(48.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                position,
-                color = textColor.copy(alpha = .5f),
-                fontSize = 13.sp,
-                letterSpacing = .6.sp,
-                fontFamily = FontFamily.Serif,
-                maxLines = 1,
-                modifier = Modifier.testTag("shelf-position"),
-            )
-        }
+                .padding(end = insets.end, bottom = insets.startBottom)
+                .width(insets.sideSlot)
+                .height(48.dp)
+                .wrapContentHeight(Alignment.CenterVertically),
+        )
     }
 }
 
@@ -149,6 +139,8 @@ internal data class ShelfLandscapeInsets(
     val top: Dp,
     /** 开始游戏's bottom padding: its centre on the dock's. */
     val startBottom: Dp,
+    /** Width between the dock and the page gutter, for the cover strip. */
+    val sideSlot: Dp,
 )
 
 /** Bottom padding that puts the 48dp 开始游戏 pill's centre on the landscape dock's centre. */
@@ -165,4 +157,22 @@ internal fun landscapeStartBottom(
         )
     val dockTop = bottomContentPadding - com.kireibox.ui.common.AdaptiveLayoutConstants.CONTENT_DOCK_CLEARANCE_DP.dp
     return (dockTop - dockHeight / 2 - 24.dp).coerceAtLeast(8.dp)
+}
+
+/** The room beside the landscape dock (to the page gutter, less a gap), as AdaptiveUiMetrics sizes the dock. */
+internal fun landscapeSideSlot(
+    windowWidth: Dp,
+    windowHeight: Dp,
+    safe: androidx.compose.foundation.layout.PaddingValues,
+    gutter: Dp,
+    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+): Dp {
+    val safeWidth = windowWidth - safe.calculateLeftPadding(layoutDirection) - safe.calculateRightPadding(layoutDirection)
+    val safeHeight = windowHeight - safe.calculateTopPadding() - safe.calculateBottomPadding()
+    val aspect = safeWidth / safeHeight
+    val t = ((aspect - 16f / 9f) / (20f / 9f - 16f / 9f)).coerceIn(0f, 1f)
+    val fraction =
+        com.kireibox.ui.common.AdaptiveLayoutConstants.DOCK_LANDSCAPE_WIDTH_FRACTION_16_9 +
+            (com.kireibox.ui.common.AdaptiveLayoutConstants.DOCK_LANDSCAPE_WIDTH_FRACTION_20_9 - com.kireibox.ui.common.AdaptiveLayoutConstants.DOCK_LANDSCAPE_WIDTH_FRACTION_16_9) * t
+    return ((windowWidth - safeWidth * fraction) / 2 - gutter - 20.dp).coerceIn(96.dp, 280.dp)
 }

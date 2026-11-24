@@ -112,19 +112,22 @@ internal fun ShelfFilmstrip(
     colors: KireiColors,
     textColor: Color,
     modifier: Modifier = Modifier,
+    /** Landscape: a quiet strip beside the dock — smaller covers, dimmer neighbours, a finer ring. */
+    compact: Boolean = false,
 ) {
     val density = LocalDensity.current
-    val thumbW = 34.dp
-    val thumbH = 47.dp
-    val grow = 1.34f
+    val thumbW = if (compact) 22.dp else 34.dp
+    val thumbH = if (compact) 31.dp else 47.dp
+    val grow = if (compact) 1.28f else 1.34f
+    val restAlpha = if (compact) .32f else .5f
     val layout =
         remember(games.size, sections, density) {
             with(density) {
                 ShelfStripLayout(
                     count = games.size,
                     sections = sections,
-                    step = (thumbW + 7.dp).toPx(),
-                    gap = 9.dp.toPx(),
+                    step = (thumbW + if (compact) 5.dp else 7.dp).toPx(),
+                    gap = (if (compact) 6.dp else 9.dp).toPx(),
                     extra = thumbW.toPx() * (grow - 1f) / 2f,
                 )
             }
@@ -235,18 +238,18 @@ internal fun ShelfFilmstrip(
                             scaleX = s
                             scaleY = s
                             transformOrigin = TransformOrigin(.5f, 1f)
-                            alpha = .5f + .5f * near
+                            alpha = restAlpha + (1f - restAlpha) * near
                         }.drawWithContent {
                             drawContent()
                             val near = layout.near(i, scroll.pos)
                             if (near > .01f) {
                                 drawRoundRect(
-                                    ring.copy(alpha = .85f * near),
-                                    cornerRadius = CornerRadius(4.dp.toPx()),
-                                    style = Stroke(1.2.dp.toPx()),
+                                    ring.copy(alpha = (if (compact) .6f else .85f) * near),
+                                    cornerRadius = CornerRadius((if (compact) 3.dp else 4.dp).toPx()),
+                                    style = Stroke((if (compact) 1.dp else 1.2.dp).toPx()),
                                 )
                             }
-                        }.clip(RoundedCornerShape(4.dp)),
+                        }.clip(RoundedCornerShape(if (compact) 3.dp else 4.dp)),
                 ) {
                     LibraryCoverArt(game, colors, Modifier.fillMaxSize(), role = CoverImageRole.THUMBNAIL)
                 }

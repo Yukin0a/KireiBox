@@ -689,7 +689,12 @@ internal fun ShelfHome(
             ShelfLandscapeChrome(
                 browse = browse,
                 selected = games[selected],
-                position = ShelfBrowsePolicy.position(selected, games.size, allGames.size),
+                strip =
+                    if (games.size > 1) {
+                        { m -> ShelfFilmstrip(games = games, sections = sections, scroll = scroll, colors = colors, textColor = textColor, modifier = m, compact = true) }
+                    } else {
+                        null
+                    },
                 caption = caption,
                 textColor = textColor,
                 colors = colors,
@@ -704,6 +709,7 @@ internal fun ShelfHome(
                         // The dock's centre: its top is the content padding less the clearance, and
                         // its height a share of the safe height (AdaptiveUiMetrics); the pill is 48dp.
                         startBottom = landscapeStartBottom(maxHeight, safeDrawingPadding, bottomContentPadding),
+                        sideSlot = landscapeSideSlot(maxWidth, maxHeight, safeDrawingPadding, gutterRight, layoutDirection),
                     ),
                 showStart = !imeUp,
                 onOpenDetails = actions.selectedGame,
