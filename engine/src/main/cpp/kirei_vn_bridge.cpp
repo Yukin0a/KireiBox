@@ -1,6 +1,8 @@
 // JNI bridge for the host-driven Rust engines (SiglusEngine via siglus_rs, FVP via rfvp). Both
 // export the same shape of C ABI (<prefix>_android_create/step/resize/set_surface/touch/...);
-// this library dlopens the engine library a host names and forwards the calls. Written for
+// this library dlopens the engine library a host names and forwards the calls. A third kind,
+// kFramebuffer, drives siglus_rs's software-rendered engines (RealLive, AVG32, UK2) through its
+// game_fb_* API: each step yields an RGBA frame that is copied into the window here. Written for
 // KireiBox; the C ABI is the one the upstream projects (MPL-2.0) export, no upstream code here.
 // Java side: com.yuki.engine.vn.VnNative.
 
@@ -9,6 +11,7 @@
 #include <dlfcn.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -35,7 +38,44 @@ using MessageboxCallback = void (*)(void*, uint64_t, int32_t, const char*, const
 using SetMessageboxFn = void (*)(void*, MessageboxCallback, void*);
 using SubmitMessageboxFn = void (*)(void*, uint64_t, int64_t);
 
-enum Kind : int { kSiglus = 0, kRfvp = 1 };
+enum Kind : int { kSiglus = 0, kRfvp = 1, kFramebuffer = 2 };
+
+using FbOpenFn = void* (*)(const char*, const char*, const char*, char**);
+using FbStepFn = int32_t (*)(void*, uint32_t);
+using FbFrameFn = const uint8_t* (*)(void*, uint32_t*, uint32_t*);
+using FbXyFn = void (*)(void*, int32_t, int32_t);
+using FbButtonFn = void (*)(void*, int32_t, int32_t);
+using FbKeyFn = void (*)(void*, uint32_t, int32_t);
+using FbCloseFn = void (*)(void*);
+using StringFreeFn = void (*)(char*);
+using AddFontFileFn = int32_t (*)(const char*);
+
+struct FbApi {
+    FbOpenFn open = nullptr;
+    FbStepFn step = nullptr;
+    FbFrameFn frame = nullptr;
+    FbXyFn move = nullptr;
+    FbButtonFn button = nullptr;
+    FbKeyFn key = nullptr;
+    FbCloseFn close = nullptr;
+    StringFreeFn freeString = nullptr;
+    AddFontFileFn addFontFile = nullptr;
+};
+
+// One framebuffer game: the engine instance, the window its frames go to and the sizes the touch
+// coordinates are mapped between.
+struct FbGame {
+    void* game = nullptr;
+    ANativeWindow* window = nullptr;
+    uint32_t surfaceW = 1;
+    uint32_t surfaceH = 1;
+    uint32_t frameW = 0;
+    uint32_t frameH = 0;
+    uint32_t bufferW = 0;
+    uint32_t bufferH = 0;
+};
+
+FbApi gFb;
 
 struct Api {
     int kind = -1;
@@ -112,6 +152,65 @@ void* handleOf(jlong handle) {
     return reinterpret_cast<void*>(static_cast<intptr_t>(handle));
 }
 
+FbGame* fbOf(jlong handle) {
+    return gApi.kind == kFramebuffer ? reinterpret_cast<FbGame*>(static_cast<intptr_t>(handle)) : nullptr;
+}
+
+// Copies the engine's current frame into the window at the frame's own size; the compositor scales
+// it to the (letterboxed) view. Alpha is forced opaque.
+void presentFrame(FbGame* fb) {
+    uint32_t w = 0;
+    uint32_t h = 0;
+    const uint8_t* pixels = gFb.frame(fb->game, &w, &h);
+    if (pixels == nullptr || w == 0 || h == 0) return;
+    fb->frameW = w;
+    fb->frameH = h;
+    if (fb->window == nullptr) return;
+    if (fb->bufferW != w || fb->bufferH != h) {
+        ANativeWindow_setBuffersGeometry(fb->window, static_cast<int32_t>(w), static_cast<int32_t>(h),
+                                         WINDOW_FORMAT_RGBA_8888);
+        fb->bufferW = w;
+        fb->bufferH = h;
+    }
+    ANativeWindow_Buffer buffer;
+    if (ANativeWindow_lock(fb->window, &buffer, nullptr) != 0) return;
+    const uint32_t rows = std::min<uint32_t>(h, static_cast<uint32_t>(buffer.height));
+    const uint32_t cols = std::min<uint32_t>(w, static_cast<uint32_t>(buffer.width));
+    auto* dst = static_cast<uint8_t*>(buffer.bits);
+    for (uint32_t y = 0; y < rows; ++y) {
+        const auto* src = reinterpret_cast<const uint32_t*>(pixels + static_cast<size_t>(y) * w * 4);
+        auto* out = reinterpret_cast<uint32_t*>(dst + static_cast<size_t>(y) * buffer.stride * 4);
+        for (uint32_t x = 0; x < cols; ++x) out[x] = src[x] | 0xFF000000u;
+    }
+    ANativeWindow_unlockAndPost(fb->window);
+}
+
+void fbPointer(FbGame* fb, double x, double y) {
+    if (fb->frameW == 0 || fb->frameH == 0 || gFb.move == nullptr) return;
+    const double gx = x * fb->frameW / std::max<uint32_t>(1, fb->surfaceW);
+    const double gy = y * fb->frameH / std::max<uint32_t>(1, fb->surfaceH);
+    gFb.move(fb->game, static_cast<int32_t>(std::clamp(gx, 0.0, fb->frameW - 1.0)),
+             static_cast<int32_t>(std::clamp(gy, 0.0, fb->frameH - 1.0)));
+}
+
+// Windows virtual keys from the host to game_fb_key codes.
+uint32_t fbKeyCode(int vk) {
+    switch (vk) {
+        case 0x0D: return 1;   // Enter
+        case 0x1B: return 2;   // Escape
+        case 0x20: return 3;   // Space
+        case 0x26: return 4;   // Up
+        case 0x28: return 5;   // Down
+        case 0x25: return 6;   // Left
+        case 0x27: return 7;   // Right
+        case 0x21: return 8;   // PageUp
+        case 0x22: return 9;   // PageDown
+        case 0x11: return 14;  // Ctrl (skip)
+        case 0x10: return 15;  // Shift
+        default: return 0;
+    }
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
@@ -130,6 +229,23 @@ Java_com_yuki_engine_vn_VnNative_nativeLoad(JNIEnv* env, jclass clazz, jint kind
         return JNI_FALSE;
     }
     gApi.kind = kind;
+    if (kind == kFramebuffer) {
+        gFb.open = symbol<FbOpenFn>("game_fb_", "open");
+        gFb.step = symbol<FbStepFn>("game_fb_", "step");
+        gFb.frame = symbol<FbFrameFn>("game_fb_", "frame");
+        gFb.move = symbol<FbXyFn>("game_fb_", "pointer_move");
+        gFb.button = symbol<FbButtonFn>("game_fb_", "pointer_button");
+        gFb.key = symbol<FbKeyFn>("game_fb_", "key");
+        gFb.close = symbol<FbCloseFn>("game_fb_", "close");
+        gFb.freeString = symbol<StringFreeFn>("game_", "string_free");
+        gFb.addFontFile = symbol<AddFontFileFn>("game_", "add_font_file");
+        // The audio backend needs the Android context, set up through the Siglus host ABI.
+        gApi.initContext = symbol<InitContextFn>("siglus_android_", "init_context");
+        const bool ok = gFb.open != nullptr && gFb.step != nullptr && gFb.frame != nullptr && gFb.close != nullptr;
+        __android_log_print(ok ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kTag, "%s framebuffer %s", name.c_str(),
+                            ok ? "ready" : "is missing required symbols");
+        return ok ? JNI_TRUE : JNI_FALSE;
+    }
     const std::string p = kind == kSiglus ? "siglus_android_" : "rfvp_android_";
     if (kind == kSiglus) {
         gApi.createSiglus = symbol<CreateSiglusFn>(p, "create");
@@ -179,6 +295,24 @@ Java_com_yuki_engine_vn_VnNative_nativeCreate(JNIEnv* env, jclass, jobject surfa
     if (window == nullptr) return 0;
     std::string dir = utf8(env, gameDir);
     std::string encoding = utf8(env, nls);
+    if (gApi.kind == kFramebuffer) {
+        char* error = nullptr;
+        // The engine (RealLive, AVG32 or UK2) is detected from the folder.
+        void* game = gFb.open(dir.c_str(), nullptr, encoding.empty() ? "auto" : encoding.c_str(), &error);
+        if (game == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, kTag, "game_fb_open %s failed: %s", dir.c_str(),
+                                error != nullptr ? error : "unknown");
+            if (error != nullptr && gFb.freeString != nullptr) gFb.freeString(error);
+            ANativeWindow_release(window);
+            return 0;
+        }
+        auto* fb = new FbGame();
+        fb->game = game;
+        fb->window = window;
+        fb->surfaceW = static_cast<uint32_t>(std::max(1, static_cast<int>(width)));
+        fb->surfaceH = static_cast<uint32_t>(std::max(1, static_cast<int>(height)));
+        return static_cast<jlong>(reinterpret_cast<intptr_t>(fb));
+    }
     void* handle = nullptr;
     if (gApi.createSiglus != nullptr) {
         handle = gApi.createSiglus(window, static_cast<uint32_t>(width), static_cast<uint32_t>(height), scale,
@@ -201,12 +335,22 @@ Java_com_yuki_engine_vn_VnNative_nativeCreate(JNIEnv* env, jclass, jobject surfa
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_yuki_engine_vn_VnNative_nativeStep(JNIEnv*, jclass, jlong handle, jint dtMs) {
+    if (FbGame* fb = fbOf(handle)) {
+        const int32_t status = gFb.step(fb->game, static_cast<uint32_t>(dtMs < 0 ? 0 : dtMs));
+        presentFrame(fb);
+        return status;
+    }
     if (handle == 0 || gApi.step == nullptr) return 1;
     return gApi.step(handleOf(handle), static_cast<uint32_t>(dtMs < 0 ? 0 : dtMs));
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_yuki_engine_vn_VnNative_nativeResize(JNIEnv*, jclass, jlong handle, jint width, jint height) {
+    if (FbGame* fb = fbOf(handle)) {
+        fb->surfaceW = static_cast<uint32_t>(std::max(1, static_cast<int>(width)));
+        fb->surfaceH = static_cast<uint32_t>(std::max(1, static_cast<int>(height)));
+        return;
+    }
     if (handle != 0 && gApi.resize != nullptr) {
         gApi.resize(handleOf(handle), static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     }
@@ -218,6 +362,15 @@ Java_com_yuki_engine_vn_VnNative_nativeSetSurface(JNIEnv* env, jclass, jlong han
     if (handle == 0 || surface == nullptr) return JNI_FALSE;
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     if (window == nullptr) return JNI_FALSE;
+    if (FbGame* fb = fbOf(handle)) {
+        if (fb->window != nullptr) ANativeWindow_release(fb->window);
+        fb->window = window;
+        fb->bufferW = 0;
+        fb->bufferH = 0;
+        fb->surfaceW = static_cast<uint32_t>(std::max(1, static_cast<int>(width)));
+        fb->surfaceH = static_cast<uint32_t>(std::max(1, static_cast<int>(height)));
+        return JNI_TRUE;
+    }
     bool ok = false;
     if (gApi.setSurfaceSiglus != nullptr) {
         ok = gApi.setSurfaceSiglus(handleOf(handle), window, static_cast<uint32_t>(width),
@@ -236,11 +389,28 @@ Java_com_yuki_engine_vn_VnNative_nativeSetSurface(JNIEnv* env, jclass, jlong han
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_yuki_engine_vn_VnNative_nativeTouch(JNIEnv*, jclass, jlong handle, jint phase, jdouble x, jdouble y) {
+    if (FbGame* fb = fbOf(handle)) {
+        // One finger is the left button; phase 4 (a second finger) is a right click.
+        fbPointer(fb, x, y);
+        if (gFb.button == nullptr) return;
+        if (phase == 0) gFb.button(fb->game, 0, 1);
+        if (phase == 2 || phase == 3) gFb.button(fb->game, 0, 0);
+        if (phase == 4) {
+            gFb.button(fb->game, 1, 1);
+            gFb.button(fb->game, 1, 0);
+        }
+        return;
+    }
     if (handle != 0 && gApi.touch != nullptr) gApi.touch(handleOf(handle), phase, x, y);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_yuki_engine_vn_VnNative_nativeKey(JNIEnv*, jclass, jlong handle, jint vk, jboolean down) {
+    if (FbGame* fb = fbOf(handle)) {
+        const uint32_t code = fbKeyCode(vk);
+        if (code != 0 && gFb.key != nullptr) gFb.key(fb->game, code, down == JNI_TRUE ? 1 : 0);
+        return;
+    }
     if (handle == 0) return;
     if (gApi.keyRfvp != nullptr) {
         gApi.keyRfvp(handleOf(handle), vk, down == JNI_TRUE ? 0 : 1);
@@ -271,6 +441,28 @@ Java_com_yuki_engine_vn_VnNative_nativeConfigureText(JNIEnv* env, jclass, jlong 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_yuki_engine_vn_VnNative_nativeDestroy(JNIEnv*, jclass, jlong handle) {
+    if (FbGame* fb = fbOf(handle)) {
+        gFb.close(fb->game);
+        if (fb->window != nullptr) ANativeWindow_release(fb->window);
+        delete fb;
+        return;
+    }
     if (handle != 0 && gApi.destroy != nullptr) gApi.destroy(handleOf(handle));
     replaceWindow(nullptr);
+}
+
+// The framebuffer game's picture size as (width << 32 | height), 0 before the first frame.
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yuki_engine_vn_VnNative_nativeFrameSize(JNIEnv*, jclass, jlong handle) {
+    FbGame* fb = fbOf(handle);
+    if (fb == nullptr || fb->frameW == 0) return 0;
+    return (static_cast<jlong>(fb->frameW) << 32) | static_cast<jlong>(fb->frameH);
+}
+
+// Registers a font file (the system CJK font) for the framebuffer engines' text. Before opening.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_yuki_engine_vn_VnNative_nativeAddFontFile(JNIEnv* env, jclass, jstring path) {
+    if (gFb.addFontFile == nullptr) return JNI_FALSE;
+    std::string file = utf8(env, path);
+    return !file.empty() && gFb.addFontFile(file.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
 }

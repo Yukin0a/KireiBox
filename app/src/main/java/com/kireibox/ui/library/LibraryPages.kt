@@ -224,8 +224,10 @@ internal fun LibraryPage(
             viewModel.coverTasks.dismissCoverTaskSessionRows()
         }
     }
+    // RealLive / AVG32 / UK2 are rare: their chips only show once the library has such a game.
     val libraryEngines =
-        remember {
+        remember(state.games) {
+            val rare = listOf(EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2).filter { engine -> state.games.any { it.engine == engine } }
             listOf(
                 EngineType.KIRIKIRI,
                 EngineType.ONS,
@@ -233,8 +235,7 @@ internal fun LibraryPage(
                 EngineType.ARTEMIS,
                 EngineType.SIGLUS,
                 EngineType.FVP,
-                EngineType.ANDROID_APP,
-            )
+            ) + rare + EngineType.ANDROID_APP
         }
     // The page content is its own haze source for the bar (the shell's source would sample itself).
     val pageHaze = remember { HazeState() }

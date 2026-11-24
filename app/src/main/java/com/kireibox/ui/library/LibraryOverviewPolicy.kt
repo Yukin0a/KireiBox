@@ -87,6 +87,25 @@ object LibraryOverviewPolicy {
         }
     }
 
+    /**
+     * The play time as number/unit pairs for the 游玩记录 page, e.g. [2 小时, 36 分] or [45 分钟];
+     * empty when there is none. Under a minute rounds up to 1 分钟 so a played game never reads 0.
+     */
+    fun clockParts(milliseconds: Long): List<Pair<String, String>> {
+        if (milliseconds <= 0L) return emptyList()
+        val minutes = max(1L, milliseconds / MILLIS_PER_MINUTE)
+        if (minutes < 60L) return listOf("$minutes" to "分钟")
+        val hours = minutes / 60L
+        val rest = minutes % 60L
+        return if (rest == 0L) listOf("$hours" to "小时") else listOf("$hours" to "小时", "$rest" to "分")
+    }
+
+    /** Each record's bar on the 游玩记录 page: its share of the longest record, 0..1. */
+    fun shares(entries: List<PlayRecordEntry>): List<Float> {
+        val longest = entries.maxOfOrNull { it.milliseconds }?.takeIf { it > 0L } ?: return entries.map { 0f }
+        return entries.map { (it.milliseconds.coerceAtLeast(0L).toDouble() / longest).toFloat() }
+    }
+
     fun summaryPlayTime(milliseconds: Long): String {
         val safeMilliseconds = milliseconds.coerceAtLeast(0L)
         return if (safeMilliseconds < MILLIS_PER_HOUR) {

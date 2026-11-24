@@ -204,6 +204,16 @@
             android:configChanges="orientation|keyboard|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode|density" />
 
         <activity
+            android:name="com.yuki.engine.vn.FramebufferVnActivity"
+            android:exported="false"
+            android:process=":reallive"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.yuki.yukihub.RealLive"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|keyboard|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode|density" />
+
+        <activity
             android:name="com.yuki.engine.vn.FvpActivity"
             android:exported="false"
             android:process=":fvp"

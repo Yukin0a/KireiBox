@@ -84,7 +84,7 @@ internal object EngineSaveLocations {
                     Location(location.directory, location.description, location.available)
                 }
 
-                EngineType.SIGLUS, EngineType.FVP -> {
+                EngineType.SIGLUS, EngineType.FVP, EngineType.REALLIVE -> {
                     val directory = VnEngineLauncher.saveDirectory(engine, rootUri)
                     if (directory == null) {
                         Location.unavailable("找不到游戏目录")

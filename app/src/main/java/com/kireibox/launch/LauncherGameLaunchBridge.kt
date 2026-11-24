@@ -24,7 +24,7 @@ import java.util.Locale
  * 游戏启动桥接：数据库准备、SAF 校验、模拟器分发。
  */
 object LauncherGameLaunchBridge {
-    private val FOLDER_LAUNCH_ENGINES = setOf(EngineType.ARTEMIS, EngineType.TYRANO, EngineType.SIGLUS, EngineType.FVP)
+    private val FOLDER_LAUNCH_ENGINES = setOf(EngineType.ARTEMIS, EngineType.TYRANO, EngineType.SIGLUS, EngineType.FVP) + VnEngineLauncher.FRAMEBUFFER_ENGINES
 
     private const val APP_PREFS = "yukihub_prefs"
     private const val KEY_KR_ENGINE_VERSION = "kr_engine_version"
@@ -423,6 +423,7 @@ object LauncherGameLaunchBridge {
             EngineType.ARTEMIS -> ArtemisVersion.fromStored(game.emulatorPackage).emulatorPackage
             EngineType.SIGLUS -> VnEngineLauncher.PACKAGE_SIGLUS
             EngineType.FVP -> VnEngineLauncher.PACKAGE_FVP
+            EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 -> VnEngineLauncher.packageFor(game.engine ?: EngineType.UNKNOWN)
             EngineType.ANDROID_APP -> game.emulatorPackage?.trim().orEmpty()
             else -> ""
         }

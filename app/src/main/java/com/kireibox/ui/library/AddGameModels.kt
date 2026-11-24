@@ -105,6 +105,9 @@ internal object AddGamePolicy {
             EngineType.ARTEMIS,
             EngineType.SIGLUS,
             EngineType.FVP,
+            EngineType.REALLIVE,
+            EngineType.AVG32,
+            EngineType.UK2,
         )
 
     /** Engines the review pages offer: the folder engines and Winlator. */

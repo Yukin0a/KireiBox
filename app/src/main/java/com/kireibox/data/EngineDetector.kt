@@ -78,6 +78,10 @@ object EngineDetector {
                 (features.hasLocalizedScene && (features.hasGameexe || siglusExe || features.hasNestedSiglusData)) ||
                 (features.hasGameexe && (features.hasG00Dir || siglusExe))
         val fvpRuntime = features.hasHcb
+        // VisualArt's engines (siglus_rs game_launcher): UK2 by its config or MES scripts; AVG32 and
+        // RealLive by Gameexe.ini + SEEN.TXT, told apart by AVG32's PDT image folder / RealLive's g00.
+        val uk2Runtime = features.hasUk2Config || features.hasMesScript
+        val seenRuntime = features.hasGameexeIni && features.hasSeen
         val artemisRuntime =
             (features.hasSystemIni && features.hasFirstIet) ||
                 features.hasRootPfs || features.hasAnyPfsFile
@@ -105,6 +109,9 @@ object EngineDetector {
                     "[游戏目录]",
                 )
             fvpRuntime -> score(result, EngineType.FVP, if (features.hasFvpArchive) 96 else 88, "[游戏目录]")
+            uk2Runtime -> score(result, EngineType.UK2, if (features.hasUk2Config) 94 else 86, "[游戏目录]")
+            seenRuntime && features.hasPdt && !features.hasG00Dir -> score(result, EngineType.AVG32, 92, "[游戏目录]")
+            seenRuntime -> score(result, EngineType.REALLIVE, if (features.hasG00Dir) 94 else 88, "[游戏目录]")
             firstXp3 != null || features.hasStartupTjs || features.hasConfigTjs || krkrExes.isNotEmpty() -> {
                 val entry = krkrExes.firstOrNull() ?: firstXp3
                 score(result, EngineType.KIRIKIRI, if (entry != null) 95 else 80, entry ?: "[游戏目录]")
@@ -150,6 +157,11 @@ object EngineDetector {
         var hasG00Dir = false
         var hasSiglusExe = false
         var hasNestedSiglusData = false
+        var hasGameexeIni = false
+        var hasSeen = false
+        var hasPdt = false
+        var hasUk2Config = false
+        var hasMesScript = false
         var hasOnsScript = false
         var hasOnsArchive = false
         var hasAppAsar = false
@@ -192,6 +204,7 @@ object EngineDetector {
                 if (level == 1 && lower == "g00") state.hasG00Dir = true
                 // Translation patches keep the original Siglus data in StartData/GameData/data.
                 if (level == 1 && lower == "startdata") state.hasNestedSiglusData = true
+                if (level <= 2 && lower == "pdt") state.hasPdt = true
                 if (level < maxLevel && lower in FEATURE_DIRECTORIES) {
                     collectFeatures(file, relative, originalRelative, level + 1, maxLevel, state, null)
                 }
@@ -215,7 +228,13 @@ object EngineDetector {
                 if (lower.endsWith(".hcb")) state.hasHcb = true
                 if (lower in FVP_ARCHIVES) state.hasFvpArchive = true
                 if (lower.startsWith("siglusengine") && lower.endsWith(".exe")) state.hasSiglusExe = true
+                if (lower == "gameexe.ini") state.hasGameexeIni = true
+                if (lower == "uk2.cfg") state.hasUk2Config = true
+                if (lower.endsWith(".mes")) state.hasMesScript = true
             }
+            // SEEN.TXT (or loose SEEN0001.TXT scenes) sits in the root or DAT/.
+            if (level <= 2 && lower.startsWith("seen") && lower.endsWith(".txt")) state.hasSeen = true
+            if (lower.endsWith(".pdt")) state.hasPdt = true
             if (lower in ONS_SCRIPTS) state.hasOnsScript = true
             if (lower.endsWith(".nsa") || lower.endsWith(".sar") || lower.endsWith(".ns2")) state.hasOnsArchive = true
             if (lower == "app.asar" || relative.endsWith("/app.asar")) state.hasAppAsar = true
@@ -275,7 +294,7 @@ object EngineDetector {
         result.launchTarget = launchTarget
     }
 
-    private val FEATURE_DIRECTORIES = setOf("resources", "app", "tyrano", "data", "scenario", "system")
+    private val FEATURE_DIRECTORIES = setOf("resources", "app", "tyrano", "data", "scenario", "system", "dat")
     private val SIGLUS_LOCALIZED_SCENES = setOf("scene.chs", "scene.cht", "scene.chj")
     private val FVP_ARCHIVES =
         setOf(

@@ -1,17 +1,19 @@
 package com.kireibox.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,12 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.CloudPlaytimeWork
 import com.kireibox.data.Game
 import com.kireibox.data.PlaytimeGame
 import com.kireibox.ui.KireiUiState
 import com.kireibox.ui.KireiViewModel
+import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiButton
 import com.kireibox.ui.common.KireiButtonOptions
 import com.kireibox.ui.common.KireiButtonStyle
@@ -38,10 +42,14 @@ import com.kireibox.ui.common.KireiDialogSpec
 import com.kireibox.ui.common.KireiListGroup
 import com.kireibox.ui.common.KireiListRow
 import com.kireibox.ui.common.KireiListRowSpec
+import com.kireibox.ui.common.KireiSegment
+import com.kireibox.ui.common.KireiSegmented
+import com.kireibox.ui.common.KireiSegmentedSpec
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiTextField
 import com.kireibox.ui.common.KireiTextFieldOptions
 import com.kireibox.ui.common.rememberCover
+import com.kireibox.ui.library.PlayTimeText
 
 private fun syncResultLabel(result: String?): String =
     when (result) {
@@ -174,6 +182,10 @@ internal fun CloudPlaytimeSections(
     }
 }
 
+/**
+ * Sets a game's play time: what it is now, 补录 (add a session) or 改为 (replace the total), hours
+ * and minutes side by side with quick amounts, and what the total will be after saving.
+ */
 @Composable
 internal fun GamePlaytimeDialog(
     game: Game,
@@ -186,43 +198,78 @@ internal fun GamePlaytimeDialog(
     var minutes by remember(game.id) { mutableStateOf("") }
     var add by remember { mutableStateOf(true) }
     val detail = state.playtimeLibrary.firstOrNull { it.gameId == game.id }
-    val total =
-        hours.toLongOrNull()?.takeIf { it in 0..1000 }?.let { h ->
-            minutes.ifBlank { "0" }.toLongOrNull()?.takeIf { it in 0..59 }?.let { h * 60 + it }
-        }?.takeIf { it <= 60000 }
+    val currentMinutes = detail?.localMinutes?.toLong() ?: (game.totalPlayTime / 60_000L)
+    val remoteMinutes = detail?.row?.remoteMinutes?.toLong() ?: 0L
+    val importedMinutes = (detail?.cloudImportMs ?: 0L) / 60_000L
+    val entered = GamePlaytimeInput.minutes(hours, minutes)
+    val result = entered?.let { if (add) currentMinutes + it else it }
+    val valid = entered != null && (!add || entered > 0) && result != null && result <= GamePlaytimeInput.MAX_MINUTES
     KireiDialog(
         KireiDialogSpec(
-            "游玩时长",
+            game.title?.takeIf { it.isNotBlank() } ?: "游玩时长",
             dismissible = false,
             confirm =
-                KireiDialogAction("保存并同步", {
-                    total?.let {
-                        viewModel.playtime.adjustPlaytime(game.id, it.toInt(), add)
+                KireiDialogAction("保存", {
+                    if (valid && entered != null) {
+                        viewModel.playtime.adjustPlaytime(game.id, entered.toInt(), add)
                         dismiss()
                     }
-                }, enabled = total != null && !state.playtimeSync.running),
+                }, enabled = valid && !state.playtimeSync.running),
             dismiss = KireiDialogAction("取消", dismiss, KireiButtonStyle.PLAIN)
         ),
         colors,
         dismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "本机 ${minutesLabel(
-                    detail?.localMinutes?.toLong() ?: game.totalPlayTime / 60000
-                )}\n云端 ${minutesLabel(detail?.row?.remoteMinutes?.toLong() ?: 0)}\n其中云端导入 ${minutesLabel((detail?.cloudImportMs ?: 0) / 60000)}",
-                color = colors.text,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            if (detail?.row?.lastResult == "SKIPPED_REMOTE_HIGHER") Text("NextMoe 上其他应用记录的值更大，这里只能修改 KireiBox 自己的记录。", color = colors.secondary, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KireiButton("补录", colors, options = KireiButtonOptions(style = if (add) KireiButtonStyle.PRIMARY else KireiButtonStyle.SECONDARY)) { add = true }
-                KireiButton("设为总时长", colors, options = KireiButtonOptions(style = if (!add) KireiButtonStyle.PRIMARY else KireiButtonStyle.SECONDARY)) { add = false }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("现在", color = colors.secondary, style = AppleTypography.labelMedium, modifier = Modifier.weight(1f))
+                PlayTimeText(currentMinutes * 60_000L, colors, large = true)
             }
-            if (!add) Text("设为总时长会替换此游戏的历史会话记录。", color = colors.secondary, style = MaterialTheme.typography.bodySmall)
+            if (remoteMinutes > 0 || importedMinutes > 0) {
+                Text(
+                    listOfNotNull(
+                        "云端 ${minutesLabel(remoteMinutes)}".takeIf { remoteMinutes > 0 },
+                        "其中云端导入 ${minutesLabel(importedMinutes)}".takeIf { importedMinutes > 0 },
+                    ).joinToString(" · "),
+                    color = colors.secondary,
+                    style = AppleTypography.bodySmall,
+                )
+            }
+            KireiSegmented(
+                KireiSegmentedSpec("修改方式", PlaytimeModes, add),
+                { add = it },
+                colors,
+            )
             val numberKeyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-            KireiTextField(hours, { hours = it }, colors, options = KireiTextFieldOptions(label = "小时（0–1000）", keyboardOptions = numberKeyboard))
-            KireiTextField(minutes, { minutes = it }, colors, options = KireiTextFieldOptions(label = "分钟（0–59）", keyboardOptions = numberKeyboard))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KireiTextField(hours, { hours = it.filter(Char::isDigit).take(4) }, colors, Modifier.weight(1f), KireiTextFieldOptions(label = "小时", keyboardOptions = numberKeyboard))
+                KireiTextField(minutes, { minutes = it.filter(Char::isDigit).take(2) }, colors, Modifier.weight(1f), KireiTextFieldOptions(label = "分钟", keyboardOptions = numberKeyboard))
+            }
+            if (add) {
+                // Quick amounts for a session that was not recorded.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GamePlaytimeInput.QUICK_ADD.forEach { (label, amount) ->
+                        Box(
+                            Modifier.weight(1f).height(36.dp).clip(CircleShape).background(colors.accentContainer)
+                                .clickable(role = Role.Button) {
+                                    hours = (amount / 60).takeIf { it > 0 }?.toString().orEmpty()
+                                    minutes = (amount % 60).takeIf { it > 0 }?.toString().orEmpty()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(label, color = colors.accent, style = AppleTypography.labelMedium, maxLines = 1) }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("保存后", color = colors.secondary, style = AppleTypography.labelMedium, modifier = Modifier.weight(1f))
+                if (result != null && valid) {
+                    PlayTimeText(result * 60_000L, colors, numberColor = colors.accent)
+                } else {
+                    Text(if (add) "输入要补录的时长" else "输入新的总时长", color = colors.tertiary, style = AppleTypography.bodySmall)
+                }
+            }
+            if (!add) Text("改为总时长会替换这部游戏的历史会话记录。", color = colors.secondary, style = AppleTypography.bodySmall)
+            if (detail?.row?.lastResult == "SKIPPED_REMOTE_HIGHER") Text("NextMoe 上其他应用记录的值更大，这里只能修改 KireiBox 自己的记录。", color = colors.secondary, style = AppleTypography.bodySmall)
             if ((detail?.cloudImportMs ?: 0) > 0) {
                 KireiButton("撤销云端导入并解绑", colors, options = KireiButtonOptions(style = KireiButtonStyle.SECONDARY)) {
                     viewModel.playtime.undoCloud(game.id)
@@ -230,6 +277,25 @@ internal fun GamePlaytimeDialog(
                 }
             }
         }
+    }
+}
+
+private val PlaytimeModes = listOf(KireiSegment(true, "补录时长"), KireiSegment(false, "改为总时长"))
+
+/** Hours/minutes fields of [GamePlaytimeDialog], pure so they can be tested. */
+internal object GamePlaytimeInput {
+    const val MAX_MINUTES = 60_000L
+    val QUICK_ADD = listOf("+15 分" to 15, "+30 分" to 30, "+1 小时" to 60, "+2 小时" to 120)
+
+    /** Minutes the two fields add up to; blank counts as 0, null when out of range or both blank. */
+    fun minutes(
+        hours: String,
+        minutes: String,
+    ): Long? {
+        if (hours.isBlank() && minutes.isBlank()) return null
+        val h = hours.ifBlank { "0" }.toLongOrNull()?.takeIf { it in 0..1000 } ?: return null
+        val m = minutes.ifBlank { "0" }.toLongOrNull()?.takeIf { it in 0..59 } ?: return null
+        return (h * 60 + m).takeIf { it <= MAX_MINUTES }
     }
 }
 

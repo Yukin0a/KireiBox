@@ -59,8 +59,10 @@ public abstract class VnGameActivity extends Activity
     private EnginePlaySessionJournal playSessionJournal;
     private VnMenuHost menuHost;
     private KireiOverlay menuOverlay;
+    private FrameLayout rootView;
+    private long letterboxedSize;
 
-    /** {@link VnNative#KIND_SIGLUS} or {@link VnNative#KIND_FVP}. */
+    /** {@link VnNative#KIND_SIGLUS}, {@link VnNative#KIND_FVP} or {@link VnNative#KIND_FRAMEBUFFER}. */
     protected abstract int engineKind();
 
     /** Short engine name for the menu header, e.g. "Siglus". */
@@ -106,6 +108,7 @@ public abstract class VnGameActivity extends Activity
             window.setAttributes(lp);
         }
         FrameLayout root = new FrameLayout(this);
+        rootView = root;
         root.setBackgroundColor(Color.BLACK);
         surfaceView = new SurfaceView(this);
         root.addView(surfaceView, new FrameLayout.LayoutParams(
@@ -327,6 +330,7 @@ public abstract class VnGameActivity extends Activity
         lastFrameNs = frameTimeNanos;
         int dtMs = (int) Math.max(0, Math.min(250, dtNs / 1_000_000L));
         int status = VnNative.nativeStep(handle, dtMs);
+        if (engineKind() == VnNative.KIND_FRAMEBUFFER) letterbox();
         if (status > 0) {
             // The game itself ended.
             finish();
@@ -339,6 +343,26 @@ public abstract class VnGameActivity extends Activity
             return;
         }
         Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    /**
+     * Framebuffer engines hand over frames at the game's own size; the view is fitted to that
+     * aspect ratio and centred, and the compositor scales the frame into it.
+     */
+    private void letterbox() {
+        long size = VnNative.nativeFrameSize(handle);
+        if (size == 0 || size == letterboxedSize || rootView == null) return;
+        int fw = (int) (size >>> 32);
+        int fh = (int) (size & 0xFFFFFFFFL);
+        int rw = rootView.getWidth();
+        int rh = rootView.getHeight();
+        if (fw <= 0 || fh <= 0 || rw <= 0 || rh <= 0) return;
+        letterboxedSize = size;
+        float scale = Math.min(rw / (float) fw, rh / (float) fh);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.round(fw * scale), Math.round(fh * scale));
+        lp.gravity = android.view.Gravity.CENTER;
+        surfaceView.setLayoutParams(lp);
+        Log.i(TAG, "picture " + fw + "x" + fh + " shown at " + lp.width + "x" + lp.height);
     }
 
     // ---- input ----
@@ -360,6 +384,11 @@ public abstract class VnGameActivity extends Activity
                 break;
             case MotionEvent.ACTION_CANCEL:
                 phase = 3;
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // Framebuffer engines: a second finger is the right mouse button (menu / hide text).
+                if (engineKind() != VnNative.KIND_FRAMEBUFFER) return true;
+                phase = 4;
                 break;
             default:
                 return true;

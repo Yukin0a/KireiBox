@@ -8,11 +8,14 @@ import java.lang.ref.WeakReference;
 
 /**
  * JNI side of libkirei_vn_bridge: loads one host-driven Rust engine per process (libsiglus.so for
- * SiglusEngine, librfvp.so for FVP) and forwards its C ABI.
+ * SiglusEngine, librfvp.so for FVP; libsiglus.so's game_fb_* API for RealLive, AVG32 and UK2) and
+ * forwards its C ABI.
  */
 public final class VnNative {
     public static final int KIND_SIGLUS = 0;
     public static final int KIND_FVP = 1;
+    /** RealLive, AVG32 and UK2: software-rendered frames from siglus_rs's game_launcher. */
+    public static final int KIND_FRAMEBUFFER = 2;
 
     /** Windows virtual-key codes both engines understand. */
     public static final int VK_RETURN = 0x0D;
@@ -30,7 +33,7 @@ public final class VnNative {
     static synchronized boolean load(Context context, int kind) {
         if (loaded) return true;
         try {
-            String library = kind == KIND_SIGLUS ? "siglus" : "rfvp";
+            String library = kind == KIND_FVP ? "rfvp" : "siglus";
             System.loadLibrary(library);
             System.loadLibrary("kirei_vn_bridge");
             loaded = nativeLoad(kind, "lib" + library + ".so");
@@ -78,4 +81,10 @@ public final class VnNative {
     static native void nativeConfigureText(long handle, boolean hidpi, boolean systemFont, String fontPath);
 
     static native void nativeDestroy(long handle);
+
+    /** Framebuffer engines: the picture size as (width << 32 | height), 0 before the first frame. */
+    static native long nativeFrameSize(long handle);
+
+    /** Framebuffer engines: a font file for game text; call before the engine is created. */
+    static native boolean nativeAddFontFile(String path);
 }

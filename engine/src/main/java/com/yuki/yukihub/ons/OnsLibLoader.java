@@ -30,7 +30,9 @@ public final class OnsLibLoader {
         if (!outDir.exists() && !outDir.mkdirs()) {
             Log.w(TAG, "mkdir failed: " + outDir);
         }
-        copyAssetFile(app, "DroidSansFallback.ttf", new File(app.getFilesDir(), "DroidSansFallback.ttf"));
+        // Older builds copied a bundled 7 MB DroidSansFallback.ttf here; the system font replaced it.
+        File oldFont = new File(app.getFilesDir(), "DroidSansFallback.ttf");
+        if (oldFont.exists() && !oldFont.delete()) Log.w(TAG, "could not remove " + oldFont);
         for (String lib : ASSET_LIBS) {
             File so = copyAssetLib(app, lib, outDir);
             Log.i(TAG, "load " + so.getAbsolutePath());

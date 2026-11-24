@@ -241,4 +241,33 @@ class LibraryOverviewPolicyTest {
         val end = source.indexOf("\n@Composable", start + 1).let { if (it < 0) source.length else it }
         return source.substring(start, end)
     }
+
+    @Test fun playRecordTimeIsSpelledOutInHoursAndMinutes() {
+        assertEquals(emptyList<Pair<String, String>>(), LibraryOverviewPolicy.clockParts(0))
+        assertEquals(listOf("1" to "分钟"), LibraryOverviewPolicy.clockParts(20_000))
+        assertEquals(listOf("45" to "分钟"), LibraryOverviewPolicy.clockParts(2_700_000))
+        assertEquals(listOf("2" to "小时"), LibraryOverviewPolicy.clockParts(7_200_000))
+        assertEquals(listOf("2" to "小时", "36" to "分"), LibraryOverviewPolicy.clockParts(9_360_000))
+    }
+
+    @Test fun shareBarsAreRelativeToTheLongestRecord() {
+        val entries =
+            listOf(
+                com.kireibox.ui.library.PlayRecordEntry("a", "A", 4_000),
+                com.kireibox.ui.library.PlayRecordEntry("b", "B", 1_000),
+                com.kireibox.ui.library.PlayRecordEntry("c", "C", 0),
+            )
+        assertEquals(listOf(1f, .25f, 0f), LibraryOverviewPolicy.shares(entries))
+        assertEquals(listOf(0f), LibraryOverviewPolicy.shares(listOf(com.kireibox.ui.library.PlayRecordEntry("z", "Z", 0))))
+    }
+
+    @Test fun playtimeFieldsAddUpAndRejectNonsense() {
+        val input = com.kireibox.ui.settings.GamePlaytimeInput
+        assertEquals(null, input.minutes("", ""))
+        assertEquals(30L, input.minutes("", "30"))
+        assertEquals(90L, input.minutes("1", "30"))
+        assertEquals(120L, input.minutes("2", ""))
+        assertEquals(null, input.minutes("1", "60"))
+        assertEquals(null, input.minutes("1001", "0"))
+    }
 }

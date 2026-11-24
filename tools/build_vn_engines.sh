@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Rebuilds the two Rust visual-novel engines KireiBox bundles, Android arm64 only:
-#   libsiglus.so  <- siglus_rs (siglus_scene_vm crate), MPL-2.0, with
-#                    tools/patches/siglus_rs-localized-scene.patch and siglus_rs-android-system-font.patch
+#   libsiglus.so  <- siglus_rs (game_launcher crate: SiglusEngine, RealLive, AVG32, UK2), MPL-2.0,
+#                    with tools/patches/siglus_rs-localized-scene.patch and siglus_rs-android-system-font.patch
 #   librfvp.so    <- rfvp (rfvp crate), MPL-2.0, with tools/patches/rfvp-android-system-font.patch
-# Siglus is built from siglus_scene_vm, which holds the siglus_android_* host ABI the bridge
-# calls; the upstream game_launcher crate would also link RealLive, AVG32 and UK2 we never call.
+# siglus_rs is built from game_launcher, as upstream's own Android app does: one library holds the
+# siglus_android_* host ABI (from siglus_scene_vm) for SiglusEngine games and the game_fb_* frame
+# API the bridge drives RealLive, AVG32 and UK2 games through, so the engines share one copy of the
+# common code. Set SKIP_RFVP=1 to rebuild only libsiglus.so.
 # On Android neither library embeds fonts (MS Gothic/Mincho, ~34 MiB): both map the device's
 # Noto CJK JP from /system/fonts instead. Desktop builds of the same sources are unchanged.
 # Upstream sources are checked out into $WORK (outside this repository); only the stripped
@@ -41,8 +43,10 @@ rustup target add aarch64-linux-android >/dev/null
 checkout "${SIGLUS_RS_URL}" "${SIGLUS_RS_REV}" "${WORK}/siglus_rs"
 git -C "${WORK}/siglus_rs" apply "${REPO}/tools/patches/siglus_rs-localized-scene.patch"
 git -C "${WORK}/siglus_rs" apply "${REPO}/tools/patches/siglus_rs-android-system-font.patch"
-(cd "${WORK}/siglus_rs" && cargo ndk -t arm64-v8a -o "${OUT}/siglus" build --release -p siglus_scene_vm --lib)
-"${STRIP}" --strip-unneeded -o "${JNI}/libsiglus.so" "${OUT}/siglus/arm64-v8a/libsiglus_scene_vm.so"
+(cd "${WORK}/siglus_rs" && cargo ndk -t arm64-v8a -o "${OUT}/siglus" build --release -p game_launcher --lib)
+"${STRIP}" --strip-unneeded -o "${JNI}/libsiglus.so" "${OUT}/siglus/arm64-v8a/libgame_launcher.so"
+
+if [[ "${SKIP_RFVP:-0}" == 1 ]]; then shasum -a 256 "${JNI}/libsiglus.so"; exit 0; fi
 
 checkout "${RFVP_URL}" "${RFVP_REV}" "${WORK}/rfvp"
 git -C "${WORK}/rfvp" apply "${REPO}/tools/patches/rfvp-android-system-font.patch"

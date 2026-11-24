@@ -156,7 +156,7 @@ internal fun engineCoverColors(engine: EngineType?): Pair<Color, Color> =
         EngineType.ONS -> EngineCoverGradients.Ons
         EngineType.TYRANO -> EngineCoverGradients.Tyrano
         EngineType.ARTEMIS -> EngineCoverGradients.Artemis
-        EngineType.SIGLUS -> EngineCoverGradients.Siglus
+        EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 -> EngineCoverGradients.Siglus
         EngineType.FVP -> EngineCoverGradients.Fvp
         else -> EngineCoverGradients.Neutral
     }

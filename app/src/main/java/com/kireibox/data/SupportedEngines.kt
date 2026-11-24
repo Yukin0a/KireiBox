@@ -11,6 +11,9 @@ object SupportedEngines {
             EngineType.ARTEMIS,
             EngineType.SIGLUS,
             EngineType.FVP,
+            EngineType.REALLIVE,
+            EngineType.AVG32,
+            EngineType.UK2,
             EngineType.ANDROID_APP,
             EngineType.WINDOWS,
         )

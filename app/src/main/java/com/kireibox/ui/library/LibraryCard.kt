@@ -140,7 +140,7 @@ internal fun libraryEngineIcon(engine: EngineType?): ImageVector =
         EngineType.ONS -> EngineIcons.Ons
         EngineType.TYRANO -> EngineIcons.Tyrano
         EngineType.ARTEMIS -> EngineIcons.Artemis
-        EngineType.SIGLUS -> EngineIcons.Siglus
+        EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 -> EngineIcons.Siglus
         EngineType.FVP -> EngineIcons.Fvp
         EngineType.ANDROID_APP -> Icons.Rounded.Android
         EngineType.WINDOWS -> Icons.Rounded.DesktopWindows

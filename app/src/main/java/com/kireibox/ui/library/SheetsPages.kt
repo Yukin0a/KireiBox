@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
@@ -107,7 +106,6 @@ import com.kireibox.ui.common.KireiTileColor
 import com.kireibox.ui.common.ResponsiveLayoutPolicy
 import com.kireibox.ui.common.SystemBarVisibilityPolicy
 import com.kireibox.ui.home.GameCoverArtwork
-import com.kireibox.ui.settings.CloudWorkArtwork
 import com.kireibox.ui.settings.GamePlaytimeDialog
 import kotlinx.coroutines.launch
 
@@ -267,12 +265,21 @@ internal fun LibraryOverviewSheet(
     cloud: List<com.kireibox.data.CloudPlaytimeWork> = emptyList(),
     blurCloudCovers: Boolean = true,
     onCloud: () -> Unit = {},
+    onEditPlaytime: ((Game) -> Unit)? = null,
 ) {
     val orderedGames = remember(games, playtimes, cloud, sort) { LibraryOverviewPolicy.records(games, playtimes, cloud, sort) }
+    val shares = remember(orderedGames) { LibraryOverviewPolicy.shares(orderedGames) }
+    val now = remember(orderedGames) { System.currentTimeMillis() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(sort, cloud.map { it.workId }) {
         listState.scrollToItem(0)
+    }
+    // After a time is edited the list re-sorts: follow that game to its new place.
+    var editedKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(orderedGames) {
+        val index = editedKey?.let { key -> orderedGames.indexOfFirst { it.key == key } } ?: -1
+        if (index >= 0) listState.animateScrollToItem((index - 1).coerceAtLeast(0))
     }
     val selectSort: (LibraryOverviewSort) -> Unit = { target ->
         if (target == sort) {
@@ -288,6 +295,7 @@ internal fun LibraryOverviewSheet(
         onDismiss = onDismiss,
     ) {
         ModalSystemBarVisibilityEffect(isDark = colors.isDark)
+        if (orderedGames.isNotEmpty()) PlayRecordSummary(orderedGames, colors, Modifier.padding(top = KireiSpacing.sm))
         KireiSegmented(
             KireiSegmentedSpec("排序", OverviewSortSegments, sort),
             selectSort,
@@ -314,43 +322,25 @@ internal fun LibraryOverviewSheet(
             ) {
                 itemsIndexed(orderedGames, key = { _, entry -> entry.key }) { index, entry ->
                     val game = entry.game
-                    KireiListRow(
-                        spec =
-                            KireiListRowSpec(
-                                title = entry.title,
-                                subtitle =
-                                    if (game == null) {
-                                        "仅云端 · 本机未绑定"
-                                    } else {
-                                        entry.cloud?.let { "云端 ${it.minutes} 分钟 · 已绑定" }
-                                            ?: entry.sync?.let {
-                                                if (it.workId == null) {
-                                                    "未匹配云端"
-                                                } else if (it.lastResult == "WAITING_UPLOAD") {
-                                                    "待上传"
-                                                } else {
-                                                    "已绑定"
-                                                }
-                                            } ?: "未匹配云端"
-                                    },
-                                trailing = KireiRowTrailing.Value(LibraryOverviewPolicy.compactPlayTime(entry.milliseconds), chevron = false),
-                                tileSize = OverviewRankWidth + SheetCoverWidth,
-                                horizontalPadding = KireiSpacing.xl,
-                                subtitleMaxLines = 1,
-                                verticalPadding = KireiSpacing.xs,
-                                leading = {
-                                    if (game != null) {
-                                        OverviewLeading(index + 1, game, colors)
-                                    } else {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text((index + 1).toString(), color = colors.secondary, style = AppleTypography.numericSmall, modifier = Modifier.width(OverviewRankWidth))
-                                            entry.cloud?.let { CloudWorkArtwork(it, Modifier.size(SheetCoverWidth, SheetCoverHeight), blurCloudCovers, colors) }
-                                        }
-                                    }
-                                },
-                            ),
+                    PlayRecordRow(
+                        rank = index + 1,
+                        entry = entry,
+                        share = shares.getOrElse(index) { 0f },
+                        status = playRecordStatus(entry, now),
                         colors = colors,
-                        onClick = { if (game != null) onGame(game) else onCloud() },
+                        blurCloudCovers = blurCloudCovers,
+                        // A game on this page is tapped to set its time; details stay a long press away.
+                        onClick = {
+                            when {
+                                game == null -> onCloud()
+                                onEditPlaytime != null -> {
+                                    editedKey = entry.key
+                                    onEditPlaytime(game)
+                                }
+                                else -> onGame(game)
+                            }
+                        },
+                        onLongClick = game?.let { { onGame(it) } },
                     )
                 }
             }
@@ -363,21 +353,6 @@ private val OverviewSortSegments =
         KireiSegment(LibraryOverviewSort.RECENT, "最近游玩"),
         KireiSegment(LibraryOverviewSort.PLAY_TIME, "游玩时长"),
     )
-
-private val OverviewRankWidth = 32.dp
-
-/** Rank number and cover thumbnail: the leading slot of an overview row. */
-@Composable
-private fun OverviewLeading(
-    rank: Int,
-    game: Game,
-    colors: KireiColors,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(rank.toString(), color = colors.secondary, style = AppleTypography.numericSmall, maxLines = 1, modifier = Modifier.width(OverviewRankWidth))
-        GameCoverArtwork(game, Modifier.size(SheetCoverWidth, SheetCoverHeight), ContentScale.Crop, KireiShapes.Radius.sm)
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

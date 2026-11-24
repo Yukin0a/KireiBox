@@ -97,7 +97,7 @@ public class ONScripter extends SDLActivity {
         }
         ignoreCutout = getIntent().getBooleanExtra(OnsSettings.EXTRA_IGNORE_CUTOUT, settings.ignoreCutout);
         keepScreenOn = getIntent().getBooleanExtra(OnsSettings.EXTRA_KEEP_SCREEN_ON, settings.keepScreenOn);
-        // 提前加载/释放 assets：确保 libonsyuri 与内置 DroidSansFallback.ttf 在 SDLActivity 启动前可用。
+        // 提前加载/释放 assets：确保 libonsyuri 在 SDLActivity 启动前可用；没有 default.ttf 的游戏改用系统字体。
         OnsLibLoader.load(this);
         ensureDefaultFont();
         // How ONScripter scales its picture onto the screen. The bundled onsyuri 0.7.6 uses nearest
@@ -293,20 +293,48 @@ public class ONScripter extends SDLActivity {
         }
     }
 
+    /**
+     * Games that ship no default.ttf of their own get the device's CJK font through --font, read in
+     * place from /system/fonts (face 0 of NotoSansCJK-Regular.ttc is Noto Sans CJK JP). KireiBox
+     * no longer bundles DroidSansFallback.ttf or copies a font into the game folder.
+     */
     private void ensureDefaultFont() {
-        if (gameRoot == null || gameRoot.isEmpty()) return;
+        if (gameRoot == null || gameRoot.isEmpty() || onsArgs == null) return;
         try {
-            File fallbackFont = new File(gameRoot, "default.ttf");
-            if (fallbackFont.exists()) return;
-            File builtin = new File(getFilesDir(), "DroidSansFallback.ttf");
-            if (!builtin.exists()) return;
-            File parent = fallbackFont.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-            copyFile(builtin, fallbackFont);
-            Log.i(TAG, "default.ttf fallback installed: " + fallbackFont);
+            if (new File(gameRoot, "default.ttf").exists()) return;
+            File system = systemCjkFont();
+            if (system == null) {
+                Log.w(TAG, "no default.ttf and no system CJK font found");
+                return;
+            }
+            int at = onsArgs.indexOf("--font");
+            if (at >= 0 && at + 1 < onsArgs.size()) {
+                onsArgs.set(at + 1, system.getAbsolutePath());
+            } else {
+                onsArgs.add("--font");
+                onsArgs.add(system.getAbsolutePath());
+            }
+            Log.i(TAG, "default.ttf missing, using system font " + system);
         } catch (Throwable t) {
-            Log.w(TAG, "install default.ttf fallback failed", t);
+            Log.w(TAG, "system font fallback failed", t);
         }
+    }
+
+    private static final String[] SYSTEM_CJK_FONTS = {
+        "NotoSansCJK-Regular.ttc",
+        "NotoSansCJKjp-Regular.otf",
+        "NotoSansSC-Regular.otf",
+        "NotoSansJP-Regular.otf",
+        "DroidSansFallbackFull.ttf",
+        "DroidSansFallback.ttf",
+    };
+
+    public static File systemCjkFont() {
+        for (String name : SYSTEM_CJK_FONTS) {
+            File f = new File("/system/fonts", name);
+            if (f.isFile() && f.canRead()) return f;
+        }
+        return null;
     }
 
     private File resolveVideoFile(String raw) {

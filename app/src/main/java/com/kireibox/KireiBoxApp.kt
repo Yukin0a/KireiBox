@@ -109,6 +109,7 @@ import com.kireibox.ui.library.WinlatorGuideStage
 import com.kireibox.ui.library.Xp3PickerPage
 import com.kireibox.ui.library.coverAttentionCount
 import com.kireibox.ui.library.resolveLibraryGridBottomContentPaddingDp
+import com.kireibox.ui.settings.GamePlaytimeDialog
 import com.kireibox.ui.settings.KrkrGameSettingsPage
 import com.kireibox.ui.settings.SettingsPage
 import com.kireibox.ui.settings.WinlatorGameSettingsPage
@@ -177,6 +178,7 @@ fun KireiBoxApp(
                 var removingGameId by remember { mutableStateOf<Long?>(null) }
                 val homeSpotlightPage by viewModel.homeSpotlightPage.collectAsState()
                 var showLibraryOverview by remember { mutableStateOf(false) }
+                var playtimeEditGameId by remember { mutableStateOf<Long?>(null) }
                 var libraryOverviewSort by remember { mutableStateOf(LibraryOverviewSort.RECENT) }
                 val openPlayTimeOverview: () -> Unit = {
                     libraryOverviewSort = LibraryOverviewSort.PLAY_TIME
@@ -498,8 +500,15 @@ fun KireiBoxApp(
                                     onGame = { game ->
                                         showLibraryOverview = false
                                         viewModel.navigation.selectedGame(game)
-                                    }
+                                    },
+                                    // The page stays open under the editor, so the new time shows in place.
+                                    onEditPlaytime = { game -> playtimeEditGameId = game.id },
                                 )
+                            }
+                            playtimeEditGameId?.let { id ->
+                                state.games.firstOrNull { it.id == id }?.let { game ->
+                                    GamePlaytimeDialog(game, state, colors, viewModel) { playtimeEditGameId = null }
+                                }
                             }
                             renameGame?.let { game ->
                                 RenameGameDialog(
