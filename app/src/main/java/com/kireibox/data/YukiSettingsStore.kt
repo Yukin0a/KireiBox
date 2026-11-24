@@ -79,6 +79,8 @@ class YukiSettingsStore internal constructor(
         val nsfwBlurEnabled: Boolean = true,
         /** Show titles without leading release tags ([KRKR], (v1.2)…); off shows folder names as they are. */
         val hideTitleTags: Boolean = false,
+        /** Landscape shelf: the cover strip beside the dock on the right (false: on the left, the default). */
+        val shelfStripRight: Boolean = false,
         /** Hybrid cover search: query every usable source at once instead of one source. */
         val coverHybridSearch: Boolean = true,
         /**
@@ -263,6 +265,7 @@ class YukiSettingsStore internal constructor(
                 ),
             nsfwBlurEnabled = prefs.getBoolean(KEY_NSFW_BLUR, true),
             hideTitleTags = prefs.getBoolean(KEY_HIDE_TITLE_TAGS, false),
+            shelfStripRight = prefs.getBoolean(KEY_SHELF_STRIP_RIGHT, false),
             coverHybridSearch = prefs.getBoolean(KEY_COVER_HYBRID, true),
             coverHybridAutoMatch = prefs.getBoolean(KEY_COVER_HYBRID_AUTO_MATCH, true),
             coverStrictL2 = prefs.getBoolean(KEY_COVER_STRICT_L2, false),
@@ -683,6 +686,7 @@ class YukiSettingsStore internal constructor(
         const val KEY_COVER_QUEUE_PAUSED = "kireibox_cover_queue_paused"
         const val KEY_NSFW_BLUR = "nsfw_blur_enabled"
         const val KEY_HIDE_TITLE_TAGS = "hide_title_tags"
+        const val KEY_SHELF_STRIP_RIGHT = "shelf_strip_right"
         const val KEY_COVER_HYBRID = "cover_hybrid_search"
         const val KEY_COVER_HYBRID_AUTO_MATCH = "cover_hybrid_auto_match"
         const val KEY_COVER_STRICT_L2 = "cover_strict_l2"

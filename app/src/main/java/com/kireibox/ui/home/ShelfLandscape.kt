@@ -29,8 +29,9 @@ import com.kireibox.ui.common.KireiColors
 // row and the dock allows; the other books stack away to its right, as in portrait. Left of it,
 // centred on the same band as the book's cover, one left-aligned editorial block: caption, the
 // title a size up, the play line and 开始游戏 — read left to right, words then book. The small
-// cover strip sits under the shelf, beside the dock, for jumping along the shelf; the overview
-// button keeps the top-right corner.
+// cover strip sits beside the dock — bottom-left under the words by default, bottom-right under
+// the shelf if chosen in 设置 → 外观 — for jumping along the shelf; the overview button keeps the
+// top-right corner.
 
 /** How the landscape shelf divides the screen; the geometry fit reads the same numbers. */
 internal object ShelfLandscapeLayout {
@@ -53,7 +54,7 @@ internal object ShelfLandscapeLayout {
 internal fun BoxScope.ShelfLandscapeChrome(
     browse: ShelfBrowseState,
     selected: Game?,
-    /** The compact cover strip under the shelf, beside the dock; null with a single book. */
+    /** The compact cover strip beside the dock ([ShelfLandscapeInsets.stripRight] picks the side); null with a single book. */
     strip: (@Composable (Modifier) -> Unit)?,
     caption: String,
     textColor: Color,
@@ -117,8 +118,12 @@ internal fun BoxScope.ShelfLandscapeChrome(
     if (showStart) {
         strip?.invoke(
             Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = insets.end, bottom = insets.stripBottom)
+                .align(if (insets.stripRight) Alignment.BottomEnd else Alignment.BottomStart)
+                .padding(
+                    start = if (insets.stripRight) 0.dp else insets.start,
+                    end = if (insets.stripRight) insets.end else 0.dp,
+                    bottom = insets.stripBottom,
+                )
                 .width(insets.sideSlot)
                 .height(48.dp)
                 .wrapContentHeight(Alignment.CenterVertically),
@@ -140,6 +145,8 @@ internal data class ShelfLandscapeInsets(
     val stripBottom: Dp,
     /** Width between the dock and the page gutter, for the cover strip. */
     val sideSlot: Dp,
+    /** The strip beside the dock on the right; false (the default) puts it on the left. */
+    val stripRight: Boolean = false,
 )
 
 /** Bottom padding that puts a 48dp-tall item's centre on the landscape dock's centre. */

@@ -62,6 +62,7 @@ import com.kireibox.ui.common.AppleTypography
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.KireiElevation
 import com.kireibox.ui.common.KireiListGroup
+import com.kireibox.ui.common.KireiSegment
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTokens
@@ -132,6 +133,18 @@ internal fun AppearanceSettings(
             )
         }
         item { OrientationModeRow(value = settings?.orientationMode ?: OrientationMode.AUTO, colors = colors, onChange = viewModel.settings::setOrientationMode) }
+        item {
+            // 书架首页横屏时，封面缩略图条放在底栏的哪一边。
+            SettingsSegmentedRow(
+                SettingsSegmentedRowSpec(
+                    "横屏书架封面条",
+                    listOf(KireiSegment(false, "左下角"), KireiSegment(true, "右下角")),
+                    settings?.shelfStripRight == true,
+                ),
+                colors,
+                viewModel.settings::setShelfStripRight,
+            )
+        }
     }
     InterfaceSettings(state, colors, viewModel)
 }

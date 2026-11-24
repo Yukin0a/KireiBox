@@ -247,6 +247,8 @@ internal fun ShelfHome(
     gutterLeft: Dp,
     gutterRight: Dp,
     modifier: Modifier = Modifier,
+    /** Landscape: the cover strip beside the dock on the right instead of the left (设置 → 外观). */
+    stripRight: Boolean = false,
 ) {
     val dark = colors.isDark
     val textColor = if (dark) Color(0xFFF1F1F3) else Color(0xFF1B1A18)
@@ -709,7 +711,8 @@ internal fun ShelfHome(
                         top = with(density) { topRoomPx.toDp() },
                         bottom = with(density) { bottomRoomPx.toDp() },
                         stripBottom = landscapeDockRowBottom(maxHeight, safeDrawingPadding, bottomContentPadding),
-                        sideSlot = landscapeSideSlot(maxWidth, maxHeight, safeDrawingPadding, gutterRight, layoutDirection),
+                        sideSlot = landscapeSideSlot(maxWidth, maxHeight, safeDrawingPadding, if (stripRight) gutterRight else gutterLeft, layoutDirection),
+                        stripRight = stripRight,
                     ),
                 showStart = !imeUp,
                 onOpenDetails = actions.selectedGame,

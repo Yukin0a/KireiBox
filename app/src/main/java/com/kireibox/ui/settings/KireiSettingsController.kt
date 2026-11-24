@@ -35,6 +35,11 @@ internal class KireiSettingsController(
         library.refreshSettings()
     }
 
+    fun setShelfStripRight(value: Boolean) {
+        settings.putBoolean(com.kireibox.data.YukiSettingsStore.KEY_SHELF_STRIP_RIGHT, value)
+        library.refreshSettings()
+    }
+
     fun setHideTitleTags(value: Boolean) {
         settings.putBoolean(com.kireibox.data.YukiSettingsStore.KEY_HIDE_TITLE_TAGS, value)
         com.kireibox.data.GameTitles.stripTags = value
