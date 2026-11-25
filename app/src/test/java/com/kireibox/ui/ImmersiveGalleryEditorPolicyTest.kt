@@ -3,6 +3,7 @@ package com.kireibox.ui
 import com.kireibox.data.DashboardLayouts
 import com.kireibox.data.Game
 import com.kireibox.data.ImmersiveGalleryAutoSource
+import com.kireibox.data.ImmersiveGallerySettings
 import com.kireibox.data.SpotlightSelectionMode
 import com.kireibox.data.SpotlightSource
 import com.kireibox.data.SpotlightStrategy
@@ -284,7 +285,10 @@ class ImmersiveGalleryEditorPolicyTest {
         assertEquals(listOf(1L), ImmersiveGalleryEditorPolicy.toggleManualId(listOf(1L, 2L), 2L))
         val five = (1L..5L).toList()
         assertEquals(five, ImmersiveGalleryEditorPolicy.toggleManualId(five.take(4), 5L))
-        assertEquals(five, ImmersiveGalleryEditorPolicy.toggleManualId(five, 6L))
+        // No five-game limit: a sixth game joins; the list only stops at MAX_COUNT.
+        assertEquals((1L..6L).toList(), ImmersiveGalleryEditorPolicy.toggleManualId(five, 6L))
+        val full = (1L..ImmersiveGallerySettings.MAX_COUNT.toLong()).toList()
+        assertEquals(full, ImmersiveGalleryEditorPolicy.toggleManualId(full, 9_999L))
     }
 
     @Test

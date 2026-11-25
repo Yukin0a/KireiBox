@@ -5,6 +5,7 @@ import com.kireibox.data.HomePresentationMode
 import com.kireibox.data.ImmersiveBackdropStyle
 import com.kireibox.data.ImmersiveFxPreset
 import com.kireibox.data.ImmersiveGalleryAutoSource
+import com.kireibox.data.ImmersiveGallerySettings
 import com.kireibox.data.ImmersiveVisualSettings
 import com.kireibox.data.ImmersiveVisualSettingsStore
 import com.kireibox.data.MotionMode
@@ -350,11 +351,14 @@ class YukiSettingsStoreTest {
     }
 
     @Test
-    fun `immersive gallery auto source defaults to recent five and round-trips`() {
+    fun `immersive gallery auto source defaults to the whole library and round-trips`() {
         val prefs = fakePrefs()
         val store = YukiSettingsStore(prefs)
 
-        assertEquals(ImmersiveGalleryAutoSource.RECENT_FIVE, store.snapshot().immersiveGalleryAutoSource)
+        // A fresh install shows every game (legacy mirror: RECENT_ALL), with no limit.
+        assertEquals(ImmersiveGalleryAutoSource.RECENT_ALL, store.snapshot().immersiveGalleryAutoSource)
+        assertEquals(SpotlightSource.ALL, store.snapshot().immersiveGallerySource)
+        assertEquals(ImmersiveGallerySettings.ALL_COUNT, store.snapshot().immersiveGalleryCount)
 
         store.setImmersiveGalleryAutoSource(ImmersiveGalleryAutoSource.FAVORITES)
         assertEquals(ImmersiveGalleryAutoSource.FAVORITES, store.snapshot().immersiveGalleryAutoSource)
@@ -526,7 +530,7 @@ class YukiSettingsStoreTest {
     fun `immersive gallery write normalizes invalid duplicates and cap`() {
         val store = YukiSettingsStore(fakePrefs())
         store.setImmersiveGalleryIds(listOf(0L, -3L, 7L, 7L, 1L, 2L, 3L, 4L, 5L, 6L))
-        assertEquals(listOf(7L, 1L, 2L, 3L, 4L), store.snapshot().immersiveGalleryIds)
+        assertEquals(listOf(7L, 1L, 2L, 3L, 4L, 5L, 6L), store.snapshot().immersiveGalleryIds)
     }
 
     @Test
@@ -561,8 +565,8 @@ class YukiSettingsStoreTest {
         val migrated = YukiSettingsStore(prefs).snapshot()
         assertEquals(SpotlightSource.RECENT, migrated.immersiveGallerySource)
         assertEquals(SpotlightStrategy.FIRST, migrated.immersiveGalleryStrategy)
-        assertEquals(5, migrated.immersiveGalleryCount)
-        assertEquals(listOf(9L, 2L, 8L, 7L, 6L), migrated.immersiveGalleryIds)
+        assertEquals(ImmersiveGallerySettings.ALL_COUNT, migrated.immersiveGalleryCount)
+        assertEquals(listOf(9L, 2L, 8L, 7L, 6L, 5L), migrated.immersiveGalleryIds)
 
         YukiSettingsStore(prefs).setImmersiveGallerySource(SpotlightSource.ALL)
         YukiSettingsStore(prefs).setImmersiveGalleryStrategy(SpotlightStrategy.DAILY_RANDOM)
@@ -572,6 +576,28 @@ class YukiSettingsStoreTest {
         assertEquals(SpotlightStrategy.DAILY_RANDOM, recreated.immersiveGalleryStrategy)
         assertEquals(2, recreated.immersiveGalleryCount)
         assertEquals(ImmersiveGalleryAutoSource.RECENT_ALL, recreated.immersiveGalleryAutoSource)
+    }
+
+    @Test
+    fun `old five-game default migrates once to the whole library but a picked source stays`() {
+        val prefs = fakePrefs()
+        prefs.edit().putString(YukiSettingsStore.KEY_IMMERSIVE_GALLERY_AUTO, "RECENT_FIVE").apply()
+        YukiSettingsStore(prefs).migrateImmersiveGallerySettingsIfNeeded()
+        val migrated = YukiSettingsStore(prefs).snapshot()
+        assertEquals(SpotlightSource.ALL, migrated.immersiveGallerySource)
+        assertEquals(ImmersiveGallerySettings.ALL_COUNT, migrated.immersiveGalleryCount)
+
+        // Once migrated, a later choice of 最近打开 · 5 is the user's and is kept.
+        YukiSettingsStore(prefs).setImmersiveGallerySource(SpotlightSource.RECENT)
+        YukiSettingsStore(prefs).setImmersiveGalleryCount(5)
+        YukiSettingsStore(prefs).migrateImmersiveGallerySettingsIfNeeded()
+        assertEquals(SpotlightSource.RECENT, YukiSettingsStore(prefs).snapshot().immersiveGallerySource)
+        assertEquals(5, YukiSettingsStore(prefs).snapshot().immersiveGalleryCount)
+
+        val favorites = fakePrefs()
+        favorites.edit().putString(YukiSettingsStore.KEY_IMMERSIVE_GALLERY_AUTO, "FAVORITES").apply()
+        YukiSettingsStore(favorites).migrateImmersiveGallerySettingsIfNeeded()
+        assertEquals(SpotlightSource.FAVORITES, YukiSettingsStore(favorites).snapshot().immersiveGallerySource)
     }
 
     @Test

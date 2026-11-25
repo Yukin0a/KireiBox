@@ -1,5 +1,6 @@
 package com.kireibox.ui.home
 
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -198,6 +199,8 @@ internal fun ImmersiveGameCard(
                 // a thousand pixels wide, so its artwork was upscaled ~4x and looked blocky/jagged (齿感).
                 CoverImageRole.HERO,
                 showFallbackMetadata = false,
+                // Every card decodes at the resting centre size, so one bitmap per game serves all slots.
+                decodeSizePx = immersiveCardDecodeSize(titleRestRect),
             )
             // Depth as a scrim inside the opaque card (never layer alpha: cards would turn to glass).
             if (frame.depth > 0f) ImmersiveCardDepthScrim(frame.depth)
@@ -211,6 +214,10 @@ internal fun ImmersiveGameCard(
         }
     }
 }
+
+/** The size every immersive card decodes its cover at: the resting centre card. */
+internal fun immersiveCardDecodeSize(centerRect: HomeRect): IntSize =
+    IntSize(centerRect.w.roundToInt().coerceAtLeast(1), centerRect.h.roundToInt().coerceAtLeast(1))
 
 /** Darkens (dark theme) or washes out (light theme) a card that sits [depth] back in the carousel. */
 @Composable

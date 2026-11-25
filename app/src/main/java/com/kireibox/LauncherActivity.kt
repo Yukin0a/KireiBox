@@ -200,8 +200,12 @@ class LauncherActivity : AppCompatActivity() {
 
         @JvmStatic fun wrapLauncherUiMode(base: Context?): Context? {
             if (base == null) return null
-            val config = Configuration(base.resources.configuration)
-            config.uiMode = KireiThemeResolver.withNight(config.uiMode, isLauncherDarkMode(base))
+            // Override only uiMode: the launcher handles rotation in place (configChanges), so the
+            // rest of the configuration must keep following the window instead of being frozen at
+            // the values it had when the activity was created.
+            val config = Configuration()
+            config.fontScale = 0f
+            config.uiMode = KireiThemeResolver.withNight(base.resources.configuration.uiMode, isLauncherDarkMode(base))
             return base.createConfigurationContext(config)
         }
     }

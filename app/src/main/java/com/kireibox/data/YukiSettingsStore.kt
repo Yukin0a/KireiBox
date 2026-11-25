@@ -54,12 +54,12 @@ class YukiSettingsStore internal constructor(
         val orientationMode: OrientationMode = OrientationMode.AUTO,
         /** Immersive home gallery display selection (AUTOMATIC = recent-play order). */
         val immersiveGalleryMode: SpotlightSelectionMode = SpotlightSelectionMode.AUTOMATIC,
-        /** Ordered manual ids shown in MANUAL mode; at most five, stable order. */
+        /** Ordered manual ids shown in MANUAL mode; stable order. */
         val immersiveGalleryIds: List<Long> = emptyList(),
         /** Automatic recommendation source for the immersive gallery (default RECENT_FIVE). */
         val immersiveGalleryAutoSource: ImmersiveGalleryAutoSource = ImmersiveGalleryAutoSource.RECENT_FIVE,
         /** Canonical immersive source. FIXED is never returned for this field. */
-        val immersiveGallerySource: SpotlightSource = SpotlightSource.RECENT,
+        val immersiveGallerySource: SpotlightSource = SpotlightSource.ALL,
         val immersiveGalleryStrategy: SpotlightStrategy = SpotlightStrategy.FIRST,
         val immersiveGalleryCount: Int = ImmersiveGallerySettings.DEFAULT_COUNT,
         val ignoredUpdateVersionCode: Int = 0,
@@ -122,10 +122,11 @@ class YukiSettingsStore internal constructor(
             prefs.contains(KEY_IMMERSIVE_GALLERY_COUNT)
 
     private fun readImmersiveGallerySettings(): ImmersiveGallerySettings {
+        // A fresh install (no legacy value either) starts on the whole library.
         val legacy =
-            ImmersiveGallerySettingsPolicy.fromLegacyAutoSource(
-                prefs.getString(KEY_IMMERSIVE_GALLERY_AUTO, null),
-            )
+            prefs.getString(KEY_IMMERSIVE_GALLERY_AUTO, null)
+                ?.let(ImmersiveGallerySettingsPolicy::fromLegacyAutoSource)
+                ?: ImmersiveGallerySettings()
         val canonical = hasCanonicalImmersiveGalleryConfig()
         return ImmersiveGallerySettings(
             selectionMode =
@@ -618,6 +619,20 @@ class YukiSettingsStore internal constructor(
 
     /** Materializes legacy immersive values into canonical fields without touching dashboard drafts. */
     fun migrateImmersiveGallerySettingsIfNeeded() {
+        if (!prefs.getBoolean(KEY_IMMERSIVE_GALLERY_ALL_GAMES_V1, false)) {
+            // alpha.20: the old default (最近打开的 5 个) becomes the whole library, recently played
+            // first. A source, order or count the user picked themselves is kept.
+            val current = readImmersiveGallerySettings()
+            if (current.source == SpotlightSource.RECENT &&
+                current.strategy == SpotlightStrategy.FIRST &&
+                current.count == ImmersiveGallerySettings.LEGACY_DEFAULT_COUNT
+            ) {
+                writeCanonicalImmersiveGallerySettings(
+                    current.copy(source = SpotlightSource.ALL, count = ImmersiveGallerySettings.ALL_COUNT),
+                )
+            }
+            prefs.edit().putBoolean(KEY_IMMERSIVE_GALLERY_ALL_GAMES_V1, true).apply()
+        }
         val normalized = readImmersiveGallerySettings()
         writeCanonicalImmersiveGallerySettings(normalized)
         val editor = prefs.edit()
@@ -710,6 +725,7 @@ class YukiSettingsStore internal constructor(
         const val KEY_IMMERSIVE_GALLERY_SELECTION_MODE = KEY_IMMERSIVE_GALLERY_MODE
         const val KEY_IMMERSIVE_GALLERY_MANUAL_IDS = KEY_IMMERSIVE_GALLERY_IDS
         const val KEY_IMMERSIVE_GALLERY_MAX_COUNT = KEY_IMMERSIVE_GALLERY_COUNT
+        private const val KEY_IMMERSIVE_GALLERY_ALL_GAMES_V1 = "immersive_gallery_all_games_v1"
         const val KEY_MIGRATION_V18 = "single_core_migration_v18"
 
         fun nsfwDetectionKey(gameId: Long): String = "nsfw_detected_$gameId"

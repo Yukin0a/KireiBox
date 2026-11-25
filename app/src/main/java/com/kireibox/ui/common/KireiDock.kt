@@ -5,6 +5,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -80,6 +84,8 @@ internal data class MainDockSpec(
     val settingsBadgeCount: Int,
     val metrics: AdaptiveUiMetrics,
     val reducedTransparency: Boolean,
+    /** Playtime sync state on the 设置 tab; only syncing and problems are shown here. */
+    val settingsDot: KireiStatusDot? = null,
 )
 
 @Suppress("LongMethod") // the dock owns its scrub state and wires every tab in one place
@@ -156,7 +162,11 @@ internal fun KireiMainDock(
                     DockButton(DockTabSpec.HOME, tab == KireiTab.HOME, colors, presentation) { selectTab(KireiTab.HOME) }
                     DockButton(DockTabSpec.GAMES, tab == KireiTab.GAMES, colors, presentation) { selectTab(KireiTab.GAMES) }
                     DockButton(
-                        DockTabSpec.SETTINGS.copy(badgeCount = spec.settingsBadgeCount),
+                        DockTabSpec.SETTINGS.copy(
+                            badgeCount = spec.settingsBadgeCount,
+                            // A finished sync stays quiet on the dock; the overview card shows it.
+                            dot = spec.settingsDot?.takeUnless { it == KireiStatusDot.OK },
+                        ),
                         tab == KireiTab.SETTINGS,
                         colors,
                         presentation,
@@ -214,6 +224,7 @@ internal data class DockTabSpec(
     val selectedIcon: androidx.compose.ui.graphics.vector.ImageVector,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val badgeCount: Int = 0,
+    val dot: KireiStatusDot? = null,
 ) {
     companion object {
         val HOME = DockTabSpec("首页", Icons.Rounded.Home, Icons.Outlined.Home)
@@ -513,6 +524,12 @@ internal fun DockButton(
             colors = colors,
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
         )
+        // The count badge already asks for attention; the dot only shows when there is none.
+        if (tabSpec.badgeCount <= 0) {
+            tabSpec.dot?.let { dot ->
+                KireiStatusDotView(dot, colors, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 10.dp))
+            }
+        }
     }
 }
 
@@ -567,5 +584,42 @@ internal fun CountBadge(
             modifier.height(presentation.heightDp.dp)
                 .sizeIn(minWidth = presentation.minWidthDp.dp)
                 .clearAndSetSemantics { contentDescription = "${presentation.accessibilityCount} 个封面待处理" },
+    )
+}
+
+/** A small status light: [ACTIVE] (accent, breathing), [OK] (green), [WARNING] (orange). */
+internal enum class KireiStatusDot { ACTIVE, OK, WARNING }
+
+@Composable
+internal fun KireiStatusDotView(
+    dot: KireiStatusDot,
+    colors: KireiColors,
+    modifier: Modifier = Modifier,
+    sizeDp: Float = 8f,
+) {
+    val reducedMotion = LocalResolvedMotionMode.current == MotionMode.REDUCED
+    val color =
+        when (dot) {
+            KireiStatusDot.ACTIVE -> colors.accent
+            KireiStatusDot.OK -> colors.success
+            KireiStatusDot.WARNING -> colors.warning
+        }
+    val breathing = dot == KireiStatusDot.ACTIVE && !reducedMotion
+    val alpha =
+        if (breathing) {
+            val transition = rememberInfiniteTransition(label = "statusDot")
+            transition.animateFloat(
+                initialValue = 1f,
+                targetValue = .35f,
+                animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
+                label = "statusDotAlpha",
+            ).value
+        } else {
+            1f
+        }
+    Box(
+        modifier.size(sizeDp.dp)
+            .graphicsLayer { this.alpha = alpha }
+            .drawBehind { drawCircle(color) },
     )
 }

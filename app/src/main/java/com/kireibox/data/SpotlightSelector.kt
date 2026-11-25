@@ -20,12 +20,16 @@ object SpotlightSelector {
         games: List<Game>,
         sessionSeed: Long,
         epochDay: Long,
+        /** Page cap; the dashboard keeps its five, the immersive home can lift it. */
+        limit: Int = spec.spotlightMaxPages.coerceIn(1, MAX_PAGES),
+        /** Skip games without a cover while the source has covered ones (off = every game). */
+        preferCovered: Boolean = true,
     ): List<Game> {
         if (spec.spotlightSelectionMode == SpotlightSelectionMode.MANUAL) {
             val byId = games.associateBy { it.id }
             return spec.spotlightGameIds
                 .mapNotNull(byId::get)
-                .take(spec.spotlightMaxPages.coerceIn(1, MAX_PAGES))
+                .take(limit.coerceAtLeast(1))
         }
         val ordered =
             games.sortedWith(
@@ -43,14 +47,14 @@ object SpotlightSelector {
                 SpotlightSource.ALL -> ordered
             }
         if (sourcePool.isEmpty()) return emptyList()
-        val pool = sourcePool.filter { !it.coverUri.isNullOrBlank() }.ifEmpty { sourcePool }
+        val pool = if (preferCovered) sourcePool.filter { !it.coverUri.isNullOrBlank() }.ifEmpty { sourcePool } else sourcePool
         val pages: List<Game> =
             when (spec.spotlightStrategy) {
                 SpotlightStrategy.FIRST -> pool
                 SpotlightStrategy.RANDOM_EACH_LAUNCH -> randomized(pool, spec.instanceId, sessionSeed)
                 SpotlightStrategy.DAILY_RANDOM -> randomized(pool, spec.instanceId, epochDay)
             }
-        return pages.take(spec.spotlightMaxPages.coerceIn(1, MAX_PAGES))
+        return pages.take(limit.coerceAtLeast(1))
     }
 
     private const val MAX_PAGES = 5

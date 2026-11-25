@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -88,6 +89,8 @@ import com.kireibox.ui.interaction.KireiCurtainOverlay
 import com.kireibox.ui.interaction.KireiPeekOverlay
 import com.kireibox.ui.interaction.KireiPeekState
 import com.kireibox.ui.interaction.LocalKireiLaunch
+import com.kireibox.ui.settings.nextmoeConnected
+import com.kireibox.ui.settings.playtimeSyncDot
 import com.kireibox.ui.interaction.LocalKireiPeek
 import com.kireibox.ui.interaction.kireiTrackLastTouch
 import com.kireibox.ui.interaction.rememberKireiCurtainState
@@ -179,9 +182,10 @@ fun KireiBoxApp(
                 var removeGame by remember { mutableStateOf<Game?>(null) }
                 var removingGameId by remember { mutableStateOf<Long?>(null) }
                 val homeSpotlightPage by viewModel.homeSpotlightPage.collectAsState()
-                var showLibraryOverview by remember { mutableStateOf(false) }
-                var playtimeEditGameId by remember { mutableStateOf<Long?>(null) }
-                var libraryOverviewSort by remember { mutableStateOf(LibraryOverviewSort.RECENT) }
+                // Saveable: the play-time page and its editor survive the activity being recreated.
+                var showLibraryOverview by rememberSaveable { mutableStateOf(false) }
+                var playtimeEditGameId by rememberSaveable { mutableStateOf<Long?>(null) }
+                var libraryOverviewSort by rememberSaveable { mutableStateOf(LibraryOverviewSort.RECENT) }
                 val openPlayTimeOverview: () -> Unit = {
                     libraryOverviewSort = LibraryOverviewSort.PLAY_TIME
                     showLibraryOverview = true
@@ -424,6 +428,7 @@ fun KireiBoxApp(
                                             settingsBadgeCount = state.coverAttentionCount,
                                             metrics = adaptiveMetrics,
                                             reducedTransparency = state.settings?.reducedTransparency == true,
+                                            settingsDot = playtimeSyncDot(state.playtimeSync, state.nextmoeConnected()),
                                         ),
                                     colors = if (immersiveHomeShown) immersiveDockKireiColors(colors) else colors,
                                     haze = haze,

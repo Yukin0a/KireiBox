@@ -259,3 +259,42 @@ internal fun ImmersiveBackdropPrefetch(
         }
     }
 }
+
+/**
+ * Decodes the card covers of the games around [currentIndex] (up to [radius] each side) at the
+ * fixed card size ([immersiveCardDecodeSize]) while the user is looking at one, so a fast swipe
+ * finds them in the hero cache instead of flashing the default cover while they decode.
+ */
+@Composable
+internal fun ImmersiveCardCoverPrefetch(
+    games: List<Game>,
+    currentIndex: Int,
+    centerRect: HomeRect,
+    radius: Int = 3,
+) {
+    val context = LocalContext.current.applicationContext
+    val nsfwBlurEnabled = LocalNsfwBlurEnabled.current
+    val size = immersiveCardDecodeSize(centerRect)
+    val neighbours =
+        remember(games, currentIndex, radius) {
+            if (games.size < 2) {
+                emptyList()
+            } else {
+                (1..radius).flatMap { listOf(currentIndex + it, currentIndex - it) }
+                    .map { Math.floorMod(it, games.size) }
+                    .distinct()
+                    .filter { it != currentIndex }
+                    .map(games::get)
+            }
+        }
+    LaunchedEffect(neighbours, size, nsfwBlurEnabled) {
+        withContext(Dispatchers.IO) {
+            neighbours.forEach { game ->
+                val uri = game.coverUri?.takeIf { it.isNotBlank() } ?: return@forEach
+                val request =
+                    deviceCoverRequest(context, uri, CoverImageRole.HERO, size.width, size.height, blurred = game.nsfw && nsfwBlurEnabled)
+                CoverLoads.load(request) { CoverDecodeSemaphore.withPermit { decodeSampledCover(context, request) } }
+            }
+        }
+    }
+}

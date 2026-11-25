@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.EngineType
 import com.kireibox.data.Game
@@ -58,6 +59,12 @@ internal fun GameCoverArtwork(
     cornerRadius: Dp = 12.dp,
     role: CoverImageRole = CoverImageRole.THUMBNAIL,
     showFallbackMetadata: Boolean = true,
+    /**
+     * Fixed decode size for artwork whose box animates (immersive cards resize every frame of a
+     * swipe): decoding at the live size restarted the load on every frame, so a card that came
+     * in during a fast swipe never finished loading and kept showing the default cover.
+     */
+    decodeSizePx: IntSize? = null,
 ) {
     BoxWithConstraints(modifier.clip(RoundedCornerShape(cornerRadius))) {
         val density = LocalDensity.current
@@ -65,8 +72,8 @@ internal fun GameCoverArtwork(
             rememberCover(
                 uri = game.coverUri,
                 role = role,
-                componentWidthPx = with(density) { maxWidth.roundToPx() },
-                componentHeightPx = with(density) { maxHeight.roundToPx() },
+                componentWidthPx = decodeSizePx?.width ?: with(density) { maxWidth.roundToPx() },
+                componentHeightPx = decodeSizePx?.height ?: with(density) { maxHeight.roundToPx() },
                 blurred = game.nsfw && LocalNsfwBlurEnabled.current,
             )
         if (bitmap == null) {

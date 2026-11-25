@@ -261,7 +261,7 @@ data class KireiUiState(
     val diagnosticLoggingEnabled: Boolean = false,
     val immersiveGalleryMode: SpotlightSelectionMode = SpotlightSelectionMode.AUTOMATIC,
     val immersiveGalleryIds: List<Long> = emptyList(),
-    val immersiveGallerySource: SpotlightSource = SpotlightSource.RECENT,
+    val immersiveGallerySource: SpotlightSource = SpotlightSource.ALL,
     val immersiveGalleryStrategy: SpotlightStrategy = SpotlightStrategy.FIRST,
     val immersiveGalleryCount: Int = ImmersiveGallerySettings.DEFAULT_COUNT,
     val coverQueue: CoverQueueUiState = CoverQueueUiState(emptyList(), com.kireibox.data.CoverQueueStatus.RUNNING),

@@ -66,6 +66,7 @@
             android:name="com.kireibox.LauncherActivity"
             android:exported="true"
             android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:maxAspectRatio="2.4"
             android:theme="@style/Theme.YukiHub.Splash">
         </activity>

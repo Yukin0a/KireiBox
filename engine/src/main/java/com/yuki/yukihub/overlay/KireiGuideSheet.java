@@ -97,6 +97,7 @@ final class KireiGuideSheet extends FrameLayout {
     private int searchToken;
     private EditText searchField;
     private String lastQuery;
+    private static final int PROGRESS_STEPS = 1000;
     private ProgressBar progressBar;
     private TextView progressLabel;
     /** Under the route grid: why some pictures did not load, when that happens. */
@@ -249,11 +250,10 @@ final class KireiGuideSheet extends FrameLayout {
         String id = manual != null ? manual : autoNextmoe;
         String refs = manual != null ? null : autoRefs;
         worker.execute(() -> {
-            GuideClient.Result loaded = client.load(id, refs, refresh, (done, total) -> main.post(() -> {
+            GuideClient.Result loaded = client.load(id, refs, refresh, (fraction, what) -> main.post(() -> {
                 if (token != loadToken || progressBar == null) return;
-                progressBar.setMax(total * 100);
-                progressBar.setProgress(done * 100, true);
-                progressLabel.setText("正在下载攻略  " + done + " / " + total);
+                progressBar.setProgress(Math.round(fraction * PROGRESS_STEPS), true);
+                progressLabel.setText(what + "…");
             }));
             main.post(() -> {
                 if (token != loadToken) return;
@@ -313,7 +313,7 @@ final class KireiGuideSheet extends FrameLayout {
         if (busy) {
             progressBar = new ProgressBar(getContext(), null, android.R.attr.progressBarStyleHorizontal);
             progressBar.setIndeterminate(false);
-            progressBar.setMax(1);
+            progressBar.setMax(PROGRESS_STEPS);
             progressBar.setProgress(0);
             progressBar.setProgressTintList(ColorStateList.valueOf(palette.text));
             progressBar.setProgressBackgroundTintList(ColorStateList.valueOf(palette.cardPressed));

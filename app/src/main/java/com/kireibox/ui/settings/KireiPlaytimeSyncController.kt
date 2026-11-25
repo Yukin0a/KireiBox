@@ -105,11 +105,9 @@ internal class KireiPlaytimeSyncController(
                 mutableState.value = mutableState.value.copy(playtimeSync = status)
                 // A finished sync may have changed which games wait for the user.
                 if (!status.running && mutableState.value.settingsPage == KireiSettingsPage.COVERS) loadAttention()
-                // Time played on another device was brought in: show the new totals.
-                if (wasRunning && !status.running && status.problem == null) {
-                    library.reload()
-                    mutableState.showNotice("已同步：上传 ${status.uploaded} 款，拉取 ${status.pulled} 款，${status.summary.needsConfirm + status.summary.rejected} 款需要处理")
-                }
+                // Time played on another device was brought in: show the new totals. No notice: the
+                // status dot on 设置 (dock tab and overview card) says how the sync went.
+                if (wasRunning && !status.running && status.problem == null) library.reload()
                 wasRunning = status.running
             }
         }

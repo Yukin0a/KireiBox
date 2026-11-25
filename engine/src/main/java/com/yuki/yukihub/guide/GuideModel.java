@@ -154,10 +154,15 @@ public final class GuideModel {
 
         /** A readable name for where the walkthrough was taken from. */
         public String sourceName() {
-            if ("seiya".equals(source)) return "誠也の部屋";
-            if ("sagaoz_foolmaker".equals(source)) return "sagaoz";
-            return source;
+            return sourceLabel(source);
         }
+    }
+
+    /** A readable name for a walkthrough source id. */
+    public static String sourceLabel(String source) {
+        if ("seiya".equals(source)) return "誠也の部屋";
+        if ("sagaoz_foolmaker".equals(source)) return "sagaoz";
+        return source == null || source.isEmpty() ? "NextMoe" : source;
     }
 
     /** Parses GET /v2/catalog/walkthroughs/{id}. Throws when the chart cannot be followed. */

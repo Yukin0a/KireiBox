@@ -25,6 +25,7 @@ import com.kireibox.ui.common.KireiListRow
 import com.kireibox.ui.common.KireiListRowSpec
 import com.kireibox.ui.common.KireiRowTone
 import com.kireibox.ui.common.KireiRowTrailing
+import com.kireibox.ui.common.KireiStatusDot
 
 // 同步游玩时长 (doc §5.6): a section of the 封面 page — the switch, 立即同步, and the games that
 // wait for the user.
@@ -221,3 +222,29 @@ private fun PlaytimeGameRow(
         onClick = onClick,
     )
 }
+
+/**
+ * The sync status dot on 设置 (in place of a notice after every sync): syncing, synced, or a
+ * problem the user may have to look at. Null while sync is off or no account is signed in.
+ */
+internal fun playtimeSyncDot(
+    status: PlaytimeSyncStatus,
+    connected: Boolean,
+): KireiStatusDot? =
+    when {
+        !status.enabled -> null
+        status.running -> KireiStatusDot.ACTIVE
+        status.problem != null && status.problem != PlaytimeSyncProblem.NOT_CONNECTED -> KireiStatusDot.WARNING
+        !connected -> null
+        status.summary.rejected > 0 -> KireiStatusDot.WARNING
+        status.lastSyncAt <= 0 -> null
+        else -> KireiStatusDot.OK
+    }
+
+/** The words beside the overview card's dot. */
+internal fun playtimeSyncDotLabel(dot: KireiStatusDot): String =
+    when (dot) {
+        KireiStatusDot.ACTIVE -> "同步中"
+        KireiStatusDot.OK -> "已同步"
+        KireiStatusDot.WARNING -> "同步异常"
+    }

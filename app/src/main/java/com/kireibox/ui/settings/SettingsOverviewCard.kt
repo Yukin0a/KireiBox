@@ -41,6 +41,8 @@ import com.kireibox.ui.common.KireiElevation
 import com.kireibox.ui.common.KireiMascot
 import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
+import com.kireibox.ui.common.KireiStatusDot
+import com.kireibox.ui.common.KireiStatusDotView
 import com.kireibox.ui.common.KireiTileColor
 import com.kireibox.ui.common.kireiAurora
 import com.kireibox.ui.common.kireiReducedMotion
@@ -91,7 +93,7 @@ internal fun SettingsOverviewCard(
             .padding(KireiSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(KireiSpacing.xs),
     ) {
-        OverviewHeader(colors)
+        OverviewHeader(colors, playtimeSyncDot(state.playtimeSync, state.nextmoeConnected()), actions.onOpenSync)
         if (!compact) {
             // Equal-height tiles: the tallest tile sets the row, the others stretch to it.
             Row(
@@ -131,7 +133,11 @@ internal fun SettingsOverviewCard(
 
 /** The brand row: mascot, name and the version pill. */
 @Composable
-private fun OverviewHeader(colors: KireiColors) {
+private fun OverviewHeader(
+    colors: KireiColors,
+    syncDot: KireiStatusDot?,
+    onOpenSync: () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         // The brand mark (the launcher tile artwork) instead of a generic settings glyph.
         KireiMascot(Modifier.size(OverviewMarkSize).clip(KireiShapes.sm), contentDescription = null)
@@ -142,6 +148,26 @@ private fun OverviewHeader(colors: KireiColors) {
             maxLines = 1,
             modifier = Modifier.padding(start = KireiSpacing.sm).weight(1f),
         )
+        // 游玩时长同步: a dot and a word instead of a notice after every sync; opens the sync section.
+        syncDot?.let { dot ->
+            val label = playtimeSyncDotLabel(dot)
+            Row(
+                Modifier.clip(KireiShapes.full)
+                    .clickable(role = Role.Button, onClick = onOpenSync)
+                    .clearAndSetSemantics { contentDescription = "游玩时长$label" }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KireiStatusDotView(dot, colors)
+                Text(
+                    label,
+                    color = colors.secondary,
+                    style = AppleTypography.labelMedium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
         Text(
             "v" + BuildConfig.VERSION_NAME,
             // A solid accent pill: the tinted one disappeared into the aurora behind the card.

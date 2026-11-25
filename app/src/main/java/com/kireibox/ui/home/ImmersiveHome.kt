@@ -42,6 +42,7 @@ import com.kireibox.data.Game
 import com.kireibox.data.ImmersiveCardSwitch
 import com.kireibox.data.ImmersiveGalleryAutoSource
 import com.kireibox.data.ImmersiveGallerySettings
+import com.kireibox.data.ImmersiveGallerySettingsPolicy
 import com.kireibox.data.SpotlightSelectionMode
 import com.kireibox.data.SpotlightSelector
 import com.kireibox.data.SpotlightSource
@@ -200,9 +201,7 @@ internal fun ImmersiveHome(
                 -> SpotlightSource.RECENT
             }
         val canonicalStrategy = strategy ?: SpotlightStrategy.FIRST
-        val canonicalCount =
-            (count ?: ImmersiveGallerySettings.DEFAULT_COUNT)
-                .coerceIn(ImmersiveGallerySettings.MIN_COUNT, ImmersiveGallerySettings.MAX_COUNT)
+        val canonicalCount = ImmersiveGallerySettingsPolicy.normalizeCount(count ?: ImmersiveGallerySettings.DEFAULT_COUNT)
         val orderedGames =
             remember(
                 games,
@@ -223,13 +222,16 @@ internal fun ImmersiveHome(
                         spotlightStrategy = canonicalStrategy,
                         spotlightSelectionMode = galleryMode,
                         spotlightGameIds = manualIds,
-                        spotlightMaxPages = canonicalCount,
                     )
+                val unlimited = canonicalCount == ImmersiveGallerySettings.ALL_COUNT
                 SpotlightSelector.selectPages(
                     spec = spec,
                     games = games,
                     sessionSeed = immersiveGalleryProcessSeed,
                     epochDay = LocalDate.now().toEpochDay(),
+                    limit = ImmersiveGallerySettings.limitOf(canonicalCount),
+                    // 全部 means every game, covered or not.
+                    preferCovered = !unlimited,
                 )
             }
         val scope = rememberCoroutineScope()
@@ -320,6 +322,7 @@ internal fun ImmersiveHome(
         // Hero state follows the game, not the left/right slot (see rememberRetainedHeroCovers).
         val retainedHeroes = rememberRetainedHeroCovers(orderedGames, backdropRetention, widthPx.roundToInt(), heightPx.roundToInt())
         ImmersiveBackdropPrefetch(orderedGames, resolveImmersiveBackdropPrefetch(currentIndex, orderedGames.size), widthPx.roundToInt(), heightPx.roundToInt())
+        ImmersiveCardCoverPrefetch(orderedGames, currentIndex, layout.cardSlots.getValue(ImmersiveSlot.CENTER).rect)
         val backdropLeftHero = retainedHeroes.getOrNull(0)
         val backdropRightHero = if (backdropRetention.transitioning) retainedHeroes.getOrNull(1) else null
         CompositionLocalProvider(

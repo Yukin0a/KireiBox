@@ -14,7 +14,7 @@ enum class ImmersiveGalleryAutoSource {
  * Pure normalization and migration policy for the immersive home gallery.
  *
  * The policy deliberately does not touch dashboard drafts. Manual ids retain their input order,
- * duplicates and non-positive values are removed, and the result is capped at five entries. When
+ * duplicates and non-positive values are removed, and the result is capped at [ImmersiveGallerySettings.MAX_COUNT] entries. When
  * a library id set is supplied, ids not present in that set are treated as stale and removed.
  */
 object ImmersiveGallerySettingsPolicy {
@@ -23,7 +23,7 @@ object ImmersiveGallerySettingsPolicy {
     const val MAX_COUNT = ImmersiveGallerySettings.MAX_COUNT
     const val DEFAULT_COUNT = ImmersiveGallerySettings.DEFAULT_COUNT
 
-    /** Missing, blank, or illegal legacy values resolve to the historical RECENT_FIVE default. */
+    /** Blank or illegal legacy values resolve to the historical RECENT_FIVE default. */
     fun normalizeAutoSource(raw: String?): ImmersiveGalleryAutoSource =
         ImmersiveGalleryAutoSource.entries.firstOrNull {
             it.name.equals(raw?.trim(), ignoreCase = true)
@@ -62,13 +62,19 @@ object ImmersiveGallerySettingsPolicy {
             it.name.equals(raw?.trim(), ignoreCase = true)
         } ?: SpotlightStrategy.FIRST
 
-    /** Accepts either an Int or its persisted string form for callers at both API boundaries. */
-    fun normalizeCount(raw: Any?): Int =
-        when (raw) {
-            is Int -> raw.coerceIn(MIN_COUNT, MAX_COUNT)
-            is String -> raw.trim().toIntOrNull()?.coerceIn(MIN_COUNT, MAX_COUNT) ?: DEFAULT_COUNT
-            else -> DEFAULT_COUNT
-        }
+    /**
+     * Accepts either an Int or its persisted string form for callers at both API boundaries.
+     * Zero or less means [ImmersiveGallerySettings.ALL_COUNT] (no limit).
+     */
+    fun normalizeCount(raw: Any?): Int {
+        val value =
+            when (raw) {
+                is Int -> raw
+                is String -> raw.trim().toIntOrNull() ?: return DEFAULT_COUNT
+                else -> return DEFAULT_COUNT
+            }
+        return if (value <= 0) ImmersiveGallerySettings.ALL_COUNT else value.coerceIn(MIN_COUNT, MAX_COUNT)
+    }
 
     /**
      * Parses the comma-joined stored list while preserving order. A null valid-id set means that
@@ -116,7 +122,7 @@ object ImmersiveGallerySettingsPolicy {
 
     /**
      * Canonical manual-selection toggle shared by every immersive editor surface. Ids keep their
-     * saved order, duplicates and non-positive values are dropped, and the list is capped at five.
+     * saved order, duplicates and non-positive values are dropped, and the list is capped at [MAX_MANUAL_IDS].
      */
     fun toggleManualId(
         ids: Iterable<Long>,
@@ -160,7 +166,12 @@ object ImmersiveGallerySettingsPolicy {
                     ImmersiveGalleryAutoSource.FAVORITES -> SpotlightSource.FAVORITES
                 },
             strategy = SpotlightStrategy.FIRST,
-            count = DEFAULT_COUNT,
+            count =
+                if (source == ImmersiveGalleryAutoSource.RECENT_FIVE) {
+                    ImmersiveGallerySettings.LEGACY_DEFAULT_COUNT
+                } else {
+                    ImmersiveGallerySettings.ALL_COUNT
+                },
         )
 
     fun fromLegacyAutoSource(raw: String?): ImmersiveGallerySettings = fromLegacyAutoSource(normalizeAutoSource(raw))
@@ -178,7 +189,7 @@ object ImmersiveGallerySettingsPolicy {
             SpotlightSource.FIXED,
             ->
                 if (settings.strategy == SpotlightStrategy.FIRST &&
-                    normalizeCount(settings.count) == DEFAULT_COUNT
+                    normalizeCount(settings.count) == ImmersiveGallerySettings.LEGACY_DEFAULT_COUNT
                 ) {
                     ImmersiveGalleryAutoSource.RECENT_FIVE
                 } else {

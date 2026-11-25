@@ -68,8 +68,9 @@ typealias ImmersiveGallerySelectionMode = SpotlightSelectionMode
 data class ImmersiveGallerySettings(
     val selectionMode: ImmersiveGallerySelectionMode = SpotlightSelectionMode.AUTOMATIC,
     val manualIds: List<Long> = emptyList(),
-    val source: ImmersiveGallerySource = SpotlightSource.RECENT,
+    val source: ImmersiveGallerySource = SpotlightSource.ALL,
     val strategy: ImmersiveGalleryStrategy = SpotlightStrategy.FIRST,
+    /** How many games to show; [ALL_COUNT] shows every game the source has. */
     val count: Int = DEFAULT_COUNT,
 ) {
     val orderedManualIds: List<Long> get() = manualIds
@@ -80,8 +81,22 @@ data class ImmersiveGallerySettings(
 
     companion object {
         const val MIN_COUNT = 1
-        const val MAX_COUNT = 5
-        const val DEFAULT_COUNT = MAX_COUNT
+
+        /** Largest limited count; also the cap on manually picked games. */
+        const val MAX_COUNT = 200
+
+        /** No limit: every game the source has (the default since alpha.20). */
+        const val ALL_COUNT = 0
+        const val DEFAULT_COUNT = ALL_COUNT
+
+        /** The old default (最近打开的 5 个), migrated once to [ALL_COUNT] over the whole library. */
+        const val LEGACY_DEFAULT_COUNT = 5
+
+        /** The choices the editor offers. */
+        val COUNT_CHOICES = listOf(3, 5, 10, ALL_COUNT)
+
+        /** The number of games [count] lets through. */
+        fun limitOf(count: Int): Int = if (count <= 0) Int.MAX_VALUE else count
     }
 }
 

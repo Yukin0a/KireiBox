@@ -88,6 +88,8 @@ public final class KireiOverlay {
     private final String guideRefs;
     /** The walkthrough sheet; made on first use. */
     private KireiGuideSheet guide;
+    /** The menu was closed (outside tap, the button) while the walkthrough showed: reopen on it. */
+    private boolean resumeGuide;
 
     private boolean shown;
     private boolean open;
@@ -450,7 +452,16 @@ public final class KireiOverlay {
         panel.setTranslationY(0f);
         panel.setX(x);
         panel.setY(y);
-        revealPanel();
+        if (resumeGuide && guide != null && guideEnabled()) {
+            // Back on the page the walkthrough was left on; Back still returns to the panel.
+            resumeGuide = false;
+            panel.animate().cancel();
+            panel.setVisibility(View.GONE);
+            showGuideSheet();
+        } else {
+            resumeGuide = false;
+            revealPanel();
+        }
         captureSurface(++blurRequest);
         stats.start();
         handler.removeCallbacks(clockTick);
@@ -500,6 +511,7 @@ public final class KireiOverlay {
                         releaseLayerIfIdle();
                     }).start();
         }
+        resumeGuide = guideShowing();
         if (guideShowing()) {
             guide.dropKeyboard();
             guide.animate().cancel();
@@ -1016,6 +1028,12 @@ public final class KireiOverlay {
                 .withEndAction(() -> {
                     if (guideShowing()) panel.setVisibility(View.GONE);
                 }).start();
+        showGuideSheet();
+        guide.open(guideNextmoeId, guideRefs, host.title());
+    }
+
+    /** Fades the walkthrough sheet in at its place; its page is whatever it last showed. */
+    private void showGuideSheet() {
         layoutGuide();
         guide.animate().cancel();
         guide.setVisibility(View.VISIBLE);
@@ -1023,11 +1041,16 @@ public final class KireiOverlay {
         guide.setScaleX(0.97f);
         guide.setScaleY(0.97f);
         guide.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160L).setInterpolator(EASE_OUT).start();
-        guide.open(guideNextmoeId, guideRefs, host.title());
+    }
+
+    /** The game has a walkthrough and the user has not hidden it. */
+    private boolean guideEnabled() {
+        return (guideNextmoeId != null || guideRefs != null) && !prefs.hideGuide();
     }
 
     /** Back from the route list: the panel comes back where it was. */
     private void closeGuideToPanel() {
+        resumeGuide = false;
         if (!guideShowing()) return;
         guide.dropKeyboard();
         guide.animate().cancel();

@@ -127,6 +127,12 @@ internal fun rememberCover(
         }
 
     data class LoadedCover(val displayKey: CoverDisplayKey, val bitmap: ImageBitmap)
+    // A card that has just entered composition (a fast swipe brings in a new one every few frames)
+    // reads an already decoded bitmap at once instead of painting the default cover for a frame.
+    val cachedNow =
+        remember(request?.cacheKey) {
+            request?.let(::cachedCover)?.takeUnless { it.isRecycled }?.asImageBitmap()
+        }
     val loaded =
         produceState<LoadedCover?>(null, request?.cacheKey) {
             if (value?.displayKey != request?.displayKey) value = null
@@ -140,7 +146,7 @@ internal fun rememberCover(
                     LoadedCover(request.displayKey, decoded.asImageBitmap())
                 }
         }.value
-    return loaded?.takeIf { it.displayKey == request?.displayKey }?.bitmap
+    return loaded?.takeIf { it.displayKey == request?.displayKey }?.bitmap ?: cachedNow
 }
 
 internal fun coverCacheKey(

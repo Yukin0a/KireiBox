@@ -43,7 +43,12 @@ class HomeContentSettingsContractTest {
         assertEquals(listOf(3L, 1L, 2L, 4L, 5L), normalized.manualGameIds)
         assertEquals(SpotlightSource.RECENT, normalized.source)
         assertEquals(SpotlightStrategy.DAILY_RANDOM, normalized.strategy)
-        assertEquals(5, normalized.count)
+        assertEquals(99, normalized.count)
+        // No five-game limit any more: 0 is 全部, the default; the editor offers 3 / 5 / 10 / 全部.
+        assertEquals(HomeContentSettings.ALL_COUNT, HomeContentSettings().count)
+        assertEquals(HomeContentSettings.ALL_COUNT, HomeContentSettings(count = -1).normalized().count)
+        assertEquals(listOf(3, 5, 10, HomeContentSettings.ALL_COUNT), HomeContentSettings.countChoices(HomeContentSettings.ALL_COUNT))
+        assertEquals(listOf(2, 3, 5, 10, HomeContentSettings.ALL_COUNT), HomeContentSettings.countChoices(2))
     }
 
     @Test
@@ -101,8 +106,7 @@ class HomeContentSettingsContractTest {
         // Descriptions and titles stay bounded inside the rows (KireiListRow ellipsizes titles at 2 lines).
         assertTrue(source.contains("subtitleMaxLines = 3"))
         assertTrue(source.contains("subtitleMaxLines = 1"))
-        assertTrue(source.contains("最近打开按时间排序，其余来源使用稳定顺序"))
-        assertFalse(source.contains("最近打开按时间，其余来源使用稳定顺序"))
+        assertTrue(source.contains("最近玩过的按时间排在前面，没玩过的按名称排在后面"))
     }
 
     private fun source(relativePath: String): String {

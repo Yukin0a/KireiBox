@@ -76,7 +76,7 @@ class KireiSettingsControllerTest {
         val snapshot = store.snapshot()
         assertEquals(SpotlightSource.ALL, snapshot.immersiveGallerySource)
         assertEquals(SpotlightStrategy.DAILY_RANDOM, snapshot.immersiveGalleryStrategy)
-        assertEquals("the count is clamped to the editor's 1–5", 5, snapshot.immersiveGalleryCount)
+        assertEquals("no five-game limit any more", 99, snapshot.immersiveGalleryCount)
         assertEquals(3, library.settingsRefreshes)
     }
 

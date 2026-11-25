@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.kireibox.data.HomePresentationMode
 import com.kireibox.data.ImmersiveGallerySettings
+import com.kireibox.data.ImmersiveGallerySettingsPolicy
 import com.kireibox.data.SpotlightSelectionMode
 import com.kireibox.data.SpotlightSource
 import com.kireibox.data.SpotlightStrategy
@@ -50,7 +51,19 @@ internal fun homeContentSummary(settings: ImmersiveGallerySettings): String {
         val picked = settings.manualIds.distinct().size
         return if (picked == 0) "手动挑选，还没有选择游戏" else "手动挑选的 $picked 个游戏"
     }
-    val count = settings.count.coerceIn(ImmersiveGallerySettings.MIN_COUNT, ImmersiveGallerySettings.MAX_COUNT)
+    val count = ImmersiveGallerySettingsPolicy.normalizeCount(settings.count)
+    if (count == ImmersiveGallerySettings.ALL_COUNT) {
+        return when (settings.strategy) {
+            SpotlightStrategy.FIRST ->
+                when (settings.source) {
+                    SpotlightSource.FAVORITES -> "全部收藏，最近玩过的在前"
+                    SpotlightSource.ALL -> "游戏库中的全部游戏，最近玩过的在前"
+                    SpotlightSource.RECENT, SpotlightSource.FIXED -> "全部玩过的游戏，按最后游玩时间排列"
+                }
+            SpotlightStrategy.RANDOM_EACH_LAUNCH -> "${poolName(settings.source)}全部随机排列，每次启动更换"
+            SpotlightStrategy.DAILY_RANDOM -> "${poolName(settings.source)}全部随机排列，每天更换"
+        }
+    }
     val pool =
         when (settings.source) {
             SpotlightSource.FAVORITES -> "收藏"
@@ -68,6 +81,13 @@ internal fun homeContentSummary(settings: ImmersiveGallerySettings): String {
         SpotlightStrategy.DAILY_RANDOM -> "从${pool}中随机 $count 个，每天更换"
     }
 }
+
+private fun poolName(source: SpotlightSource): String =
+    when (source) {
+        SpotlightSource.FAVORITES -> "收藏"
+        SpotlightSource.ALL -> "游戏库"
+        SpotlightSource.RECENT, SpotlightSource.FIXED -> "最近打开的游戏"
+    }
 
 /** 展示内容: the selection summary (opens the shared editor sheet) and 显示游玩时长. */
 @Composable

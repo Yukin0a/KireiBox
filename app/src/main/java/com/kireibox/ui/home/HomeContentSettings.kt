@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.Game
+import com.kireibox.data.ImmersiveGallerySettings
 import com.kireibox.data.ImmersiveGallerySettingsPolicy
 import com.kireibox.data.SpotlightSelectionMode
 import com.kireibox.data.SpotlightSource
@@ -56,20 +57,27 @@ import com.kireibox.ui.settings.SettingsSegmentedLayoutPolicy
 internal data class HomeContentSettings(
     val mode: SpotlightSelectionMode = SpotlightSelectionMode.AUTOMATIC,
     val manualGameIds: List<Long> = emptyList(),
-    val source: SpotlightSource = SpotlightSource.RECENT,
+    val source: SpotlightSource = SpotlightSource.ALL,
     val strategy: SpotlightStrategy = SpotlightStrategy.FIRST,
-    val count: Int = MAX_COUNT,
+    val count: Int = ImmersiveGallerySettings.DEFAULT_COUNT,
 ) {
     fun normalized(): HomeContentSettings =
         copy(
             manualGameIds = HomeContentSettingsPolicy.normalizeManualIds(manualGameIds),
             source = source.takeUnless { it == SpotlightSource.FIXED } ?: SpotlightSource.RECENT,
-            count = count.coerceIn(MIN_COUNT, MAX_COUNT),
+            count = ImmersiveGallerySettingsPolicy.normalizeCount(count),
         )
 
     companion object {
-        const val MIN_COUNT = 1
-        const val MAX_COUNT = 5
+        const val MIN_COUNT = ImmersiveGallerySettings.MIN_COUNT
+        const val MAX_COUNT = ImmersiveGallerySettings.MAX_COUNT
+        const val ALL_COUNT = ImmersiveGallerySettings.ALL_COUNT
+
+        /** Segments for 展示数量; a stored count outside the choices is kept as one more segment. */
+        fun countChoices(current: Int): List<Int> =
+            ImmersiveGallerySettings.COUNT_CHOICES.let { choices ->
+                if (current in choices) choices else (choices.dropLast(1) + current).sorted() + ALL_COUNT
+            }
     }
 }
 
@@ -210,7 +218,7 @@ internal fun HomeContentSettingsPanel(
                     // Each option needs its sentence, so these stay radio rows instead of a segmented control.
                     KireiListGroup(colors, Modifier.padding(horizontal = KireiSpacing.md), title = "展示方式") {
                         listOf(
-                            HomeContentChoice(SpotlightStrategy.FIRST, "按顺序", "最近打开按时间排序，其余来源使用稳定顺序"),
+                            HomeContentChoice(SpotlightStrategy.FIRST, "按顺序", "最近玩过的按时间排在前面，没玩过的按名称排在后面"),
                             HomeContentChoice(SpotlightStrategy.RANDOM_EACH_LAUNCH, "每次启动随机", "本次打开 KireiBox 期间保持不变"),
                             HomeContentChoice(SpotlightStrategy.DAILY_RANDOM, "每日随机", "每天自动切换一次并保持稳定"),
                         ).forEach { option ->
@@ -228,7 +236,10 @@ internal fun HomeContentSettingsPanel(
                 Box(Modifier.testTag("home-content-settings-count")) {
                     HomeContentSegmentedGroup(
                         title = "展示数量",
-                        segments = (HomeContentSettings.MIN_COUNT..HomeContentSettings.MAX_COUNT).map { KireiSegment(it, it.toString()) },
+                        segments =
+                            HomeContentSettings.countChoices(current.count).map {
+                                KireiSegment(it, if (it == HomeContentSettings.ALL_COUNT) "全部" else it.toString())
+                            },
                         selected = current.count,
                         colors = colors,
                         onSelect = { update(current.copy(count = it)) },

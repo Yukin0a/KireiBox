@@ -163,7 +163,9 @@ class SettingsIaStructureTest {
         assertEquals("从收藏中随机 3 个，每天更换", summary(source = SpotlightSource.FAVORITES, strategy = SpotlightStrategy.DAILY_RANDOM, count = 3))
         assertEquals("从全部游戏中随机 5 个，每次启动更换", summary(source = SpotlightSource.ALL, strategy = SpotlightStrategy.RANDOM_EACH_LAUNCH))
         assertEquals("a legacy fixed source reads as 最近打开", "最近打开的 2 个游戏", summary(source = SpotlightSource.FIXED, count = 2))
-        assertEquals("counts are clamped to the editor's 1–5", "最近打开的 5 个游戏", summary(count = 9))
+        assertEquals("最近打开的 9 个游戏", summary(count = 9))
+        assertEquals("游戏库中的全部游戏，最近玩过的在前", summary(source = SpotlightSource.ALL, count = ImmersiveGallerySettings.ALL_COUNT))
+        assertEquals("收藏全部随机排列，每天更换", summary(source = SpotlightSource.FAVORITES, strategy = SpotlightStrategy.DAILY_RANDOM, count = 0))
         assertEquals("手动挑选的 2 个游戏", summary(mode = SpotlightSelectionMode.MANUAL, ids = listOf(3L, 7L, 3L)))
         assertEquals("手动挑选，还没有选择游戏", summary(mode = SpotlightSelectionMode.MANUAL))
     }

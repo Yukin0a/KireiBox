@@ -47,11 +47,13 @@ class ImmersiveGallerySettingsPolicyTest {
     }
 
     @Test
-    fun decodeIdsCapsAtFive() {
+    fun decodeIdsKeepsMoreThanFiveUpToTheCap() {
         assertEquals(
-            listOf(1L, 2L, 3L, 4L, 5L),
+            listOf(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L),
             ImmersiveGallerySettingsPolicy.decodeIds("1,2,3,4,5,6,7,8"),
         )
+        val many = (1L..(ImmersiveGallerySettings.MAX_COUNT + 20L)).joinToString(",")
+        assertEquals(ImmersiveGallerySettings.MAX_COUNT, ImmersiveGallerySettingsPolicy.decodeIds(many).size)
     }
 
     @Test
@@ -59,7 +61,7 @@ class ImmersiveGallerySettingsPolicyTest {
         assertEquals("", ImmersiveGallerySettingsPolicy.encodeIds(emptyList()))
         assertEquals("3,1", ImmersiveGallerySettingsPolicy.encodeIds(listOf(0L, 3L, 1L, 1L)))
         assertEquals("3,1", ImmersiveGallerySettingsPolicy.encodeIds(listOf(3L, 1L)))
-        assertEquals("1,2,3,4,5", ImmersiveGallerySettingsPolicy.encodeIds((1L..9L).toList()))
+        assertEquals("1,2,3,4,5,6,7,8,9", ImmersiveGallerySettingsPolicy.encodeIds((1L..9L).toList()))
     }
 
     @Test
@@ -70,13 +72,18 @@ class ImmersiveGallerySettingsPolicyTest {
         assertEquals(SpotlightSource.ALL, ImmersiveGallerySettingsPolicy.normalizeSource("ALL"))
         assertEquals(SpotlightStrategy.FIRST, ImmersiveGallerySettingsPolicy.normalizeStrategy(null))
         assertEquals(SpotlightStrategy.DAILY_RANDOM, ImmersiveGallerySettingsPolicy.normalizeStrategy("daily_random"))
-        assertEquals(1, ImmersiveGallerySettingsPolicy.normalizeCount(-4))
-        assertEquals(5, ImmersiveGallerySettingsPolicy.normalizeCount("99"))
+        // Zero or less is 全部 (no limit), the default.
+        assertEquals(ImmersiveGallerySettings.ALL_COUNT, ImmersiveGallerySettingsPolicy.normalizeCount(-4))
+        assertEquals(ImmersiveGallerySettings.ALL_COUNT, ImmersiveGallerySettingsPolicy.normalizeCount(null))
+        assertEquals(ImmersiveGallerySettings.ALL_COUNT, ImmersiveGallerySettings().count)
+        assertEquals(SpotlightSource.ALL, ImmersiveGallerySettings().source)
+        assertEquals(99, ImmersiveGallerySettingsPolicy.normalizeCount("99"))
+        assertEquals(ImmersiveGallerySettings.MAX_COUNT, ImmersiveGallerySettingsPolicy.normalizeCount(100_000))
         assertEquals(3, ImmersiveGallerySettingsPolicy.normalizeCount(" 3 "))
     }
 
     @Test
-    fun legacySourcesMigrateToRecentOrFavoritesFirstAndFive() {
+    fun legacySourcesMigrateToRecentOrFavorites() {
         assertEquals(
             ImmersiveGallerySettings(
                 selectionMode = SpotlightSelectionMode.AUTOMATIC,
@@ -93,7 +100,7 @@ class ImmersiveGallerySettingsPolicyTest {
                 manualIds = emptyList(),
                 source = SpotlightSource.RECENT,
                 strategy = SpotlightStrategy.FIRST,
-                count = 5,
+                count = ImmersiveGallerySettings.ALL_COUNT,
             ),
             ImmersiveGallerySettingsPolicy.fromLegacyAutoSource(ImmersiveGalleryAutoSource.RECENT_ALL),
         )
@@ -103,7 +110,7 @@ class ImmersiveGallerySettingsPolicyTest {
                 manualIds = emptyList(),
                 source = SpotlightSource.FAVORITES,
                 strategy = SpotlightStrategy.FIRST,
-                count = 5,
+                count = ImmersiveGallerySettings.ALL_COUNT,
             ),
             ImmersiveGallerySettingsPolicy.fromLegacyAutoSource(ImmersiveGalleryAutoSource.FAVORITES),
         )
@@ -124,6 +131,6 @@ class ImmersiveGallerySettingsPolicyTest {
         assertEquals(listOf(8L, 3L, 4L, 5L, 6L), normalized.manualIds)
         assertEquals(SpotlightSource.RECENT, normalized.source)
         assertEquals(SpotlightStrategy.DAILY_RANDOM, normalized.strategy)
-        assertEquals(1, normalized.count)
+        assertEquals(ImmersiveGallerySettings.ALL_COUNT, normalized.count)
     }
 }
