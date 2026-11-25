@@ -37,7 +37,11 @@ public final class GuideClient {
     private static final long FRESH_MS = 14L * 24 * 60 * 60 * 1000;
     private static final long EMPTY_FRESH_MS = 24L * 60 * 60 * 1000;
     private static final int MAX_WALKTHROUGHS = 3;
-    private static final int CACHE_VERSION = 1;
+    /** 2: pictures come with the work's roster (version 1 caches have none). */
+    private static final int CACHE_VERSION = 2;
+    /** Image hosts (like the app's own cover downloads) answer browsers more reliably than bots. */
+    private static final String BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36";
     private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
     public enum Status { OK, NONE, UNMATCHED, LIMITED, ERROR }
@@ -107,6 +111,8 @@ public final class GuideClient {
         public final List<GuideModel.Walkthrough> walkthroughs;
         /** By catalog character id. */
         public final Map<String, Portrait> portraits;
+        /** The work's roster names (letters only) with their pictures, for characters without a usable id. */
+        final Map<String, Portrait> portraitsByName;
         /** True when this came from an old cache because the network failed. */
         public final boolean stale;
 
@@ -117,7 +123,34 @@ public final class GuideClient {
             this.workTitle = workTitle;
             this.walkthroughs = walkthroughs;
             this.portraits = portraits;
+            this.portraitsByName = new HashMap<>();
             this.stale = stale;
+        }
+
+        /**
+         * The picture for a walkthrough character: by catalog id, else by name against the work's
+         * roster ("一葉" finds "渚 一葉" when no one else ends that way). Null when nothing fits.
+         */
+        public Portrait portraitFor(GuideModel.Character c) {
+            if (c == null) return null;
+            Portrait byId = c.characterId == null ? null : portraits.get(c.characterId);
+            if (byId != null) return byId;
+            for (String name : new String[] {c.name.ja, c.name.zh}) {
+                String n = GuideModel.norm(name);
+                if (n.isEmpty()) continue;
+                Portrait exact = portraitsByName.get(n);
+                if (exact != null) return exact;
+                Portrait found = null;
+                int matches = 0;
+                for (Map.Entry<String, Portrait> e : portraitsByName.entrySet()) {
+                    if (e.getKey().endsWith(n) || e.getKey().startsWith(n)) {
+                        found = e.getValue();
+                        matches++;
+                    }
+                }
+                if (matches == 1) return found;
+            }
+            return null;
         }
 
         static Result of(Status status) {
@@ -217,23 +250,32 @@ public final class GuideClient {
         }
         out.put("walkthroughs", details);
         if (details.length() == 0) return out.put("status", "none");
+        // The work's roster carries every picture; walkthroughs sometimes point at another record of
+        // the same person, so those are asked for by id as well.
         JSONArray characters = new JSONArray();
-        if (!characterIds.isEmpty()) {
-            List<String> ids = new ArrayList<>(characterIds);
-            for (int from = 0; from < ids.size(); from += 100) {
-                String batch = String.join(",", ids.subList(from, Math.min(ids.size(), from + 100)));
-                JSONArray got = get("characters?nsfw=true&ids=" + enc(batch)).optJSONArray("items");
-                for (JSONObject c : GuideModel.objects(got)) {
-                    characters.put(new JSONObject()
-                            .put("id", c.optString("id"))
-                            .put("image", c.optJSONObject("image"))
-                            .put("figure", c.optJSONObject("figure")));
-                }
-            }
+        Set<String> have = new java.util.HashSet<>();
+        JSONArray roster = get("works/" + enc(workId) + "/characters?nsfw=true&limit=100").optJSONArray("items");
+        for (JSONObject c : GuideModel.objects(roster)) {
+            characters.put(slimCharacter(c));
+            have.add(c.optString("id"));
+        }
+        List<String> missing = new ArrayList<>();
+        for (String id : characterIds) if (!have.contains(id)) missing.add(id);
+        for (int from = 0; from < missing.size(); from += 100) {
+            String batch = String.join(",", missing.subList(from, Math.min(missing.size(), from + 100)));
+            JSONArray got = get("characters?nsfw=true&include=image,figure&ids=" + enc(batch)).optJSONArray("items");
+            for (JSONObject c : GuideModel.objects(got)) characters.put(slimCharacter(c));
         }
         counter.step();
         out.put("characters", characters);
         return out.put("status", "ok");
+    }
+
+    private static JSONObject slimCharacter(JSONObject c) throws JSONException {
+        return new JSONObject()
+                .put("id", c.optString("id"))
+                .put("name", c.optString("display_name", ""))
+                .put("image", c.optJSONObject("image"));
     }
 
     private static int rank(String source) {
@@ -259,13 +301,19 @@ public final class GuideClient {
         }
         if (walkthroughs.isEmpty()) return new Result(Status.NONE, workId, title, walkthroughs, Collections.emptyMap(), stale);
         Map<String, Portrait> portraits = new HashMap<>();
+        Map<String, Portrait> byName = new HashMap<>();
         for (JSONObject c : GuideModel.objects(cached.optJSONArray("characters"))) {
+            // The catalog image only: "figure" is a design sheet of several poses, not one picture.
             Portrait p = portrait(c.optJSONObject("image"));
-            if (p == null) p = portrait(c.optJSONObject("figure"));
-            if (p != null) portraits.put(c.optString("id"), p);
+            if (p == null) continue;
+            portraits.put(c.optString("id"), p);
+            String name = GuideModel.norm(c.optString("name", ""));
+            if (!name.isEmpty()) byName.put(name, p);
         }
-        return new Result(Status.OK, workId, title, Collections.unmodifiableList(walkthroughs),
+        Result result = new Result(Status.OK, workId, title, Collections.unmodifiableList(walkthroughs),
                 Collections.unmodifiableMap(portraits), stale);
+        result.portraitsByName.putAll(byName);
+        return result;
     }
 
     /** Works matching {@code query}, best first. Throws when NextMoe cannot be reached. */
@@ -306,13 +354,32 @@ public final class GuideClient {
                 // Download again.
             }
         }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            byte[] bytes = download(url, file, 0);
+            if (bytes != null) return bytes;
+        }
+        return null;
+    }
+
+    /** One GET; follows up to three redirects by hand, since the system will not switch protocols. */
+    private byte[] download(String url, File file, int hops) {
+        if (hops > 3) return null;
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(15_000);
-            connection.setRequestProperty("User-Agent", USER_AGENT);
-            if (connection.getResponseCode() != 200) return null;
+            connection.setReadTimeout(20_000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", BROWSER_USER_AGENT);
+            connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+            int code = connection.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String next = connection.getHeaderField("Location");
+                connection.disconnect();
+                connection = null;
+                return next == null ? null : download(new URL(new URL(url), next).toString(), file, hops + 1);
+            }
+            if (code != 200) return null;
             byte[] bytes;
             try (InputStream in = connection.getInputStream()) {
                 bytes = readCapped(in);
@@ -344,7 +411,7 @@ public final class GuideClient {
         Set<String> wanted = new LinkedHashSet<>();
         for (GuideModel.Walkthrough w : result.walkthroughs) {
             for (GuideModel.Character c : w.characters) {
-                Portrait p = c.characterId == null ? null : result.portraits.get(c.characterId);
+                Portrait p = result.portraitFor(c);
                 if (p != null && !w.routesOf(c.key).isEmpty()) wanted.add(p.url);
             }
         }
@@ -376,13 +443,16 @@ public final class GuideClient {
         return out.toByteArray();
     }
 
-    /** Only pictures the catalog rates safe; anything suggestive or explicit stays off the menu. */
+    /**
+     * Pictures the catalog rates safe or suggestive: this is the player's own game, so its usual
+     * character art is fine; only explicit images stay off the menu.
+     */
     static Portrait portrait(JSONObject image) {
         if (image == null) return null;
         String url = GuideModel.str(image, "url");
         String sexual = GuideModel.str(image, "sexual");
-        if (url == null || !url.startsWith("https://")) return null;
-        if (sexual != null && !"safe".equals(sexual)) return null;
+        if (url == null || !url.startsWith("http")) return null;
+        if ("explicit".equals(sexual)) return null;
         return new Portrait(url, image.optInt("width"), image.optInt("height"));
     }
 

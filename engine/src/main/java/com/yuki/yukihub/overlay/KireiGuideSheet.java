@@ -16,6 +16,9 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.MotionEvent;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -63,6 +66,7 @@ final class KireiGuideSheet extends FrameLayout {
     private static final int PAGE_SEARCH = 3;
     private static final int PAGE_ENDINGS = 4;
     private static final int MAX_COUNTED = 6;
+    private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0f, 0f, 1f);
 
     private final KireiOverlayPalette palette;
     private final KireiOverlayPrefs prefs;
@@ -95,6 +99,8 @@ final class KireiGuideSheet extends FrameLayout {
     private String lastQuery;
     private ProgressBar progressBar;
     private TextView progressLabel;
+    /** Direction of the next page change: 1 forward (slides in from the right), -1 back, 0 fade. */
+    private int nextDirection;
     /** Each heroine's color, from her picture, by character key. */
     private final Map<String, Integer> accents = new HashMap<>();
 
@@ -185,6 +191,7 @@ final class KireiGuideSheet extends FrameLayout {
 
     /** Chart or search → back a step. False on the list or a status page. */
     boolean goBack() {
+        nextDirection = -1;
         if (page == PAGE_CHART) {
             if (routesFor(walkthrough(), character).size() > 1) {
                 showEndings(character);
@@ -204,6 +211,7 @@ final class KireiGuideSheet extends FrameLayout {
             showResult();
             return true;
         }
+        nextDirection = 0;
         return false;
     }
 
@@ -241,8 +249,8 @@ final class KireiGuideSheet extends FrameLayout {
         worker.execute(() -> {
             GuideClient.Result loaded = client.load(id, refs, refresh, (done, total) -> main.post(() -> {
                 if (token != loadToken || progressBar == null) return;
-                progressBar.setMax(total);
-                progressBar.setProgress(done);
+                progressBar.setMax(total * 100);
+                progressBar.setProgress(done * 100, true);
                 progressLabel.setText("正在下载攻略  " + done + " / " + total);
             }));
             main.post(() -> {
@@ -320,6 +328,7 @@ final class KireiGuideSheet extends FrameLayout {
         if (search) box.addView(pillButton("搜索攻略", true, v -> showSearch()), buttonLp());
         if (!busy && manualWork() != null) box.addView(pillButton("恢复自动匹配", false, v -> choose(null)), buttonLp());
         content.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        enter();
     }
 
     private GuideModel.Walkthrough walkthrough() {
@@ -366,6 +375,7 @@ final class KireiGuideSheet extends FrameLayout {
         }
         content.addView(note("数据来自 " + w.sourceName()), wrapRow(18, 0));
         scroll.scrollTo(0, 0);
+        enter();
     }
 
     private View cell(GuideModel.Walkthrough w, String key) {
@@ -395,6 +405,8 @@ final class KireiGuideSheet extends FrameLayout {
         meta.setText(routes.size() == 1 ? routes.get(0).name.primary() : routes.size() + " 个结局");
         cell.setOnClickListener(v -> openCharacter(key));
         cell.setContentDescription(name.getText());
+        pressable(cell);
+        stagger(cell);
         return cell;
     }
 
@@ -432,6 +444,7 @@ final class KireiGuideSheet extends FrameLayout {
 
     /** One ending: straight to its chart. Several: pick one from cards first. */
     private void openCharacter(String key) {
+        nextDirection = 1;
         List<GuideModel.Route> routes = routesFor(walkthrough(), key);
         if (routes.size() == 1) showChart(key, routes.get(0).key);
         else if (!routes.isEmpty()) showEndings(key);
@@ -466,7 +479,12 @@ final class KireiGuideSheet extends FrameLayout {
             }
             GuideModel.Route route = routes.get(i);
             View card = endingCard(w, route, chips, cards);
-            card.setOnClickListener(v -> showChart(key, route.key));
+            card.setOnClickListener(v -> {
+                nextDirection = 1;
+                showChart(key, route.key);
+            });
+            pressable(card);
+            stagger(card);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i % 2 == 1) lp.leftMargin = px(10);
             row.addView(card, lp);
@@ -478,6 +496,7 @@ final class KireiGuideSheet extends FrameLayout {
         }
         content.addView(note("数据来自 " + w.sourceName()), wrapRow(18, 0));
         scroll.scrollTo(0, 0);
+        enter();
         Runnable paint = () -> {
             int accent = accentOf(key);
             for (int i = 0; i < routes.size(); i++) colorEndingCard(routes.get(i), accent, chips.get(i), cards.get(i));
@@ -583,6 +602,8 @@ final class KireiGuideSheet extends FrameLayout {
         content.addView(flow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         content.addView(note("数据来自 " + w.sourceName()), wrapRow(16, 0));
         scroll.scrollTo(0, 0);
+        enter();
+        stagger(flow);
         GuideModel.Route shown = route;
         Runnable paint = () -> {
             int accent = accentOf(key);
@@ -637,7 +658,7 @@ final class KireiGuideSheet extends FrameLayout {
 
     private GuideClient.Portrait picture(GuideModel.Walkthrough w, String key) {
         GuideModel.Character c = OTHER.equals(key) ? null : character(w, key);
-        return c == null || c.characterId == null ? null : result.portraits.get(c.characterId);
+        return c == null ? null : result.portraitFor(c);
     }
 
     private void loadPortrait(GuideModel.Walkthrough w, String key, KireiGuidePortraitView view) {
@@ -674,6 +695,7 @@ final class KireiGuideSheet extends FrameLayout {
     // ---- search --------------------------------------------------------------------------------
 
     private void showSearch() {
+        nextDirection = 1;
         page = PAGE_SEARCH;
         title.setText("搜索攻略");
         subtitle.setText("找到这款游戏对应的作品，点一下就换过去");
@@ -719,6 +741,7 @@ final class KireiGuideSheet extends FrameLayout {
         }
         content.addView(note("数据来自 NextMoe"), wrapRow(18, 0));
         scroll.scrollTo(0, 0);
+        enter();
 
         listener.onGuideKeyboard(true);
         main.postDelayed(() -> {
@@ -813,6 +836,8 @@ final class KireiGuideSheet extends FrameLayout {
             row.addView(count, countLp);
             counts.add(count);
             row.setOnClickListener(v -> choose(hit.id));
+            pressable(row);
+            stagger(row);
             results.addView(row, wrapRow(i == 0 ? 0 : 8, 0));
         }
         // Whether each of the first few has a guide: one small call each, in order.
@@ -841,6 +866,54 @@ final class KireiGuideSheet extends FrameLayout {
         if (page == PAGE_SEARCH) leaveSearch();
         character = null;
         load(false);
+    }
+
+    // ---- motion --------------------------------------------------------------------------------
+
+    private int staggerIndex;
+
+    /** The new page slides in from the side it was reached from, or fades in. */
+    private void enter() {
+        int direction = nextDirection;
+        nextDirection = 0;
+        staggerIndex = 0;
+        content.animate().cancel();
+        content.setAlpha(0f);
+        content.setTranslationX(direction * px(36));
+        content.animate().alpha(1f).translationX(0f).setDuration(direction == 0 ? 180L : 260L)
+                .setInterpolator(EASE).start();
+        title.setAlpha(0.4f);
+        subtitle.setAlpha(0.4f);
+        title.animate().alpha(1f).setDuration(220L).start();
+        subtitle.animate().alpha(1f).setDuration(260L).start();
+    }
+
+    /** Items of a page rise into place one after another. */
+    private void stagger(View view) {
+        int index = staggerIndex++;
+        view.setAlpha(0f);
+        view.setTranslationY(px(12));
+        view.animate().alpha(1f).translationY(0f).setStartDelay(60L + Math.min(index, 10) * 35L)
+                .setDuration(280L).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+    }
+
+    /** Sinks a little under the finger, like a button. */
+    @SuppressLint("ClickableViewAccessibility")
+    private static void pressable(View view) {
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.animate().scaleX(0.97f).scaleY(0.97f).setStartDelay(0L).setDuration(90L).start();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(160L).start();
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
     }
 
     // ---- small views ---------------------------------------------------------------------------

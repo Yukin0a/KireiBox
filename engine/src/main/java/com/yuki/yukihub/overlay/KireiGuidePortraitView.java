@@ -25,6 +25,7 @@ final class KireiGuidePortraitView extends View {
     private final RectF rect = new RectF();
     private final RectF dst = new RectF();
     private Bitmap bitmap;
+    private android.animation.ValueAnimator fade;
     private String initial = "";
 
     KireiGuidePortraitView(Context context, KireiOverlayPalette palette) {
@@ -40,9 +41,25 @@ final class KireiGuidePortraitView extends View {
         invalidate();
     }
 
+    /** Fades the picture in over the placeholder, unless it was already there. */
     void setBitmap(Bitmap bitmap) {
+        if (this.bitmap == bitmap) return;
         this.bitmap = bitmap;
-        invalidate();
+        if (fade != null) fade.cancel();
+        fade = android.animation.ValueAnimator.ofInt(0, 255);
+        fade.setDuration(220L);
+        fade.addUpdateListener(a -> {
+            image.setAlpha((int) a.getAnimatedValue());
+            invalidate();
+        });
+        fade.start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (fade != null) fade.cancel();
+        image.setAlpha(255);
     }
 
     @Override
@@ -71,12 +88,17 @@ final class KireiGuidePortraitView extends View {
             float left = (w - dw) / 2f;
             float top = Math.min(0f, Math.max(h - dh, -(dh - h) * 0.12f));
             dst.set(left, top, left + dw, top + dh);
+            if (image.getAlpha() < 255 && !initial.isEmpty()) drawInitial(canvas, w, h);
             canvas.drawBitmap(bitmap, null, dst, image);
         } else if (!initial.isEmpty()) {
-            letter.setTextSize(w * 0.32f);
-            Paint.FontMetrics m = letter.getFontMetrics();
-            canvas.drawText(initial, w / 2f, h / 2f - (m.ascent + m.descent) / 2f, letter);
+            drawInitial(canvas, w, h);
         }
         canvas.restore();
+    }
+
+    private void drawInitial(Canvas canvas, float w, float h) {
+        letter.setTextSize(w * 0.32f);
+        Paint.FontMetrics m = letter.getFontMetrics();
+        canvas.drawText(initial, w / 2f, h / 2f - (m.ascent + m.descent) / 2f, letter);
     }
 }
