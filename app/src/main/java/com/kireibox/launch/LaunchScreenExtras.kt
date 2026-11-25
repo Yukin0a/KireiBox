@@ -6,6 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.kireibox.data.Game
+import com.kireibox.data.GameBinding
+import com.kireibox.data.MetadataRepository
+import com.kireibox.data.NextmoeWorkPlan
+import com.yuki.yukihub.overlay.KireiOverlay
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -28,10 +32,45 @@ internal object LaunchScreenExtras {
     ) {
         val title = game.title?.takeIf { it.isNotBlank() } ?: game.originalTitle
         if (!title.isNullOrBlank()) intent.putExtra(EXTRA_TITLE, title)
+        attachGuide(intent, runCatching { MetadataRepository(context).sourceIds(game.id) }.getOrDefault(emptyMap()), game.id)
         // Covers the library blurs stay off the launch screen too.
         if (game.nsfw) return
         val path = runCatching { writeThumbnail(context, game.coverUri) }.getOrNull() ?: return
         intent.putExtra(EXTRA_COVER, path)
+    }
+
+    /**
+     * Names the game for the menu's walkthrough sheet: the NextMoe work the library matched, or the
+     * VNDB/Bangumi refs NextMoe can resolve. A wrong guess here only shows the wrong guide, so the
+     * cached match is enough; the sheet shows which game it found.
+     */
+    internal fun attachGuide(
+        intent: Intent,
+        ids: Map<String, String>,
+        gameId: Long,
+    ) {
+        val (nextmoe, refs) = guideIds(ids, gameId)
+        nextmoe?.let { intent.putExtra(KireiOverlay.EXTRA_GUIDE_NEXTMOE, it) }
+        refs?.let { intent.putExtra(KireiOverlay.EXTRA_GUIDE_REFS, it) }
+    }
+
+    /** (NextMoe work id, comma-joined refs); either may be null. */
+    internal fun guideIds(
+        ids: Map<String, String>,
+        gameId: Long,
+    ): Pair<String?, String?> {
+        val binding =
+            GameBinding(
+                gameId = gameId,
+                visibleSource = null,
+                bindingMode = "",
+                nextmoeId = ids["nextmoe"],
+                vndbId = ids["vndb"],
+                bangumiId = ids["bangumi"] ?: ids["bangumi_mirror"],
+            )
+        val nextmoe = binding.nextmoeId?.trim()?.takeIf { it.isNotEmpty() }
+        val refs = NextmoeWorkPlan.refs(binding).joinToString(",").takeIf { it.isNotEmpty() }
+        return nextmoe to refs
     }
 
     private fun writeThumbnail(

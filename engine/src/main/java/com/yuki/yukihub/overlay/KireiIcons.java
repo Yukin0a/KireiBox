@@ -23,6 +23,7 @@ final class KireiIcons {
     static final int PLAY = 10;
     static final int FAST = 11;
     static final int ESCAPE = 12;
+    static final int ROUTE = 13;
 
     private static final Path PATH = new Path();
     private static final RectF RECT = new RectF();
@@ -144,6 +145,21 @@ final class KireiIcons {
                 canvas.drawPath(PATH, paint);
                 canvas.drawLine(left + u * 6, top + u * 9, left + u * 10, top + u * 5, paint);
                 canvas.drawLine(left + u * 6, top + u * 9, left + u * 10, top + u * 13, paint);
+                break;
+            case ROUTE:
+                // One node splitting into two: a route chart.
+                canvas.drawCircle(cx, top + u * 5, u * 2.2f, paint);
+                canvas.drawLine(cx, top + u * 7.2f, cx, top + u * 11, paint);
+                PATH.reset();
+                PATH.moveTo(left + u * 6.5f, top + u * 16.8f);
+                PATH.lineTo(left + u * 6.5f, top + u * 14);
+                PATH.quadTo(left + u * 6.5f, top + u * 11, left + u * 9.5f, top + u * 11);
+                PATH.lineTo(left + u * 14.5f, top + u * 11);
+                PATH.quadTo(left + u * 17.5f, top + u * 11, left + u * 17.5f, top + u * 14);
+                PATH.lineTo(left + u * 17.5f, top + u * 16.8f);
+                canvas.drawPath(PATH, paint);
+                canvas.drawCircle(left + u * 6.5f, top + u * 19, u * 2.2f, paint);
+                canvas.drawCircle(left + u * 17.5f, top + u * 19, u * 2.2f, paint);
                 break;
             default:
                 break;

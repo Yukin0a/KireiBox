@@ -58,6 +58,9 @@ final class KireiPanelView extends View {
         /** A card on the key page was tapped. */
         void onKeyCard(KireiMenuCard card);
 
+        /** The walkthrough row under the cards was tapped. */
+        void onGuideTap();
+
         /** A game-menu entry without children was tapped. */
         void onGameMenuItem(KireiGameMenuItem item);
 
@@ -78,10 +81,12 @@ final class KireiPanelView extends View {
     private static final float MENU_ROW_H = 48f;
     private static final float MENU_SEP_H = 11f;
     private static final float RADIUS = 20f;
+    private static final float GUIDE_H = 46f;
 
     private static final int TARGET_NONE = -1;
     private static final int TARGET_BACK = 100;
     private static final int TARGET_SWITCH = 101;
+    private static final int TARGET_GUIDE = 102;
     private static final int TARGET_SEGMENT = 200;
     private static final int TARGET_SIDE = 300;
     private static final int TARGET_ROW = 1000;
@@ -120,6 +125,8 @@ final class KireiPanelView extends View {
     private KireiMenuCard[] keys = new KireiMenuCard[0];
     private float u;
     private int columns = 3;
+    /** Shows the walkthrough row under the cards (the game is known to NextMoe or by refs). */
+    private boolean guideRow;
     private float maxHeight;
     private String title = "";
     private String subtitle = "";
@@ -255,7 +262,20 @@ final class KireiPanelView extends View {
 
     private float mainHeightUnits(int cols) {
         int r = rows(cols);
-        return PAD + HEADER + GAP + r * CARD_H + (r - 1) * CARD_GAP + PAD;
+        return PAD + HEADER + GAP + r * CARD_H + (r - 1) * CARD_GAP + (guideRow ? CARD_GAP + GUIDE_H : 0f) + PAD;
+    }
+
+    void setGuideRow(boolean show) {
+        if (guideRow == show) return;
+        guideRow = show;
+        requestLayout();
+        invalidate();
+    }
+
+    /** Top of the walkthrough row in view coordinates. */
+    private float guideTop() {
+        int r = rows(columns);
+        return (PAD + HEADER + GAP + r * CARD_H + r * CARD_GAP) * u;
     }
 
     float panelWidth() {
@@ -615,6 +635,30 @@ final class KireiPanelView extends View {
             float ct = gridTop + (i / columns) * (CARD_H + CARD_GAP) * u;
             drawCard(canvas, cards[i], cl, ct, cardW, pressedTarget == i);
         }
+        if (guideRow) drawGuideRow(canvas, w);
+    }
+
+    /** A full-width row: route icon, "攻略", chevron. */
+    private void drawGuideRow(Canvas canvas, float w) {
+        float top = guideTop();
+        boolean pressed = pressedTarget == TARGET_GUIDE;
+        float inset = pressed ? 1.5f * u : 0f;
+        float radius = 14 * u;
+        rect.set(PAD * u + inset, top + inset, w - PAD * u - inset, top + GUIDE_H * u - inset);
+        fill.setColor(pressed ? palette.cardPressed : palette.cardFill);
+        canvas.drawRoundRect(rect, radius, radius, fill);
+        stroke.setStrokeWidth(Math.max(1f, dp * 0.75f));
+        stroke.setColor(palette.cardStroke);
+        canvas.drawRoundRect(rect, radius, radius, stroke);
+        float mid = top + GUIDE_H * u / 2f;
+        iconPaint.setColor(palette.icon);
+        KireiIcons.draw(canvas, KireiIcons.ROUTE, PAD * u + 26 * u, mid, 22 * u, iconPaint);
+        rowPaint.setColor(palette.text);
+        rowPaint.setTextAlign(Paint.Align.LEFT);
+        Paint.FontMetrics m = rowPaint.getFontMetrics();
+        canvas.drawText("攻略", PAD * u + 46 * u, mid - (m.ascent + m.descent) / 2f, rowPaint);
+        iconPaint.setColor(palette.faintText);
+        KireiIcons.draw(canvas, KireiIcons.CHEVRON, w - PAD * u - 20 * u, mid, 18 * u, iconPaint);
     }
 
     private float keysTop() {
@@ -981,6 +1025,8 @@ final class KireiPanelView extends View {
         if (target == TARGET_NONE) return;
         if (page == PAGE_MAIN && target >= 0 && target < cards.length) {
             listener.onCardTap(cards[target]);
+        } else if (page == PAGE_MAIN && target == TARGET_GUIDE) {
+            listener.onGuideTap();
         } else if (page == PAGE_KEYS && target >= TARGET_KEY && target - TARGET_KEY < keys.length) {
             listener.onKeyCard(keys[target - TARGET_KEY]);
         } else if (target == TARGET_BACK) {
@@ -1040,6 +1086,10 @@ final class KireiPanelView extends View {
                 float cl = PAD * u + (i % columns) * (cardW + CARD_GAP * u);
                 float ct = gridTop + (i / columns) * (CARD_H + CARD_GAP) * u;
                 if (x >= cl && x <= cl + cardW && y >= ct && y <= ct + CARD_H * u) return i;
+            }
+            float guideTop = guideTop();
+            if (guideRow && x >= PAD * u && x <= w - PAD * u && y >= guideTop && y <= guideTop + GUIDE_H * u) {
+                return TARGET_GUIDE;
             }
             return TARGET_NONE;
         }

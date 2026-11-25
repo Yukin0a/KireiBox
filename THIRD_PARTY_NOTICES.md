@@ -95,4 +95,5 @@ If a provenance or license statement here is incomplete, please open an issue wi
 
 - [AppAuth for Android](https://github.com/openid/AppAuth-Android), Apache-2.0, is used for browser authorization and PKCE. KireiBox registers its own public clients.
 - [NextMoe / 鲲Galgame](https://developer.nextmoe.dev/) provides aggregated catalog references and cover choices. Cover source, size, and content rating are preserved in the local metadata cache.
+- The in-game walkthrough sheet reads NextMoe's public walkthrough charts and character pictures at run time; nothing is bundled. NextMoe derives the charts from [誠也の部屋](https://seiya-saiga.com/) and sagaoz (foolmaker) walkthrough pages, which keep their own rights; the sheet names the source page and date, and only pictures NextMoe rates safe are shown.
 - [Bangumi](https://bangumi.tv/), [Hikarinagi](https://www.hikarinagi.org/), and [VNDB](https://vndb.org/) retain ownership and terms for their catalog data and images. Connecting an account does not transfer credentials to image hosts.

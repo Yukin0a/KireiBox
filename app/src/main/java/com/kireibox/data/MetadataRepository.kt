@@ -37,6 +37,16 @@ class MetadataRepository(context: Context) {
         return c.use { if (it.moveToFirst()) it.getString(0) else "" }
     }
 
+    /** The work id cached per source ("nextmoe", "vndb", "bangumi", …) for one game; blank ids are left out. */
+    fun sourceIds(gameId: Long): Map<String, String> {
+        val ids = mutableMapOf<String, String>()
+        helper.readableDatabase.rawQuery(
+            "SELECT source, source_id FROM metadata_cache WHERE game_id = ? AND IFNULL(source_id, '') <> ''",
+            arrayOf(gameId.toString()),
+        ).use { c -> while (c.moveToNext()) ids[c.getString(0)] = c.getString(1) }
+        return ids
+    }
+
     @Throws(Exception::class)
     fun exportMetadataJson(): JSONArray {
         val arr = JSONArray()

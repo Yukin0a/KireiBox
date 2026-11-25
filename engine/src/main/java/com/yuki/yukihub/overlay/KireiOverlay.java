@@ -53,6 +53,11 @@ public final class KireiOverlay {
     private static final float TUCKED_ALPHA = 0.4f;
     private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0f, 0f, 1f);
     private static final PathInterpolator EASE_OUT = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
+    /** Launch extras naming the game for the walkthrough sheet (see the app's LaunchScreenExtras). */
+    public static final String EXTRA_GUIDE_NEXTMOE = "guideNextmoeId";
+    public static final String EXTRA_GUIDE_REFS = "guideRefs";
+    private static final float GUIDE_MAX_W = 440f;
+    private static final float GUIDE_MAX_H = 720f;
 
     private final Activity activity;
     private final KireiMenuHost host;
@@ -79,6 +84,10 @@ public final class KireiOverlay {
     private final KireiStats stats;
     private final KireiLetterbox letterbox = new KireiLetterbox();
     private final Rect exclusion = new Rect();
+    private final String guideNextmoeId;
+    private final String guideRefs;
+    /** The walkthrough sheet; made on first use. */
+    private KireiGuideSheet guide;
 
     private boolean shown;
     private boolean open;
@@ -130,6 +139,10 @@ public final class KireiOverlay {
         panel.setPalette(palette);
         panel.setCards(cards);
         panel.setVisibility(View.GONE);
+        android.content.Intent intent = activity.getIntent();
+        guideNextmoeId = intent == null ? null : blankToNull(intent.getStringExtra(EXTRA_GUIDE_NEXTMOE));
+        guideRefs = intent == null ? null : blankToNull(intent.getStringExtra(EXTRA_GUIDE_REFS));
+        panel.setGuideRow(guideNextmoeId != null || guideRefs != null);
         toast = new TextView(activity);
         flash = new View(activity);
         stats = new KireiStats(panel::setStats);
@@ -158,6 +171,7 @@ public final class KireiOverlay {
             if (open) {
                 // A relayout (system bars, rotation) must not close the menu: keep it on screen.
                 keepPanelOnScreen();
+                if (guideShowing()) layoutGuide();
                 return;
             }
             snapFab();
@@ -282,7 +296,7 @@ public final class KireiOverlay {
 
     /** Takes the panel window away once nothing in it is showing: no extra layer over the game. */
     private void releaseLayerIfIdle() {
-        if (!layerAdded || open || panel.getVisibility() == View.VISIBLE
+        if (!layerAdded || open || panel.getVisibility() == View.VISIBLE || guideShowing()
                 || toast.getVisibility() == View.VISIBLE || flash.getVisibility() == View.VISIBLE) {
             return;
         }
@@ -341,7 +355,12 @@ public final class KireiOverlay {
     /** Back closes a sub-page or menu level first, then the panel. Returns true when consumed. */
     public boolean handleKey(KeyEvent event) {
         if (!open || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
-        if (event.getAction() == KeyEvent.ACTION_UP && !panel.goBack()) close();
+        if (event.getAction() != KeyEvent.ACTION_UP) return true;
+        if (guideShowing()) {
+            if (!guide.goBack()) closeGuideToPanel();
+        } else if (!panel.goBack()) {
+            close();
+        }
         return true;
     }
 
@@ -362,6 +381,7 @@ public final class KireiOverlay {
         if (fabMove != null) fabMove.cancel();
         if (fabFade != null) fabFade.cancel();
         stats.release();
+        if (guide != null) guide.release();
         if (blurThread != null) blurThread.quitSafely();
         if (windowsAdded) {
             windowsAdded = false;
@@ -461,6 +481,16 @@ public final class KireiOverlay {
                         if (open) return;
                         panel.setVisibility(View.GONE);
                         panel.reset();
+                        releaseLayerIfIdle();
+                    }).start();
+        }
+        if (guideShowing()) {
+            guide.animate().cancel();
+            guide.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110L)
+                    .setInterpolator(EASE)
+                    .withEndAction(() -> {
+                        if (open) return;
+                        guide.setVisibility(View.GONE);
                         releaseLayerIfIdle();
                     }).start();
         }
@@ -687,6 +717,7 @@ public final class KireiOverlay {
     private static final int TARGET_PANEL = 1;
     private static final int TARGET_FAB = 2;
     private static final int TARGET_SCRIM = 3;
+    private static final int TARGET_GUIDE = 4;
 
     private int target = TARGET_NONE;
     private float downX;
@@ -708,6 +739,11 @@ public final class KireiOverlay {
             if (target == TARGET_FAB) return false;  // the button window has this gesture
             target = TARGET_NONE;
             if (!shown) return false;
+            if (open && guideShowing() && x >= guide.getX() && x <= guide.getX() + guide.getWidth()
+                    && y >= guide.getY() && y <= guide.getY() + guide.getHeight()) {
+                target = TARGET_GUIDE;
+                return layer.dispatchToChildren(event);
+            }
             if (open && panel.getVisibility() == View.VISIBLE && panel.contains(x - panel.getX(), y - panel.getY())) {
                 target = TARGET_PANEL;
                 panel.touch(event, x - panel.getX(), y - panel.getY());
@@ -725,6 +761,9 @@ public final class KireiOverlay {
                 break;
             case TARGET_SCRIM:
                 if (action == MotionEvent.ACTION_UP) close();
+                break;
+            case TARGET_GUIDE:
+                layer.dispatchToChildren(event);
                 break;
             default:
                 return false;
@@ -916,6 +955,73 @@ public final class KireiOverlay {
         public void onPanelResized(float height) {
             if (open) keepPanelOnScreen();
         }
+
+        @Override
+        public void onGuideTap() {
+            openGuide();
+        }
+    }
+
+    // ---- walkthrough sheet ---------------------------------------------------------------------
+
+    private boolean guideShowing() {
+        return guide != null && guide.getVisibility() == View.VISIBLE;
+    }
+
+    /** Swaps the panel for the walkthrough sheet; the menu stays open underneath. */
+    private void openGuide() {
+        if (!open) return;
+        if (guide == null) {
+            guide = new KireiGuideSheet(activity, palette, this::closeGuideToPanel);
+            guide.setVisibility(View.GONE);
+            layer.addView(guide, layer.indexOfChild(panel) + 1,
+                    new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        panel.cancelPress();
+        panel.animate().cancel();
+        panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110L).setInterpolator(EASE)
+                .withEndAction(() -> {
+                    if (guideShowing()) panel.setVisibility(View.GONE);
+                }).start();
+        layoutGuide();
+        guide.animate().cancel();
+        guide.setVisibility(View.VISIBLE);
+        guide.setAlpha(0f);
+        guide.setScaleX(0.97f);
+        guide.setScaleY(0.97f);
+        guide.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160L).setInterpolator(EASE_OUT).start();
+        guide.open(guideNextmoeId, guideRefs, host.title());
+    }
+
+    /** Back from the route list: the panel comes back where it was. */
+    private void closeGuideToPanel() {
+        if (!guideShowing()) return;
+        guide.animate().cancel();
+        guide.animate().alpha(0f).setDuration(100L).setInterpolator(EASE)
+                .withEndAction(() -> guide.setVisibility(View.GONE)).start();
+        if (open) revealPanel();
+    }
+
+    /** As wide as a phone held upright at most, as tall as the screen allows, centered. */
+    private void layoutGuide() {
+        float availW = width() - safeLeft - safeRight - 2 * margin();
+        float availH = height() - safeTop - safeBottom - 2 * margin();
+        int w = Math.round(Math.max(1f, Math.min(availW, GUIDE_MAX_W * dp)));
+        int h = Math.round(Math.max(1f, Math.min(availH, GUIDE_MAX_H * dp)));
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) guide.getLayoutParams();
+        if (params.width != w || params.height != h) {
+            params.width = w;
+            params.height = h;
+            guide.setLayoutParams(params);
+        }
+        guide.setPivotX(w / 2f);
+        guide.setPivotY(h / 2f);
+        guide.setX(safeLeft + margin() + (availW - w) / 2f);
+        guide.setY(safeTop + margin() + (availH - h) / 2f);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.trim().isEmpty() ? null : value.trim();
     }
 
     /** Pulls the open panel back inside the safe area, e.g. after a page change or relayout. */
@@ -1037,6 +1143,11 @@ public final class KireiOverlay {
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
             return onTouch(event);
+        }
+
+        /** Normal view dispatch, for the one child (the walkthrough sheet) made of real views. */
+        boolean dispatchToChildren(MotionEvent event) {
+            return super.dispatchTouchEvent(event);
         }
     }
 }
