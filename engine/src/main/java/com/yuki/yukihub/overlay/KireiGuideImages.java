@@ -19,6 +19,9 @@ import java.util.concurrent.Executors;
 final class KireiGuideImages {
     interface Callback {
         void onImage(Bitmap bitmap);
+
+        /** No source gave the picture. */
+        default void onFailed() { }
     }
 
     private final GuideClient client;
@@ -37,8 +40,8 @@ final class KireiGuideImages {
     }
 
     /** Delivers on the UI thread; nothing when the picture cannot be had. */
-    void load(String url, int widthPx, Callback callback) {
-        String key = url + "@" + widthPx;
+    void load(GuideClient.Portrait portrait, int widthPx, Callback callback) {
+        String key = portrait.key() + "@" + widthPx;
         Bitmap hit = memory.get(key);
         if (hit != null) {
             callback.onImage(hit);
@@ -53,10 +56,14 @@ final class KireiGuideImages {
         waiting.add(callback);
         pending.put(key, waiting);
         worker.execute(() -> {
-            Bitmap bitmap = decode(client.imageBytes(url), widthPx);
+            Bitmap bitmap = decode(client.imageBytes(portrait), widthPx);
             main.post(() -> {
                 List<Callback> callbacks = pending.remove(key);
-                if (bitmap == null || callbacks == null) return;
+                if (callbacks == null) return;
+                if (bitmap == null) {
+                    for (Callback c : callbacks) c.onFailed();
+                    return;
+                }
                 memory.put(key, bitmap);
                 for (Callback c : callbacks) c.onImage(bitmap);
             });

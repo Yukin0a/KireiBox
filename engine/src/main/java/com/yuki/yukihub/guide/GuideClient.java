@@ -37,8 +37,10 @@ public final class GuideClient {
     private static final long FRESH_MS = 14L * 24 * 60 * 60 * 1000;
     private static final long EMPTY_FRESH_MS = 24L * 60 * 60 * 1000;
     private static final int MAX_WALKTHROUGHS = 3;
-    /** 2: pictures come with the work's roster (version 1 caches have none). */
-    private static final int CACHE_VERSION = 2;
+    /** 3: pictures come with the work's roster plus each character's Bangumi id as a second source. */
+    private static final int CACHE_VERSION = 3;
+    /** Bangumi's own image host is often unreachable from mainland China; this mirror serves it (as the app's covers do). */
+    private static final String BANGUMI_MIRROR = "https://imagesp.yurari.moe/bangumi/";
     /** Image hosts (like the app's own cover downloads) answer browsers more reliably than bots. */
     private static final String BROWSER_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36";
@@ -78,15 +80,24 @@ public final class GuideClient {
     }
 
     /** A character's picture: the catalog image when it is safe to show, else the full figure. */
+    /**
+     * Where a character's picture can be had: NextMoe's catalog image, and the same character on
+     * Bangumi as a second source for networks that cannot reach NextMoe's image host.
+     */
     public static final class Portrait {
+        /** NextMoe's image, or null. */
         public final String url;
-        public final int width;
-        public final int height;
+        /** The character's Bangumi id, or null. */
+        public final String bangumiId;
 
-        Portrait(String url, int width, int height) {
+        Portrait(String url, String bangumiId) {
             this.url = url;
-            this.width = width;
-            this.height = height;
+            this.bangumiId = bangumiId;
+        }
+
+        /** Stable cache key whichever source ends up serving it. */
+        public String key() {
+            return url != null ? url : "bangumi-character:" + bangumiId;
         }
     }
 
@@ -127,6 +138,18 @@ public final class GuideClient {
             this.stale = stale;
         }
 
+        private Portrait unique(String n, boolean suffix) {
+            Portrait found = null;
+            int matches = 0;
+            for (Map.Entry<String, Portrait> e : portraitsByName.entrySet()) {
+                if (suffix ? e.getKey().endsWith(n) : e.getKey().startsWith(n)) {
+                    found = e.getValue();
+                    matches++;
+                }
+            }
+            return matches == 1 ? found : null;
+        }
+
         /**
          * The picture for a walkthrough character: by catalog id, else by name against the work's
          * roster ("一葉" finds "渚 一葉" when no one else ends that way). Null when nothing fits.
@@ -140,15 +163,12 @@ public final class GuideClient {
                 if (n.isEmpty()) continue;
                 Portrait exact = portraitsByName.get(n);
                 if (exact != null) return exact;
-                Portrait found = null;
-                int matches = 0;
-                for (Map.Entry<String, Portrait> e : portraitsByName.entrySet()) {
-                    if (e.getKey().endsWith(n) || e.getKey().startsWith(n)) {
-                        found = e.getValue();
-                        matches++;
-                    }
-                }
-                if (matches == 1) return found;
+                // A given name ("一葉" → "渚一葉") first; a family name only when that finds nothing,
+                // so "一葉の父" never makes "一葉" ambiguous.
+                Portrait byGiven = unique(n, true);
+                if (byGiven != null) return byGiven;
+                Portrait byFamily = unique(n, false);
+                if (byFamily != null) return byFamily;
             }
             return null;
         }
@@ -250,20 +270,19 @@ public final class GuideClient {
         }
         out.put("walkthroughs", details);
         if (details.length() == 0) return out.put("status", "none");
-        // The work's roster carries every picture; walkthroughs sometimes point at another record of
-        // the same person, so those are asked for by id as well.
-        JSONArray characters = new JSONArray();
-        Set<String> have = new java.util.HashSet<>();
+        // The work's roster names everyone (walkthroughs sometimes point at another record of the
+        // same person); one batch read then brings each one's picture and Bangumi id.
+        Set<String> ids = new LinkedHashSet<>(characterIds);
         JSONArray roster = get("works/" + enc(workId) + "/characters?nsfw=true&limit=100").optJSONArray("items");
         for (JSONObject c : GuideModel.objects(roster)) {
-            characters.put(slimCharacter(c));
-            have.add(c.optString("id"));
+            String id = GuideModel.str(c, "id");
+            if (id != null) ids.add(id);
         }
-        List<String> missing = new ArrayList<>();
-        for (String id : characterIds) if (!have.contains(id)) missing.add(id);
-        for (int from = 0; from < missing.size(); from += 100) {
-            String batch = String.join(",", missing.subList(from, Math.min(missing.size(), from + 100)));
-            JSONArray got = get("characters?nsfw=true&include=image,figure&ids=" + enc(batch)).optJSONArray("items");
+        JSONArray characters = new JSONArray();
+        List<String> all = new ArrayList<>(ids);
+        for (int from = 0; from < all.size(); from += 100) {
+            String batch = String.join(",", all.subList(from, Math.min(all.size(), from + 100)));
+            JSONArray got = get("characters?nsfw=true&include=image,refs&ids=" + enc(batch)).optJSONArray("items");
             for (JSONObject c : GuideModel.objects(got)) characters.put(slimCharacter(c));
         }
         counter.step();
@@ -272,10 +291,15 @@ public final class GuideClient {
     }
 
     private static JSONObject slimCharacter(JSONObject c) throws JSONException {
+        String bangumi = null;
+        for (JSONObject ref : GuideModel.objects(c.optJSONArray("refs"))) {
+            if ("bangumi".equals(ref.optString("source"))) bangumi = GuideModel.str(ref, "external_id");
+        }
         return new JSONObject()
                 .put("id", c.optString("id"))
                 .put("name", c.optString("display_name", ""))
-                .put("image", c.optJSONObject("image"));
+                .put("image", c.optJSONObject("image"))
+                .put("bangumi", bangumi);
     }
 
     private static int rank(String source) {
@@ -304,7 +328,7 @@ public final class GuideClient {
         Map<String, Portrait> byName = new HashMap<>();
         for (JSONObject c : GuideModel.objects(cached.optJSONArray("characters"))) {
             // The catalog image only: "figure" is a design sheet of several poses, not one picture.
-            Portrait p = portrait(c.optJSONObject("image"));
+            Portrait p = portrait(c.optJSONObject("image"), GuideModel.str(c, "bangumi"));
             if (p == null) continue;
             portraits.put(c.optString("id"), p);
             String name = GuideModel.norm(c.optString("name", ""));
@@ -344,9 +368,16 @@ public final class GuideClient {
         }
     }
 
-    /** A picture's bytes from the cache directory, downloading it once; null when it cannot be had. */
-    public byte[] imageBytes(String url) {
-        File file = new File(dir, "img/" + sha1Full(url));
+    /** Why the last picture could not be had (host and reason), or null; for the sheet's note. */
+    public volatile String lastImageError;
+
+    /**
+     * A character's picture from the cache directory, downloading it once: NextMoe's image first,
+     * then the same character on Bangumi through the mirror, then Bangumi directly. Null when no
+     * source answers; {@link #lastImageError} then says why.
+     */
+    public byte[] imageBytes(Portrait p) {
+        File file = new File(dir, "img/" + sha1Full(p.key()));
         if (file.isFile()) {
             try {
                 return Files.readAllBytes(file.toPath());
@@ -354,15 +385,55 @@ public final class GuideClient {
                 // Download again.
             }
         }
-        for (int attempt = 0; attempt < 2; attempt++) {
-            byte[] bytes = download(url, file, 0);
-            if (bytes != null) return bytes;
+        if (p.url != null) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                byte[] bytes = download(p.url, file, 0, null);
+                if (bytes != null) return bytes;
+            }
+        }
+        if (p.bangumiId != null) {
+            String original = bangumiImage(p.bangumiId);
+            if (original != null) {
+                byte[] bytes = download(BANGUMI_MIRROR + original, file, 0, "https://bgm.tv/");
+                if (bytes == null) bytes = download(original, file, 0, "https://bgm.tv/");
+                if (bytes != null) return bytes;
+            }
         }
         return null;
     }
 
+    /** Bangumi answers its character image address with a redirect; null when it gives none. */
+    private String bangumiImage(String id) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL("https://api.bgm.tv/v0/characters/" + enc(id) + "/image?type=medium").openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(8_000);
+            connection.setReadTimeout(10_000);
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+            int code = connection.getResponseCode();
+            String location = connection.getHeaderField("Location");
+            if (code >= 300 && code < 400 && location != null && location.startsWith("http")) return location;
+            lastImageError = "api.bgm.tv HTTP " + code;
+            return null;
+        } catch (IOException | RuntimeException error) {
+            lastImageError = "api.bgm.tv " + reason(error);
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static String reason(Exception error) {
+        if (error instanceof java.net.UnknownHostException) return "域名解析失败";
+        if (error instanceof java.net.SocketTimeoutException) return "连接超时";
+        if (error instanceof javax.net.ssl.SSLException) return "安全连接失败";
+        if (error instanceof java.net.ConnectException) return "连不上";
+        return error.getClass().getSimpleName();
+    }
+
     /** One GET; follows up to three redirects by hand, since the system will not switch protocols. */
-    private byte[] download(String url, File file, int hops) {
+    private byte[] download(String url, File file, int hops, String referer) {
         if (hops > 3) return null;
         HttpURLConnection connection = null;
         try {
@@ -372,14 +443,18 @@ public final class GuideClient {
             connection.setInstanceFollowRedirects(true);
             connection.setRequestProperty("User-Agent", BROWSER_USER_AGENT);
             connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+            if (referer != null) connection.setRequestProperty("Referer", referer);
             int code = connection.getResponseCode();
             if (code >= 300 && code < 400) {
                 String next = connection.getHeaderField("Location");
                 connection.disconnect();
                 connection = null;
-                return next == null ? null : download(new URL(new URL(url), next).toString(), file, hops + 1);
+                return next == null ? null : download(new URL(new URL(url), next).toString(), file, hops + 1, referer);
             }
-            if (code != 200) return null;
+            if (code != 200) {
+                lastImageError = new URL(url).getHost() + " HTTP " + code;
+                return null;
+            }
             byte[] bytes;
             try (InputStream in = connection.getInputStream()) {
                 bytes = readCapped(in);
@@ -395,6 +470,13 @@ public final class GuideClient {
             }
             return bytes;
         } catch (IOException | RuntimeException error) {
+            String host;
+            try {
+                host = new URL(url).getHost();
+            } catch (IOException bad) {
+                host = url;
+            }
+            lastImageError = host + " " + reason(error);
             return null;
         } finally {
             if (connection != null) connection.disconnect();
@@ -408,17 +490,17 @@ public final class GuideClient {
 
     private void prefetchPortraits(Result result, Counter counter) {
         if (result.status != Status.OK) return;
-        Set<String> wanted = new LinkedHashSet<>();
+        Map<String, Portrait> wanted = new java.util.LinkedHashMap<>();
         for (GuideModel.Walkthrough w : result.walkthroughs) {
             for (GuideModel.Character c : w.characters) {
                 Portrait p = result.portraitFor(c);
-                if (p != null && !w.routesOf(c.key).isEmpty()) wanted.add(p.url);
+                if (p != null && !w.routesOf(c.key).isEmpty()) wanted.put(p.key(), p);
             }
         }
         if (counter != null) counter.add(wanted.size());
-        for (String url : wanted) {
+        for (Portrait p : wanted.values()) {
             if (Thread.currentThread().isInterrupted()) return;
-            imageBytes(url);
+            imageBytes(p);
             if (counter != null) counter.step();
         }
     }
@@ -447,13 +529,13 @@ public final class GuideClient {
      * Pictures the catalog rates safe or suggestive: this is the player's own game, so its usual
      * character art is fine; only explicit images stay off the menu.
      */
-    static Portrait portrait(JSONObject image) {
-        if (image == null) return null;
-        String url = GuideModel.str(image, "url");
-        String sexual = GuideModel.str(image, "sexual");
-        if (url == null || !url.startsWith("http")) return null;
+    static Portrait portrait(JSONObject image, String bangumiId) {
+        String url = image == null ? null : GuideModel.str(image, "url");
+        String sexual = image == null ? null : GuideModel.str(image, "sexual");
+        if (url != null && (!url.startsWith("http") || "explicit".equals(sexual))) url = null;
         if ("explicit".equals(sexual)) return null;
-        return new Portrait(url, image.optInt("width"), image.optInt("height"));
+        if (url == null && bangumiId == null) return null;
+        return new Portrait(url, bangumiId);
     }
 
     private static final class LimitedException extends IOException {

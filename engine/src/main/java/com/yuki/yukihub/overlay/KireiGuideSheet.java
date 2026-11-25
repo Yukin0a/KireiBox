@@ -99,6 +99,8 @@ final class KireiGuideSheet extends FrameLayout {
     private String lastQuery;
     private ProgressBar progressBar;
     private TextView progressLabel;
+    /** Under the route grid: why some pictures did not load, when that happens. */
+    private TextView imageNote;
     /** Direction of the next page change: 1 forward (slides in from the right), -1 back, 0 fade. */
     private int nextDirection;
     /** Each heroine's color, from her picture, by character key. */
@@ -373,7 +375,10 @@ final class KireiGuideSheet extends FrameLayout {
                 row.addView(new View(getContext()), lp);
             }
         }
-        content.addView(note("数据来自 " + w.sourceName()), wrapRow(18, 0));
+        imageNote = note("");
+        imageNote.setVisibility(GONE);
+        content.addView(imageNote, wrapRow(14, 0));
+        content.addView(note("数据来自 " + w.sourceName()), wrapRow(10, 0));
         scroll.scrollTo(0, 0);
         enter();
     }
@@ -664,10 +669,30 @@ final class KireiGuideSheet extends FrameLayout {
     private void loadPortrait(GuideModel.Walkthrough w, String key, KireiGuidePortraitView view) {
         GuideClient.Portrait p = picture(w, key);
         if (p == null) return;
-        images.load(p.url, Math.max(px(96), getWidth() / 3), bitmap -> {
-            view.setBitmap(bitmap);
-            rememberAccent(key, bitmap);
+        images.load(p, Math.max(px(96), getWidth() / 3), new KireiGuideImages.Callback() {
+            @Override
+            public void onImage(Bitmap bitmap) {
+                view.setBitmap(bitmap);
+                rememberAccent(key, bitmap);
+            }
+
+            @Override
+            public void onFailed() {
+                showImageNote();
+            }
         });
+    }
+
+    /** Some picture could not be had from any source: say why, once, under the grid. */
+    private void showImageNote() {
+        if (imageNote == null || page != PAGE_LIST) return;
+        String why = client.lastImageError;
+        imageNote.setText("有立绘没加载出来" + (why == null ? "" : "（" + why + "）") + "，联网后重新打开会再试");
+        if (imageNote.getVisibility() != VISIBLE) {
+            imageNote.setAlpha(0f);
+            imageNote.setVisibility(VISIBLE);
+            imageNote.animate().alpha(1f).setDuration(200L).start();
+        }
     }
 
     private void rememberAccent(String key, Bitmap bitmap) {
@@ -686,7 +711,7 @@ final class KireiGuideSheet extends FrameLayout {
         GuideClient.Portrait p = picture(w, key);
         if (p == null) return;
         int pageNow = page;
-        images.load(p.url, Math.max(px(96), getWidth() / 3), bitmap -> {
+        images.load(p, Math.max(px(96), getWidth() / 3), bitmap -> {
             rememberAccent(key, bitmap);
             if (page == pageNow && key.equals(character)) then.run();
         });
