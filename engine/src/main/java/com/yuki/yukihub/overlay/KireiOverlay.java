@@ -304,6 +304,22 @@ public final class KireiOverlay {
         try { windows.removeViewImmediate(layer); } catch (RuntimeException ignored) { }
     }
 
+    /**
+     * Only the walkthrough search types: while it does, the panel window takes focus so the
+     * keyboard can attach to it. Otherwise the window never takes focus from the game.
+     */
+    private void setLayerFocusable(boolean focusable) {
+        int flags = focusable
+                ? layerParams.flags & ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                : layerParams.flags | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        if (flags == layerParams.flags) return;
+        layerParams.flags = flags;
+        layerParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        if (layerAdded) {
+            try { windows.updateViewLayout(layer, layerParams); } catch (RuntimeException ignored) { }
+        }
+    }
+
     private void setLayerTouchable(boolean touchable) {
         int flags = touchable
                 ? layerParams.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -485,6 +501,7 @@ public final class KireiOverlay {
                     }).start();
         }
         if (guideShowing()) {
+            guide.dropKeyboard();
             guide.animate().cancel();
             guide.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110L)
                     .setInterpolator(EASE)
@@ -972,7 +989,17 @@ public final class KireiOverlay {
     private void openGuide() {
         if (!open) return;
         if (guide == null) {
-            guide = new KireiGuideSheet(activity, palette, this::closeGuideToPanel);
+            guide = new KireiGuideSheet(activity, palette, prefs, new KireiGuideSheet.Listener() {
+                @Override
+                public void onGuideBack() {
+                    closeGuideToPanel();
+                }
+
+                @Override
+                public void onGuideKeyboard(boolean wanted) {
+                    setLayerFocusable(wanted);
+                }
+            });
             guide.setVisibility(View.GONE);
             layer.addView(guide, layer.indexOfChild(panel) + 1,
                     new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -996,6 +1023,7 @@ public final class KireiOverlay {
     /** Back from the route list: the panel comes back where it was. */
     private void closeGuideToPanel() {
         if (!guideShowing()) return;
+        guide.dropKeyboard();
         guide.animate().cancel();
         guide.animate().alpha(0f).setDuration(100L).setInterpolator(EASE)
                 .withEndAction(() -> guide.setVisibility(View.GONE)).start();
@@ -1143,6 +1171,13 @@ public final class KireiOverlay {
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
             return onTouch(event);
+        }
+
+        /** Keys reach this window only while the walkthrough search has focus; Back still steps back. */
+        @Override
+        public boolean dispatchKeyEvent(KeyEvent event) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return handleKey(event);
+            return super.dispatchKeyEvent(event);
         }
 
         /** Normal view dispatch, for the one child (the walkthrough sheet) made of real views. */

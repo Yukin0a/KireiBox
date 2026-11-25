@@ -24,19 +24,21 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Loads a game's walkthroughs from NextMoe's public catalog (no account, no key) and keeps them in
- * the cache directory, so the guide opens offline and the anonymous quota (30 calls a minute, 1,000
- * a day per address) is spent at most once every few days per game.
+ * Loads a game's walkthroughs from NextMoe's public catalog (no account, no key) and keeps them,
+ * with the character pictures, in the cache directory. The app fills it quietly when a game is
+ * matched, so the in-game sheet usually opens offline, and the anonymous quota (30 calls a minute,
+ * 1,000 a day per address) is spent about once a fortnight per game.
  *
  * Blocking: call it off the UI thread.
  */
 public final class GuideClient {
     private static final String BASE = "https://api.nextmoe.dev/v2/catalog/";
     private static final String USER_AGENT = "KireiBox (https://github.com/Yukin0a/KireiBox)";
-    private static final long FRESH_MS = 3L * 24 * 60 * 60 * 1000;
+    private static final long FRESH_MS = 14L * 24 * 60 * 60 * 1000;
     private static final long EMPTY_FRESH_MS = 24L * 60 * 60 * 1000;
     private static final int MAX_WALKTHROUGHS = 3;
     private static final int CACHE_VERSION = 1;
+    private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
     public enum Status { OK, NONE, UNMATCHED, LIMITED, ERROR }
 
@@ -53,25 +55,42 @@ public final class GuideClient {
         }
     }
 
+    /** A NextMoe work found by {@link #search}. */
+    public static final class WorkHit {
+        public final String id;
+        public final GuideModel.Text title;
+        public final String year;
+
+        WorkHit(String id, GuideModel.Text title, String year) {
+            this.id = id;
+            this.title = title;
+            this.year = year;
+        }
+    }
+
     public static final class Result {
         public final Status status;
         public final String workId;
+        /** The matched work's name, so a wrong match shows; null when unknown. */
+        public final GuideModel.Text workTitle;
         public final List<GuideModel.Walkthrough> walkthroughs;
         /** By catalog character id. */
         public final Map<String, Portrait> portraits;
         /** True when this came from an old cache because the network failed. */
         public final boolean stale;
 
-        Result(Status status, String workId, List<GuideModel.Walkthrough> walkthroughs, Map<String, Portrait> portraits, boolean stale) {
+        Result(Status status, String workId, GuideModel.Text workTitle, List<GuideModel.Walkthrough> walkthroughs,
+               Map<String, Portrait> portraits, boolean stale) {
             this.status = status;
             this.workId = workId;
+            this.workTitle = workTitle;
             this.walkthroughs = walkthroughs;
             this.portraits = portraits;
             this.stale = stale;
         }
 
         static Result of(Status status) {
-            return new Result(status, null, Collections.emptyList(), Collections.emptyMap(), false);
+            return new Result(status, null, null, Collections.emptyList(), Collections.emptyMap(), false);
         }
     }
 
@@ -106,15 +125,31 @@ public final class GuideClient {
         }
     }
 
+    /** True when a recent enough answer for this game is already cached: loading it needs no network. */
+    public boolean isFresh(String nextmoeId, String refs) {
+        String key = nextmoeId != null && !nextmoeId.isEmpty() ? "nextmoe:" + nextmoeId : (refs == null ? "" : refs);
+        if (key.isEmpty()) return true;
+        JSONObject cached = read(new File(dir, "work-" + sha1(key) + ".json"));
+        if (cached == null) return false;
+        long age = System.currentTimeMillis() - cached.optLong("at");
+        boolean empty = !"ok".equals(cached.optString("status"));
+        return age >= 0 && age < (empty ? EMPTY_FRESH_MS : FRESH_MS);
+    }
+
     private JSONObject fetch(String nextmoeId, String refs) throws IOException, JSONException {
         JSONObject out = new JSONObject().put("v", CACHE_VERSION).put("at", System.currentTimeMillis());
         String workId = nextmoeId;
+        JSONObject work = null;
         if (workId == null || workId.isEmpty()) {
             JSONArray works = get("works?nsfw=true&refs=" + enc(refs)).optJSONArray("items");
-            workId = works != null && works.length() > 0 ? works.getJSONObject(0).optString("id", null) : null;
+            work = works != null && works.length() > 0 ? works.getJSONObject(0) : null;
+            workId = work == null ? null : work.optString("id", null);
         }
         if (workId == null || workId.isEmpty()) return out.put("status", "unmatched");
         out.put("work", workId);
+        if (work == null) work = get("works/" + enc(workId) + "?nsfw=true");
+        GuideModel.Text title = workTitle(work);
+        if (title != null) out.put("title_ja", title.ja).put("title_zh", title.zh);
         JSONArray list = get("walkthroughs?nsfw=true&limit=20&work_id=" + enc(workId)).optJSONArray("items");
         List<JSONObject> items = GuideModel.objects(list);
         // 誠也の部屋 first: it carries route headings and affection notes; then sagaoz; then the rest.
@@ -165,7 +200,9 @@ public final class GuideClient {
         String status = cached.optString("status");
         if ("unmatched".equals(status)) return Result.of(Status.UNMATCHED);
         String workId = cached.optString("work", null);
-        if (!"ok".equals(status)) return new Result(Status.NONE, workId, Collections.emptyList(), Collections.emptyMap(), stale);
+        String titleJa = GuideModel.str(cached, "title_ja");
+        GuideModel.Text title = titleJa == null ? null : new GuideModel.Text(GuideModel.str(cached, "title_zh"), titleJa);
+        if (!"ok".equals(status)) return new Result(Status.NONE, workId, title, Collections.emptyList(), Collections.emptyMap(), stale);
         List<GuideModel.Walkthrough> walkthroughs = new ArrayList<>();
         for (JSONObject detail : GuideModel.objects(cached.optJSONArray("walkthroughs"))) {
             try {
@@ -174,15 +211,117 @@ public final class GuideClient {
                 // A chart that cannot be followed is skipped, the others still show.
             }
         }
-        if (walkthroughs.isEmpty()) return new Result(Status.NONE, workId, walkthroughs, Collections.emptyMap(), stale);
+        if (walkthroughs.isEmpty()) return new Result(Status.NONE, workId, title, walkthroughs, Collections.emptyMap(), stale);
         Map<String, Portrait> portraits = new HashMap<>();
         for (JSONObject c : GuideModel.objects(cached.optJSONArray("characters"))) {
             Portrait p = portrait(c.optJSONObject("image"));
             if (p == null) p = portrait(c.optJSONObject("figure"));
             if (p != null) portraits.put(c.optString("id"), p);
         }
-        return new Result(Status.OK, workId, Collections.unmodifiableList(walkthroughs),
+        return new Result(Status.OK, workId, title, Collections.unmodifiableList(walkthroughs),
                 Collections.unmodifiableMap(portraits), stale);
+    }
+
+    /** Works matching {@code query}, best first. Throws when NextMoe cannot be reached. */
+    public List<WorkHit> search(String query) throws IOException {
+        try {
+            List<WorkHit> hits = new ArrayList<>();
+            JSONArray items = get("works?nsfw=true&limit=10&q=" + enc(query)).optJSONArray("items");
+            for (JSONObject item : GuideModel.objects(items)) {
+                GuideModel.Text title = workTitle(item);
+                String id = GuideModel.str(item, "id");
+                if (id == null || title == null) continue;
+                String date = GuideModel.str(item, "release_date");
+                hits.add(new WorkHit(id, title, date == null || date.length() < 4 ? null : date.substring(0, 4)));
+            }
+            return hits;
+        } catch (JSONException error) {
+            throw new IOException(error);
+        }
+    }
+
+    /** How many walkthroughs NextMoe has for a work; -1 when it cannot say right now. */
+    public int walkthroughCount(String workId) {
+        try {
+            JSONArray items = get("walkthroughs?nsfw=true&limit=20&work_id=" + enc(workId)).optJSONArray("items");
+            return items == null ? 0 : items.length();
+        } catch (IOException | JSONException error) {
+            return -1;
+        }
+    }
+
+    /** A picture's bytes from the cache directory, downloading it once; null when it cannot be had. */
+    public byte[] imageBytes(String url) {
+        File file = new File(dir, "img/" + sha1Full(url));
+        if (file.isFile()) {
+            try {
+                return Files.readAllBytes(file.toPath());
+            } catch (IOException ignored) {
+                // Download again.
+            }
+        }
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(15_000);
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+            if (connection.getResponseCode() != 200) return null;
+            byte[] bytes;
+            try (InputStream in = connection.getInputStream()) {
+                bytes = readCapped(in);
+            }
+            if (bytes == null) return null;
+            File parent = file.getParentFile();
+            if (parent != null && (parent.isDirectory() || parent.mkdirs())) {
+                File temp = new File(file.getPath() + ".part");
+                try (FileOutputStream out = new FileOutputStream(temp)) {
+                    out.write(bytes);
+                }
+                if (!temp.renameTo(file)) temp.delete();
+            }
+            return bytes;
+        } catch (IOException | RuntimeException error) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /** Downloads the pictures of every character with a route, so the sheet shows them offline. */
+    public void prefetchPortraits(Result result) {
+        if (result.status != Status.OK) return;
+        Set<String> wanted = new LinkedHashSet<>();
+        for (GuideModel.Walkthrough w : result.walkthroughs) {
+            for (GuideModel.Character c : w.characters) {
+                Portrait p = c.characterId == null ? null : result.portraits.get(c.characterId);
+                if (p != null && !w.routesOf(c.key).isEmpty()) wanted.add(p.url);
+            }
+        }
+        for (String url : wanted) {
+            if (Thread.currentThread().isInterrupted()) return;
+            imageBytes(url);
+        }
+    }
+
+    private static GuideModel.Text workTitle(JSONObject work) {
+        if (work == null) return null;
+        String original = GuideModel.str(work, "display_name");
+        if (original == null) return null;
+        JSONObject localized = work.optJSONObject("localized");
+        JSONObject zh = localized == null ? null : localized.optJSONObject("zh-Hans");
+        return new GuideModel.Text(zh == null ? null : GuideModel.str(zh, "value"), original);
+    }
+
+    private static byte[] readCapped(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16 * 1024];
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            out.write(buffer, 0, n);
+            if (out.size() > MAX_IMAGE_BYTES) return null;
+        }
+        return out.toByteArray();
     }
 
     /** Only pictures the catalog rates safe; anything suggestive or explicit stays off the menu. */
@@ -259,10 +398,14 @@ public final class GuideClient {
     }
 
     static String sha1(String value) {
+        return sha1Full(value).substring(0, 20);
+    }
+
+    private static String sha1Full(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-1").digest(value.getBytes(StandardCharsets.UTF_8));
             StringBuilder out = new StringBuilder();
-            for (int i = 0; i < 10; i++) out.append(String.format("%02x", digest[i]));
+            for (byte b : digest) out.append(String.format("%02x", b));
             return out.toString();
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);

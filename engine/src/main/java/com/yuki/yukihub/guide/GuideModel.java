@@ -36,7 +36,7 @@ public final class GuideModel {
         public final String zh;
         public final String ja;
 
-        Text(String zh, String ja) {
+        public Text(String zh, String ja) {
             this.zh = blankToNull(zh);
             this.ja = ja == null ? "" : ja;
         }
@@ -394,7 +394,7 @@ public final class GuideModel {
         return zh == null ? null : blankToNull(zh.optString("value", null));
     }
 
-    static String str(JSONObject o, String field) {
+    public static String str(JSONObject o, String field) {
         if (o == null || o.isNull(field)) return null;
         return blankToNull(o.optString(field, null));
     }
@@ -403,7 +403,7 @@ public final class GuideModel {
         return s == null || s.trim().isEmpty() ? null : s;
     }
 
-    static List<JSONObject> objects(JSONArray array) {
+    public static List<JSONObject> objects(JSONArray array) {
         List<JSONObject> out = new ArrayList<>();
         for (int i = 0; array != null && i < array.length(); i++) {
             JSONObject o = array.optJSONObject(i);

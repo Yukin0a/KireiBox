@@ -11,7 +11,8 @@ import org.json.JSONObject
  * 提供 YukiHub 五个来源的 get/save/clear，以及 JSON 导入导出（含冲突检测）。
  */
 class MetadataRepository(context: Context) {
-    private val helper = YukiDatabaseHelper(context.applicationContext)
+    private val app = context.applicationContext
+    private val helper = YukiDatabaseHelper(app)
 
     fun get(
         gameId: Long,
@@ -22,7 +23,11 @@ class MetadataRepository(context: Context) {
         gameId: Long,
         source: CoverSourceMode,
         data: VnMetadata?,
-    ) = saveMetadata(gameId, source.key, data)
+    ) {
+        saveMetadata(gameId, source.key, data)
+        // Now that the library knows the work, its walkthrough can be fetched in the background.
+        if (data != null && GuidePrefetch.isGuideSource(source.key)) GuidePrefetch.enqueue(app, gameId)
+    }
 
     /** Returns the source whose cached metadata was most recently bound or refreshed. */
     fun getMostRecentlyUpdatedSource(gameId: Long): String {

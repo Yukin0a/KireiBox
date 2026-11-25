@@ -62,4 +62,13 @@ final class KireiOverlayPrefs {
         prefs.edit().putBoolean(key + "_sr", enabled).putInt(key + "_sr_size", tier).apply();
     }
 
+    /** The NextMoe work the player picked for the walkthrough when the automatic match was wrong. */
+    String guideWork() {
+        return prefs.getString(key + "_guide_work", null);
+    }
+
+    void saveGuideWork(String workId) {
+        if (workId == null) prefs.edit().remove(key + "_guide_work").apply();
+        else prefs.edit().putString(key + "_guide_work", workId).apply();
+    }
 }

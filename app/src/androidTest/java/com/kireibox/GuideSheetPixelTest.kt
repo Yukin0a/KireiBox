@@ -67,6 +67,11 @@ class GuideSheetPixelTest {
             scenario.onActivity { scrollOf(sheet)?.fullScroll(View.FOCUS_DOWN) }
             Thread.sleep(800)
             shot("$tag-4-chart-end")
+            scenario.onActivity { (sheet.javaClass.getDeclaredMethod("goBack").apply { isAccessible = true }).invoke(sheet) }
+            Thread.sleep(400)
+            scenario.onActivity { findCell(sheet, "搜索攻略")?.performClick() }
+            Thread.sleep(2500)
+            shot("$tag-5-search")
             scenario.onActivity { overlay.detach() }
         }
     }

@@ -24,6 +24,7 @@ final class KireiIcons {
     static final int FAST = 11;
     static final int ESCAPE = 12;
     static final int ROUTE = 13;
+    static final int SEARCH = 14;
 
     private static final Path PATH = new Path();
     private static final RectF RECT = new RectF();
@@ -160,6 +161,10 @@ final class KireiIcons {
                 canvas.drawPath(PATH, paint);
                 canvas.drawCircle(left + u * 6.5f, top + u * 19, u * 2.2f, paint);
                 canvas.drawCircle(left + u * 17.5f, top + u * 19, u * 2.2f, paint);
+                break;
+            case SEARCH:
+                canvas.drawCircle(left + u * 10.5f, top + u * 10.5f, u * 6, paint);
+                canvas.drawLine(left + u * 15, top + u * 15, left + u * 20, top + u * 20, paint);
                 break;
             default:
                 break;

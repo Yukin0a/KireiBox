@@ -6,9 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.kireibox.data.Game
-import com.kireibox.data.GameBinding
+import com.kireibox.data.GuidePrefetch
 import com.kireibox.data.MetadataRepository
-import com.kireibox.data.NextmoeWorkPlan
 import com.yuki.yukihub.overlay.KireiOverlay
 import java.io.File
 import java.io.FileInputStream
@@ -39,38 +38,15 @@ internal object LaunchScreenExtras {
         intent.putExtra(EXTRA_COVER, path)
     }
 
-    /**
-     * Names the game for the menu's walkthrough sheet: the NextMoe work the library matched, or the
-     * VNDB/Bangumi refs NextMoe can resolve. A wrong guess here only shows the wrong guide, so the
-     * cached match is enough; the sheet shows which game it found.
-     */
+    /** Names the game for the menu's walkthrough sheet (see [GuidePrefetch.ids]). */
     internal fun attachGuide(
         intent: Intent,
         ids: Map<String, String>,
         gameId: Long,
     ) {
-        val (nextmoe, refs) = guideIds(ids, gameId)
+        val (nextmoe, refs) = GuidePrefetch.ids(ids, gameId)
         nextmoe?.let { intent.putExtra(KireiOverlay.EXTRA_GUIDE_NEXTMOE, it) }
         refs?.let { intent.putExtra(KireiOverlay.EXTRA_GUIDE_REFS, it) }
-    }
-
-    /** (NextMoe work id, comma-joined refs); either may be null. */
-    internal fun guideIds(
-        ids: Map<String, String>,
-        gameId: Long,
-    ): Pair<String?, String?> {
-        val binding =
-            GameBinding(
-                gameId = gameId,
-                visibleSource = null,
-                bindingMode = "",
-                nextmoeId = ids["nextmoe"],
-                vndbId = ids["vndb"],
-                bangumiId = ids["bangumi"] ?: ids["bangumi_mirror"],
-            )
-        val nextmoe = binding.nextmoeId?.trim()?.takeIf { it.isNotEmpty() }
-        val refs = NextmoeWorkPlan.refs(binding).joinToString(",").takeIf { it.isNotEmpty() }
-        return nextmoe to refs
     }
 
     private fun writeThumbnail(
