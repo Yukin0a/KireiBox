@@ -3,6 +3,7 @@ package com.yuki.yukihub.overlay;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -19,7 +20,6 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -31,7 +31,9 @@ import com.yuki.yukihub.guide.GuideModel;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -59,6 +61,7 @@ final class KireiGuideSheet extends FrameLayout {
     private static final int PAGE_LIST = 1;
     private static final int PAGE_CHART = 2;
     private static final int PAGE_SEARCH = 3;
+    private static final int PAGE_ENDINGS = 4;
     private static final int MAX_COUNTED = 6;
 
     private final KireiOverlayPalette palette;
@@ -90,6 +93,10 @@ final class KireiGuideSheet extends FrameLayout {
     private int searchToken;
     private EditText searchField;
     private String lastQuery;
+    private ProgressBar progressBar;
+    private TextView progressLabel;
+    /** Each heroine's color, from her picture, by character key. */
+    private final Map<String, Integer> accents = new HashMap<>();
 
     KireiGuideSheet(Context context, KireiOverlayPalette palette, KireiOverlayPrefs prefs, Listener listener) {
         super(context);
@@ -179,6 +186,15 @@ final class KireiGuideSheet extends FrameLayout {
     /** Chart or search → back a step. False on the list or a status page. */
     boolean goBack() {
         if (page == PAGE_CHART) {
+            if (routesFor(walkthrough(), character).size() > 1) {
+                showEndings(character);
+            } else {
+                character = null;
+                showList();
+            }
+            return true;
+        }
+        if (page == PAGE_ENDINGS) {
             character = null;
             showList();
             return true;
@@ -223,7 +239,12 @@ final class KireiGuideSheet extends FrameLayout {
         String id = manual != null ? manual : autoNextmoe;
         String refs = manual != null ? null : autoRefs;
         worker.execute(() -> {
-            GuideClient.Result loaded = client.load(id, refs, refresh);
+            GuideClient.Result loaded = client.load(id, refs, refresh, (done, total) -> main.post(() -> {
+                if (token != loadToken || progressBar == null) return;
+                progressBar.setMax(total);
+                progressBar.setProgress(done);
+                progressLabel.setText("正在下载攻略  " + done + " / " + total);
+            }));
             main.post(() -> {
                 if (token != loadToken) return;
                 result = loaded;
@@ -271,19 +292,30 @@ final class KireiGuideSheet extends FrameLayout {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
         box.setPadding(px(12), px(36), px(12), px(36));
-        if (busy) {
-            ProgressBar spinner = new ProgressBar(getContext());
-            spinner.setIndeterminateTintList(ColorStateList.valueOf(palette.subText));
-            box.addView(spinner, new LinearLayout.LayoutParams(px(28), px(28)));
-        }
         TextView text = label(14f, palette.subText, false);
         text.setSingleLine(false);
         text.setGravity(Gravity.CENTER);
         text.setLineSpacing(0f, 1.25f);
         text.setText(message);
-        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        textLp.topMargin = busy ? px(14) : 0;
-        box.addView(text, textLp);
+        box.addView(text, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        progressBar = null;
+        progressLabel = null;
+        if (busy) {
+            progressBar = new ProgressBar(getContext(), null, android.R.attr.progressBarStyleHorizontal);
+            progressBar.setIndeterminate(false);
+            progressBar.setMax(1);
+            progressBar.setProgress(0);
+            progressBar.setProgressTintList(ColorStateList.valueOf(palette.text));
+            progressBar.setProgressBackgroundTintList(ColorStateList.valueOf(palette.cardPressed));
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(px(220), px(6));
+            barLp.topMargin = px(16);
+            box.addView(progressBar, barLp);
+            progressLabel = label(12f, palette.faintText, false);
+            progressLabel.setText(" ");
+            LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            labelLp.topMargin = px(8);
+            box.addView(progressLabel, labelLp);
+        }
         if (retry) box.addView(pillButton("重试", true, v -> load(true)), buttonLp());
         if (search) box.addView(pillButton("搜索攻略", true, v -> showSearch()), buttonLp());
         if (!busy && manualWork() != null) box.addView(pillButton("恢复自动匹配", false, v -> choose(null)), buttonLp());
@@ -303,9 +335,7 @@ final class KireiGuideSheet extends FrameLayout {
         }
         page = PAGE_LIST;
         GuideModel.Walkthrough w = walkthrough();
-        title.setText("攻略");
-        String work = result.workTitle == null ? gameTitle : result.workTitle.primary();
-        subtitle.setText(manualWork() != null ? work + " · 手动选择" : work);
+        workHeader();
         searchButton.setVisibility(VISIBLE);
         fillSources();
         content.removeAllViews();
@@ -334,7 +364,7 @@ final class KireiGuideSheet extends FrameLayout {
                 row.addView(new View(getContext()), lp);
             }
         }
-        content.addView(note("数据来自 NextMoe"), wrapRow(18, 0));
+        content.addView(note("数据来自 " + w.sourceName()), wrapRow(18, 0));
         scroll.scrollTo(0, 0);
     }
 
@@ -360,13 +390,10 @@ final class KireiGuideSheet extends FrameLayout {
             name.setText(c.name.primary());
             portrait.setInitial(c.name.primary());
             GuideClient.Portrait picture = c.characterId == null ? null : result.portraits.get(c.characterId);
-            if (picture != null) {
-                int target = Math.max(px(96), getWidth() / 3);
-                images.load(picture.url, target, portrait::setBitmap);
-            }
+            loadPortrait(w, key, portrait);
         }
         meta.setText(routes.size() == 1 ? routes.get(0).name.primary() : routes.size() + " 个结局");
-        cell.setOnClickListener(v -> showChart(key, null));
+        cell.setOnClickListener(v -> openCharacter(key));
         cell.setContentDescription(name.getText());
         return cell;
     }
@@ -399,47 +426,249 @@ final class KireiGuideSheet extends FrameLayout {
 
     // ---- chart ---------------------------------------------------------------------------------
 
+    private static List<GuideModel.Route> routesFor(GuideModel.Walkthrough w, String key) {
+        return OTHER.equals(key) ? w.unattachedRoutes() : w.routesOf(key);
+    }
+
+    /** One ending: straight to its chart. Several: pick one from cards first. */
+    private void openCharacter(String key) {
+        List<GuideModel.Route> routes = routesFor(walkthrough(), key);
+        if (routes.size() == 1) showChart(key, routes.get(0).key);
+        else if (!routes.isEmpty()) showEndings(key);
+    }
+
+    private String characterName(GuideModel.Walkthrough w, String key) {
+        GuideModel.Character c = OTHER.equals(key) ? null : character(w, key);
+        return c == null ? "其他结局" : c.name.primary();
+    }
+
+    // ---- endings -------------------------------------------------------------------------------
+
+    private void showEndings(String key) {
+        GuideModel.Walkthrough w = walkthrough();
+        List<GuideModel.Route> routes = routesFor(w, key);
+        page = PAGE_ENDINGS;
+        character = key;
+        workHeader();
+        sources.setVisibility(GONE);
+        searchButton.setVisibility(GONE);
+        content.removeAllViews();
+        List<TextView> chips = new ArrayList<>();
+        List<View> cards = new ArrayList<>();
+        content.addView(hero(w, key, 84, routes.size() + " 个结局，选一个看怎么走", null), wrapRow(0, 16));
+
+        LinearLayout row = null;
+        for (int i = 0; i < routes.size(); i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(getContext());
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                content.addView(row, wrapRow(i == 0 ? 0 : 10, 0));
+            }
+            GuideModel.Route route = routes.get(i);
+            View card = endingCard(w, route, chips, cards);
+            card.setOnClickListener(v -> showChart(key, route.key));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i % 2 == 1) lp.leftMargin = px(10);
+            row.addView(card, lp);
+        }
+        if (routes.size() % 2 == 1 && row != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1, 1f);
+            lp.leftMargin = px(10);
+            row.addView(new View(getContext()), lp);
+        }
+        content.addView(note("数据来自 " + w.sourceName()), wrapRow(18, 0));
+        scroll.scrollTo(0, 0);
+        Runnable paint = () -> {
+            int accent = accentOf(key);
+            for (int i = 0; i < routes.size(); i++) colorEndingCard(routes.get(i), accent, chips.get(i), cards.get(i));
+        };
+        paint.run();
+        whenAccent(w, key, paint);
+    }
+
+    private View endingCard(GuideModel.Walkthrough w, GuideModel.Route route, List<TextView> chips, List<View> cards) {
+        LinearLayout card = new LinearLayout(getContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(px(14), px(12), px(14), px(14));
+        TextView chip = label(11f, palette.text, true);
+        chip.setText(typeLabel(route.type));
+        chip.setPadding(px(8), px(3), px(8), px(3));
+        card.addView(chip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView name = label(16f, palette.text, true);
+        name.setSingleLine(false);
+        name.setMaxLines(2);
+        name.setText(route.name.primary());
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLp.topMargin = px(10);
+        card.addView(name, nameLp);
+        List<GuideFlow.Block> blocks = GuideFlow.build(w, route);
+        TextView count = label(12f, palette.subText, false);
+        count.setText(choiceLine(choiceCount(blocks)));
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        countLp.topMargin = px(6);
+        card.addView(count, countLp);
+        for (GuideFlow.Block b : blocks) {
+            if (b.type != GuideFlow.Type.CONDITION) continue;
+            TextView condition = label(12f, KireiGuideColors.CONDITION, false);
+            condition.setSingleLine(false);
+            condition.setMaxLines(2);
+            condition.setText(b.label);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = px(4);
+            card.addView(condition, lp);
+        }
+        chips.add(chip);
+        cards.add(card);
+        return card;
+    }
+
+    private void colorEndingCard(GuideModel.Route route, int accent, TextView chip, View card) {
+        int color = KireiGuideColors.ending(route.type, accent, palette);
+        chip.setBackground(round(color, 99));
+        chip.setTextColor(KireiGuideColors.onColor(color));
+        GradientDrawable bg = round(KireiGuideColors.tint(color, 0.12f), 16);
+        bg.setStroke(Math.max(1, Math.round(dp)), KireiGuideColors.tint(color, 0.45f));
+        card.setBackground(bg);
+    }
+
+    private static String typeLabel(String type) {
+        if ("bad".equals(type)) return "BAD END";
+        if ("normal".equals(type)) return "普通结局";
+        if ("true".equals(type)) return "真结局";
+        return "结局";
+    }
+
+    private static String choiceLine(int choices) {
+        return choices == 0 ? "不用选选项，照常推进就到" : "照着选 " + choices + " 个选项";
+    }
+
+    /** Every page under the search bar says the same thing on top: 攻略 and the matched work. */
+    private void workHeader() {
+        title.setText("攻略");
+        String work = result == null || result.workTitle == null ? gameTitle : result.workTitle.primary();
+        subtitle.setText(manualWork() != null ? work + " · 手动选择" : work);
+    }
+
+    private static int choiceCount(List<GuideFlow.Block> blocks) {
+        int n = 0;
+        for (GuideFlow.Block b : blocks) if (b.type == GuideFlow.Type.CARD) n += b.choices.size();
+        return n;
+    }
+
+    // ---- chart ---------------------------------------------------------------------------------
+
     private void showChart(String key, String preferredRoute) {
         GuideModel.Walkthrough w = walkthrough();
-        List<GuideModel.Route> routes = OTHER.equals(key) ? w.unattachedRoutes() : w.routesOf(key);
+        List<GuideModel.Route> routes = routesFor(w, key);
         if (routes.isEmpty()) return;
         GuideModel.Route route = routes.get(0);
         for (GuideModel.Route r : routes) if (r.key.equals(preferredRoute)) route = r;
         page = PAGE_CHART;
         character = key;
         routeKey = route.key;
-        GuideModel.Character c = OTHER.equals(key) ? null : character(w, key);
-        title.setText(c == null ? "其他结局" : c.name.primary());
+        workHeader();
         sources.setVisibility(GONE);
         searchButton.setVisibility(GONE);
         content.removeAllViews();
 
-        if (routes.size() > 1) {
-            HorizontalScrollView tabsScroll = new HorizontalScrollView(getContext());
-            tabsScroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout tabs = new LinearLayout(getContext());
-            tabs.setOrientation(LinearLayout.HORIZONTAL);
-            for (GuideModel.Route r : routes) {
-                TextView tab = pill(r.name.primary(), r.key.equals(routeKey));
-                tab.setOnClickListener(v -> showChart(key, r.key));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.rightMargin = px(8);
-                tabs.addView(tab, lp);
-            }
-            tabsScroll.addView(tabs);
-            content.addView(tabsScroll, wrapRow(0, 14));
-        }
-
         List<GuideFlow.Block> blocks = GuideFlow.build(w, route);
-        int choices = 0;
-        for (GuideFlow.Block b : blocks) if (b.type == GuideFlow.Type.CARD) choices += b.choices.size();
-        subtitle.setText(choices == 0 ? route.name.primary() : "照着选 " + choices + " 个选项 · " + route.name.primary());
+        int choices = choiceCount(blocks);
+        TextView endingChip = label(12f, palette.text, true);
+        endingChip.setText(route.name.primary());
+        endingChip.setPadding(px(10), px(4), px(10), px(4));
+        content.addView(hero(w, key, 60, choiceLine(choices), endingChip), wrapRow(0, 14));
 
         KireiGuideFlowView flow = new KireiGuideFlowView(getContext(), palette);
         flow.setBlocks(blocks);
         content.addView(flow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        content.addView(note("数据来自 NextMoe"), wrapRow(16, 0));
+        content.addView(note("数据来自 " + w.sourceName()), wrapRow(16, 0));
         scroll.scrollTo(0, 0);
+        GuideModel.Route shown = route;
+        Runnable paint = () -> {
+            int accent = accentOf(key);
+            flow.setAccent(accent);
+            int color = KireiGuideColors.ending(shown.type, accent, palette);
+            endingChip.setBackground(round(color, 99));
+            endingChip.setTextColor(KireiGuideColors.onColor(color));
+        };
+        paint.run();
+        whenAccent(w, key, paint);
+    }
+
+    /** The heroine's picture beside her name and one line; {@code extra} (e.g. a chip) under it. */
+    private View hero(GuideModel.Walkthrough w, String key, int pictureDp, String line, View extra) {
+        LinearLayout hero = new LinearLayout(getContext());
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        KireiGuidePortraitView portrait = new KireiGuidePortraitView(getContext(), palette);
+        portrait.setInitial(characterName(w, key));
+        hero.addView(portrait, new LinearLayout.LayoutParams(px(pictureDp), ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (!OTHER.equals(key)) loadPortrait(w, key, portrait);
+        LinearLayout texts = new LinearLayout(getContext());
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(px(14), 0, 0, 0);
+        TextView name = label(19f, palette.text, true);
+        name.setText(characterName(w, key));
+        texts.addView(name);
+        GuideModel.Character c = OTHER.equals(key) ? null : character(w, key);
+        String original = c == null ? null : c.name.secondary();
+        if (original != null) {
+            TextView ja = label(12f, palette.faintText, false);
+            ja.setText(original);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = px(3);
+            texts.addView(ja, lp);
+        }
+        TextView sub = label(13f, palette.subText, false);
+        sub.setText(line);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = px(6);
+        texts.addView(sub, subLp);
+        if (extra != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = px(8);
+            texts.addView(extra, lp);
+        }
+        hero.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return hero;
+    }
+
+    // ---- pictures and colors -------------------------------------------------------------------
+
+    private GuideClient.Portrait picture(GuideModel.Walkthrough w, String key) {
+        GuideModel.Character c = OTHER.equals(key) ? null : character(w, key);
+        return c == null || c.characterId == null ? null : result.portraits.get(c.characterId);
+    }
+
+    private void loadPortrait(GuideModel.Walkthrough w, String key, KireiGuidePortraitView view) {
+        GuideClient.Portrait p = picture(w, key);
+        if (p == null) return;
+        images.load(p.url, Math.max(px(96), getWidth() / 3), bitmap -> {
+            view.setBitmap(bitmap);
+            rememberAccent(key, bitmap);
+        });
+    }
+
+    private void rememberAccent(String key, Bitmap bitmap) {
+        if (accents.containsKey(key)) return;
+        accents.put(key, KireiGuideColors.accentFrom(bitmap, palette.dark, KireiGuideColors.FALLBACK));
+    }
+
+    private int accentOf(String key) {
+        Integer c = accents.get(key);
+        return c == null ? KireiGuideColors.FALLBACK : c;
+    }
+
+    /** Runs {@code then} once the heroine's color is known (at once when it already is). */
+    private void whenAccent(GuideModel.Walkthrough w, String key, Runnable then) {
+        if (accents.containsKey(key) || OTHER.equals(key)) return;
+        GuideClient.Portrait p = picture(w, key);
+        if (p == null) return;
+        int pageNow = page;
+        images.load(p.url, Math.max(px(96), getWidth() / 3), bitmap -> {
+            rememberAccent(key, bitmap);
+            if (page == pageNow && key.equals(character)) then.run();
+        });
     }
 
     // ---- search --------------------------------------------------------------------------------

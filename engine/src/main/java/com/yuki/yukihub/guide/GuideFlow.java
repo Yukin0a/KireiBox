@@ -34,12 +34,14 @@ public final class GuideFlow {
 
     public static final class Ending {
         public final Text name;
+        public final String type;
         public final boolean mine;
         public final boolean bad;
         public final boolean normal;
 
         Ending(Route r, boolean mine) {
             this.name = r.name;
+            this.type = r.type;
             this.mine = mine;
             this.bad = r.isBad();
             this.normal = r.isNormal();

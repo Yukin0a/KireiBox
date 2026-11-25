@@ -27,8 +27,6 @@ import java.util.List;
  * that leave there. Black, white and gray only; a bad end is the one red thing.
  */
 final class KireiGuideFlowView extends View {
-    private static final int BAD_RED = 0xFFE5484D;
-
     private final KireiOverlayPalette palette;
     private final float dp;
     private final float sp;
@@ -42,6 +40,9 @@ final class KireiGuideFlowView extends View {
     private final TextPaint pillPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint stubPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint endPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint numberPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    /** The heroine's own color: her choices to make and her ending. */
+    private int accent = KireiGuideColors.FALLBACK;
     private final RectF rect = new RectF();
 
     private List<Block> blocks = Collections.emptyList();
@@ -61,9 +62,11 @@ final class KireiGuideFlowView extends View {
         final int kind;
         final RectF box = new RectF();
         final List<StaticLayout> texts = new ArrayList<>();
-        /** CARD: where each row's original sits (null when there is none); row tops. */
+        /** CARD: each row's original (null when there is none), top, step number and whether it decides. */
         final List<StaticLayout> originals = new ArrayList<>();
         final List<Float> rowTops = new ArrayList<>();
+        final List<Integer> numbers = new ArrayList<>();
+        final List<Boolean> decisive = new ArrayList<>();
         Ending ending;
 
         Op(int kind) {
@@ -98,6 +101,15 @@ final class KireiGuideFlowView extends View {
         stubPaint.setColor(palette.subText);
         endPaint.setTextSize(14f * sp);
         endPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        numberPaint.setTextSize(11.5f * sp);
+        numberPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        numberPaint.setTextAlign(Paint.Align.CENTER);
+    }
+
+    void setAccent(int color) {
+        if (accent == color) return;
+        accent = color;
+        invalidate();
     }
 
     void setBlocks(List<Block> blocks) {
@@ -129,6 +141,7 @@ final class KireiGuideFlowView extends View {
         float y = 6 * dp;
         float trunkFrom = -1f;
         float stubBottom = 0f;
+        int step = 0;
 
         for (Block block : blocks) {
             if (block.type == GuideFlow.Type.FORK) {
@@ -170,7 +183,7 @@ final class KireiGuideFlowView extends View {
                 }
                 case CARD: {
                     Op op = new Op(Op.CARD);
-                    int inner = (int) (colW - 28 * dp);
+                    int inner = (int) (colW - 60 * dp);
                     float rowY = top;
                     for (Choice choice : block.choices) {
                         op.rowTops.add(rowY);
@@ -181,6 +194,8 @@ final class KireiGuideFlowView extends View {
                                 : text(second, originalPaint, inner, Layout.Alignment.ALIGN_NORMAL, 3);
                         op.texts.add(main);
                         op.originals.add(original);
+                        op.numbers.add(++step);
+                        op.decisive.add(choice.decisive);
                         rowY += 11 * dp + main.getHeight() + (original == null ? 0 : 2 * dp + original.getHeight()) + 11 * dp;
                     }
                     op.box.set(cx - colW / 2f, top, cx + colW / 2f, rowY);
@@ -252,9 +267,9 @@ final class KireiGuideFlowView extends View {
                     drawCentered(canvas, op.texts.get(0), op.box);
                     break;
                 case Op.CONDITION:
-                    stroke.setColor(palette.subText);
-                    canvas.drawRoundRect(op.box, 12 * dp, 12 * dp, stroke);
-                    pillPaint.setColor(palette.text);
+                    fill.setColor(KireiGuideColors.tint(KireiGuideColors.CONDITION, 0.14f));
+                    canvas.drawRoundRect(op.box, 12 * dp, 12 * dp, fill);
+                    pillPaint.setColor(KireiGuideColors.CONDITION);
                     drawCentered(canvas, op.texts.get(0), op.box);
                     break;
                 case Op.STUB:
@@ -287,8 +302,22 @@ final class KireiGuideFlowView extends View {
                 canvas.drawRect(rect, fill);
             }
             StaticLayout main = op.texts.get(i);
+            float cy = rowTop + 11 * dp + Math.min(main.getHeight(), main.getLineBottom(0)) / 2f;
+            float cxBadge = op.box.left + 14 * dp + 11 * dp;
+            boolean key = op.decisive.get(i);
+            if (key) {
+                fill.setColor(accent);
+                canvas.drawCircle(cxBadge, cy, 11 * dp, fill);
+                numberPaint.setColor(KireiGuideColors.onColor(accent));
+            } else {
+                stroke.setColor(palette.faintText);
+                canvas.drawCircle(cxBadge, cy, 10.5f * dp, stroke);
+                numberPaint.setColor(palette.subText);
+            }
+            Paint.FontMetrics m = numberPaint.getFontMetrics();
+            canvas.drawText(String.valueOf(op.numbers.get(i)), cxBadge, cy - (m.ascent + m.descent) / 2f, numberPaint);
             canvas.save();
-            canvas.translate(op.box.left + 14 * dp, rowTop + 11 * dp);
+            canvas.translate(op.box.left + 46 * dp, rowTop + 11 * dp);
             main.draw(canvas);
             StaticLayout original = op.originals.get(i);
             if (original != null) {
@@ -305,18 +334,15 @@ final class KireiGuideFlowView extends View {
         if (!e.mine) {
             canvas.drawRoundRect(op.box, radius, radius, dash);
             endPaint.setColor(palette.subText);
-        } else if (e.bad) {
-            fill.setColor(BAD_RED);
-            canvas.drawRoundRect(op.box, radius, radius, fill);
-            endPaint.setColor(0xFFFFFFFF);
         } else if (e.normal) {
             fill.setColor(palette.cardPressed);
             canvas.drawRoundRect(op.box, radius, radius, fill);
             endPaint.setColor(palette.text);
         } else {
-            fill.setColor(palette.onFill);
+            int color = KireiGuideColors.ending(e.type, accent, palette);
+            fill.setColor(color);
             canvas.drawRoundRect(op.box, radius, radius, fill);
-            endPaint.setColor(palette.onText);
+            endPaint.setColor(KireiGuideColors.onColor(color));
         }
         drawCentered(canvas, op.texts.get(0), op.box);
     }

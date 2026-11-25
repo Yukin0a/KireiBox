@@ -62,6 +62,15 @@ final class KireiOverlayPrefs {
         prefs.edit().putBoolean(key + "_sr", enabled).putInt(key + "_sr_size", tier).apply();
     }
 
+    /** Whether the menu leaves out the walkthrough row. Global; off by default. */
+    boolean hideGuide() {
+        return prefs.getBoolean("hide_guide", false);
+    }
+
+    void setHideGuide(boolean hide) {
+        prefs.edit().putBoolean("hide_guide", hide).apply();
+    }
+
     /** The NextMoe work the player picked for the walkthrough when the automatic match was wrong. */
     String guideWork() {
         return prefs.getString(key + "_guide_work", null);

@@ -42,6 +42,37 @@ public final class GuideClient {
 
     public enum Status { OK, NONE, UNMATCHED, LIMITED, ERROR }
 
+    /** Download progress; called on the loading thread. {@code total} can grow as the chart reveals more. */
+    public interface Progress {
+        void onProgress(int done, int total);
+    }
+
+    /** Counts calls as they finish. */
+    private static final class Counter {
+        final Progress listener;
+        int done;
+        int total;
+
+        Counter(Progress listener, int total) {
+            this.listener = listener;
+            this.total = total;
+        }
+
+        void add(int more) {
+            total += more;
+            report();
+        }
+
+        void step() {
+            done++;
+            report();
+        }
+
+        void report() {
+            if (listener != null) listener.onProgress(Math.min(done, total), Math.max(1, total));
+        }
+    }
+
     /** A character's picture: the catalog image when it is safe to show, else the full figure. */
     public static final class Portrait {
         public final String url;
@@ -105,6 +136,11 @@ public final class GuideClient {
      * @param refs      comma-separated {@code source:id} refs (vndb:v123, bangumi:456) to resolve otherwise
      */
     public Result load(String nextmoeId, String refs, boolean refresh) {
+        return load(nextmoeId, refs, refresh, null);
+    }
+
+    /** As {@link #load(String, String, boolean)}; a fresh download also fetches the character pictures. */
+    public Result load(String nextmoeId, String refs, boolean refresh, Progress progress) {
         String key = nextmoeId != null && !nextmoeId.isEmpty() ? "nextmoe:" + nextmoeId : (refs == null ? "" : refs);
         if (key.isEmpty()) return Result.of(Status.UNMATCHED);
         File file = new File(dir, "work-" + sha1(key) + ".json");
@@ -115,9 +151,13 @@ public final class GuideClient {
             if (age >= 0 && age < (empty ? EMPTY_FRESH_MS : FRESH_MS)) return fromCache(cached, false);
         }
         try {
-            JSONObject fetched = fetch(nextmoeId, refs);
+            Counter counter = new Counter(progress, 3);
+            counter.report();
+            JSONObject fetched = fetch(nextmoeId, refs, counter);
             write(file, fetched);
-            return fromCache(fetched, false);
+            Result result = fromCache(fetched, false);
+            prefetchPortraits(result, counter);
+            return result;
         } catch (LimitedException limited) {
             return cached != null ? fromCache(cached, true) : Result.of(Status.LIMITED);
         } catch (IOException | JSONException error) {
@@ -136,7 +176,7 @@ public final class GuideClient {
         return age >= 0 && age < (empty ? EMPTY_FRESH_MS : FRESH_MS);
     }
 
-    private JSONObject fetch(String nextmoeId, String refs) throws IOException, JSONException {
+    private JSONObject fetch(String nextmoeId, String refs, Counter counter) throws IOException, JSONException {
         JSONObject out = new JSONObject().put("v", CACHE_VERSION).put("at", System.currentTimeMillis());
         String workId = nextmoeId;
         JSONObject work = null;
@@ -145,20 +185,25 @@ public final class GuideClient {
             work = works != null && works.length() > 0 ? works.getJSONObject(0) : null;
             workId = work == null ? null : work.optString("id", null);
         }
+        counter.step();
         if (workId == null || workId.isEmpty()) return out.put("status", "unmatched");
         out.put("work", workId);
         if (work == null) work = get("works/" + enc(workId) + "?nsfw=true");
+        counter.step();
         GuideModel.Text title = workTitle(work);
         if (title != null) out.put("title_ja", title.ja).put("title_zh", title.zh);
         JSONArray list = get("walkthroughs?nsfw=true&limit=20&work_id=" + enc(workId)).optJSONArray("items");
         List<JSONObject> items = GuideModel.objects(list);
         // 誠也の部屋 first: it carries route headings and affection notes; then sagaoz; then the rest.
         Collections.sort(items, (a, b) -> rank(a.optString("source")) - rank(b.optString("source")));
+        counter.step();
+        counter.add(Math.min(MAX_WALKTHROUGHS, items.size()) + 1);
         JSONArray details = new JSONArray();
         Set<String> characterIds = new LinkedHashSet<>();
         for (JSONObject item : items) {
             if (details.length() >= MAX_WALKTHROUGHS) break;
             JSONObject detail = get("walkthroughs/" + enc(item.getString("id")) + "?nsfw=true");
+            counter.step();
             try {
                 GuideModel.parse(detail);
             } catch (JSONException broken) {
@@ -186,6 +231,7 @@ public final class GuideClient {
                 }
             }
         }
+        counter.step();
         out.put("characters", characters);
         return out.put("status", "ok");
     }
@@ -290,6 +336,10 @@ public final class GuideClient {
 
     /** Downloads the pictures of every character with a route, so the sheet shows them offline. */
     public void prefetchPortraits(Result result) {
+        prefetchPortraits(result, null);
+    }
+
+    private void prefetchPortraits(Result result, Counter counter) {
         if (result.status != Status.OK) return;
         Set<String> wanted = new LinkedHashSet<>();
         for (GuideModel.Walkthrough w : result.walkthroughs) {
@@ -298,9 +348,11 @@ public final class GuideClient {
                 if (p != null && !w.routesOf(c.key).isEmpty()) wanted.add(p.url);
             }
         }
+        if (counter != null) counter.add(wanted.size());
         for (String url : wanted) {
             if (Thread.currentThread().isInterrupted()) return;
             imageBytes(url);
+            if (counter != null) counter.step();
         }
     }
 

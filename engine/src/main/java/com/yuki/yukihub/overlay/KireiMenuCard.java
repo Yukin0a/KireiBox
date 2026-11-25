@@ -52,7 +52,7 @@ public final class KireiMenuCard {
                 new KireiMenuCard(Id.UPSCALE, "超分辨率", KireiIcons.SPARKLE, false, "BETA", false),
                 new KireiMenuCard(Id.INPUT_MODE, "触屏模式", KireiIcons.TOUCH, false, null, true),
                 new KireiMenuCard(Id.SCREENSHOT, "截图", KireiIcons.CAMERA, false, null, true),
-                new KireiMenuCard(Id.SETTINGS, "画面与引擎", KireiIcons.SLIDERS, false, null, false),
+                new KireiMenuCard(Id.SETTINGS, "悬浮窗设置", KireiIcons.SLIDERS, false, null, false),
                 new KireiMenuCard(Id.EXIT, "退出", KireiIcons.EXIT, true, null, true),
         };
     }

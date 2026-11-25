@@ -28,14 +28,15 @@ import java.io.File
 class GuideSheetPixelTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    @Test fun sabbat() = walk("53", "サノバウィッチ", "因幡巡", tag = "sabbat")
+    @Test fun sabbat() = walk("53", "サノバウィッチ", "因幡巡", "绫地宁宁", tag = "sabbat")
 
-    @Test fun senren() = walk("15", "千恋＊万花", "鞍马小春", tag = "senren")
+    @Test fun senren() = walk("15", "千恋＊万花", "鞍马小春", "朝武芳乃", tag = "senren")
 
     private fun walk(
         nextmoeId: String,
         title: String,
         heroine: String,
+        severalEndings: String,
         tag: String,
     ) {
         val start =
@@ -52,6 +53,17 @@ class GuideSheetPixelTest {
             scenario.onActivity { call(overlay, "open") }
             Thread.sleep(600)
             shot("$tag-1-menu")
+            val panel = field(overlay, "panel")!!
+            scenario.onActivity {
+                panel.javaClass.getDeclaredMethod("showPage", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(panel, 2, false)
+            }
+            Thread.sleep(400)
+            shot("$tag-1b-settings")
+            scenario.onActivity {
+                panel.javaClass.getDeclaredMethod("showPage", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(panel, 0, false)
+            }
             scenario.onActivity { call(overlay, "openGuide") }
             val sheet = field(overlay, "guide") as ViewGroup
             assertTrue("no route list within 30 s", waitFor { findText(sheet, heroine) != null })
@@ -67,6 +79,11 @@ class GuideSheetPixelTest {
             scenario.onActivity { scrollOf(sheet)?.fullScroll(View.FOCUS_DOWN) }
             Thread.sleep(800)
             shot("$tag-4-chart-end")
+            scenario.onActivity { (sheet.javaClass.getDeclaredMethod("goBack").apply { isAccessible = true }).invoke(sheet) }
+            Thread.sleep(400)
+            scenario.onActivity { findCell(sheet, severalEndings)?.performClick() }
+            Thread.sleep(800)
+            shot("$tag-4b-endings")
             scenario.onActivity { (sheet.javaClass.getDeclaredMethod("goBack").apply { isAccessible = true }).invoke(sheet) }
             Thread.sleep(400)
             scenario.onActivity { findCell(sheet, "搜索攻略")?.performClick() }

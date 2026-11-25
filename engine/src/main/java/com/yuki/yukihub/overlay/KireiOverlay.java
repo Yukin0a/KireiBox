@@ -142,7 +142,7 @@ public final class KireiOverlay {
         android.content.Intent intent = activity.getIntent();
         guideNextmoeId = intent == null ? null : blankToNull(intent.getStringExtra(EXTRA_GUIDE_NEXTMOE));
         guideRefs = intent == null ? null : blankToNull(intent.getStringExtra(EXTRA_GUIDE_REFS));
-        panel.setGuideRow(guideNextmoeId != null || guideRefs != null);
+        panel.setGuide(guideNextmoeId != null || guideRefs != null, prefs.hideGuide());
         toast = new TextView(activity);
         flash = new View(activity);
         stats = new KireiStats(panel::setStats);
@@ -932,6 +932,12 @@ public final class KireiOverlay {
             prefs.setTuckWhenIdle(tuck);
             panel.setButtonSettings(tuck, right);
             if (!tuck) setTucked(false);
+        }
+
+        @Override
+        public void onHideGuideSwitch(boolean hide) {
+            prefs.setHideGuide(hide);
+            panel.setGuide(guideNextmoeId != null || guideRefs != null, hide);
         }
 
         @Override

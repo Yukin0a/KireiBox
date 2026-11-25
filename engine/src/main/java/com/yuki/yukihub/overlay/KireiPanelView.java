@@ -53,6 +53,9 @@ final class KireiPanelView extends View {
 
         void onTuckSwitch(boolean tuck);
 
+        /** The "hide walkthrough" switch on the settings page was flipped. */
+        void onHideGuideSwitch(boolean hide);
+
         void onSideChoice(boolean right);
 
         /** A card on the key page was tapped. */
@@ -87,6 +90,7 @@ final class KireiPanelView extends View {
     private static final int TARGET_BACK = 100;
     private static final int TARGET_SWITCH = 101;
     private static final int TARGET_GUIDE = 102;
+    private static final int TARGET_HIDE_GUIDE = 103;
     private static final int TARGET_SEGMENT = 200;
     private static final int TARGET_SIDE = 300;
     private static final int TARGET_ROW = 1000;
@@ -125,7 +129,10 @@ final class KireiPanelView extends View {
     private KireiMenuCard[] keys = new KireiMenuCard[0];
     private float u;
     private int columns = 3;
-    /** Shows the walkthrough row under the cards (the game is known to NextMoe or by refs). */
+    /** The game is known to NextMoe or by refs, so the walkthrough row can show. */
+    private boolean guideAvailable;
+    /** The player switched the walkthrough row off in the menu settings. */
+    private boolean guideHidden;
     private boolean guideRow;
     private float maxHeight;
     private String title = "";
@@ -265,8 +272,14 @@ final class KireiPanelView extends View {
         return PAD + HEADER + GAP + r * CARD_H + (r - 1) * CARD_GAP + (guideRow ? CARD_GAP + GUIDE_H : 0f) + PAD;
     }
 
-    void setGuideRow(boolean show) {
-        if (guideRow == show) return;
+    void setGuide(boolean available, boolean hidden) {
+        guideAvailable = available;
+        guideHidden = hidden;
+        boolean show = available && !hidden;
+        if (guideRow == show) {
+            invalidate();
+            return;
+        }
         guideRow = show;
         requestLayout();
         invalidate();
@@ -300,7 +313,7 @@ final class KireiPanelView extends View {
             case PAGE_UPSCALE:
                 return (PAD + PAGE_HEADER + 6 + SEG_H + 14 + PAD) * u + upscaleNote().getHeight();
             case PAGE_SETTINGS:
-                return (PAD + PAGE_HEADER + 6 + 2 * ROW_H + 10 + PAD) * u + settingsNote().getHeight();
+                return (PAD + PAGE_HEADER + 6 + 3 * ROW_H + 10 + PAD) * u + settingsNote().getHeight();
             case PAGE_GAME_MENU:
                 return Math.min(maxHeightOrScreen(), (PAD + PAGE_HEADER + 4 + PAD * 0.6f) * u + listHeight());
             case PAGE_KEYS: {
@@ -790,7 +803,7 @@ final class KireiPanelView extends View {
     }
 
     private void drawSettingsPage(Canvas canvas, float w) {
-        float y = drawPageHeader(canvas, "画面与引擎", null, 0f) + 6 * u;
+        float y = drawPageHeader(canvas, "悬浮窗设置", null, 0f) + 6 * u;
         float rowH = ROW_H * u;
         Paint.FontMetrics m = rowPaint.getFontMetrics();
         float textOffset = -(m.ascent + m.descent) / 2f;
@@ -804,6 +817,12 @@ final class KireiPanelView extends View {
         float segW = sideSegmentWidth(w);
         drawSegments(canvas, w - PAD * u - segW, y + 7 * u, segW, rowH - 14 * u,
                 new String[] {"左侧", "右侧"}, sideRight ? 1 : 0, TARGET_SIDE);
+        fill.setColor(palette.divider);
+        canvas.drawRect(PAD * u, y + rowH, w - PAD * u, y + rowH + Math.max(1f, dp * 0.5f), fill);
+        y += rowH;
+        rowPaint.setColor(palette.text);
+        canvas.drawText("隐藏攻略", PAD * u + 2 * u, y + rowH / 2f + textOffset, rowPaint);
+        drawSwitch(canvas, w - PAD * u, y + rowH / 2f, guideHidden);
         y += rowH + 10 * u;
         canvas.save();
         canvas.translate(PAD * u, y);
@@ -1027,6 +1046,8 @@ final class KireiPanelView extends View {
             listener.onCardTap(cards[target]);
         } else if (page == PAGE_MAIN && target == TARGET_GUIDE) {
             listener.onGuideTap();
+        } else if (page == PAGE_SETTINGS && target == TARGET_HIDE_GUIDE) {
+            listener.onHideGuideSwitch(!guideHidden);
         } else if (page == PAGE_KEYS && target >= TARGET_KEY && target - TARGET_KEY < keys.length) {
             listener.onKeyCard(keys[target - TARGET_KEY]);
         } else if (target == TARGET_BACK) {
@@ -1136,6 +1157,7 @@ final class KireiPanelView extends View {
             float segLeft = w - PAD * u - segW;
             if (x >= segLeft) return TARGET_SIDE + (x >= segLeft + segW / 2f ? 1 : 0);
         }
+        if (y > top + 2 * rowH && y <= top + 3 * rowH) return TARGET_HIDE_GUIDE;
         return TARGET_NONE;
     }
 
