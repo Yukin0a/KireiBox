@@ -3,16 +3,25 @@ package com.yuki.yukihub.launcher;
 import com.kireibox.launch.KrkrLauncher;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import java.io.File;
 import java.nio.file.Files;
 
 public class KrkrLauncherTest {
     @Test
     public void normalizeEngineVersion_preservesSupportedAliases() {
-        assertEquals("1.2.6", KrkrLauncher.normalizeEngineVersion("kr126"));
+        assertEquals("auto", KrkrLauncher.normalizeEngineVersion("kr126"));
         assertEquals("1.3.4", KrkrLauncher.normalizeEngineVersion("134"));
         assertEquals("1.3.9", KrkrLauncher.normalizeEngineVersion("kirikiroid139"));
         assertEquals("auto", KrkrLauncher.normalizeEngineVersion("future"));
+    }
+
+    @Test
+    public void krkrFallbackFontStaysBundled() {
+        // libgame.so / libgame134.so load DroidSansFallback.ttf from the APK assets; without it
+        // every KRKR launch stops with "Not supported media type \"\"" before startup.tjs runs.
+        File font = new File("../engine/src/main/assets/DroidSansFallback.ttf");
+        assertTrue("KRKR needs " + font.getPath(), font.isFile() && font.length() > 1_000_000);
     }
 
     @Test

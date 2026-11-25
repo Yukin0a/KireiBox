@@ -73,8 +73,8 @@ import kotlin.math.roundToInt
 
 // KRKR 引擎 (global defaults) and the per-game KRKR settings page opened from a game's sheet.
 
-/** 引擎版本 options: four short labels, so an inline segmented control (spec §8). */
-internal val KrkrEngineVersions = listOf("auto", "1.3.9", "1.3.4", "1.2.6")
+/** 引擎版本 options: three short labels, so an inline segmented control (spec §8). */
+internal val KrkrEngineVersions = listOf("auto", "1.3.9", "1.3.4")
 
 @Composable
 internal fun KrkrSettings(

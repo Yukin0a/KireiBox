@@ -85,7 +85,7 @@ public final class NativeBridge {
     /**
      * Reads the game's Window.menu tree as JSON (GL thread only). Returns "" when the game has
      * no menu, or null when the engine opened its own menu form instead (engines whose menu
-     * cannot be read, e.g. 1.2.6).
+     * cannot be read).
      */
     public static native String krMenuTree();
 

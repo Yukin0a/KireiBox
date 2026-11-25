@@ -264,8 +264,7 @@ public class KR2Activity extends Cocos2dxActivity {
         Sp = PreferenceManager.getDefaultSharedPreferences(this);
         super.onCreate(savedInstanceState);
         sPlaySessionJournal = EnginePlaySessionJournal.attach(this, getIntent());
-        // 1.2.6 libgame126.so 缺失 initDump/nativeOnLowMemory 的 JNI 实现，
-        // 此处用 try-catch 兜底以兼容该版本；1.3.4/1.3.9 的 .so 都有这两个方法，不会进入 catch。
+        // 1.3.4/1.3.9 的 .so 都导出 initDump；try-catch 只为防御缺失的 JNI 导出。
         try {
             initDump(getFilesDir().getAbsolutePath() + "/dump");
         } catch (UnsatisfiedLinkError e) {
@@ -326,7 +325,6 @@ public class KR2Activity extends Cocos2dxActivity {
         super.onDestroy();
     }
     @Override public void onLowMemory() {
-        // 1.2.6 libgame126.so 缺失 nativeOnLowMemory JNI 实现，try-catch 兜底。
         try { nativeOnLowMemory(); } catch (UnsatisfiedLinkError ignored) { }
     }
     @Override public void onWindowFocusChanged(boolean hasFocus) {

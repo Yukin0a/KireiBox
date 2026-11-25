@@ -18,7 +18,6 @@ object LauncherKrkrBridge {
     const val ENGINE_VERSION_AUTO = "auto"
     const val ENGINE_VERSION_139 = "1.3.9"
     const val ENGINE_VERSION_134 = "1.3.4"
-    const val ENGINE_VERSION_126 = "1.2.6"
     const val DIALOG_POLICY_SHOW_ALL = "SHOW_ALL"
     const val DIALOG_POLICY_SKIP_SINGLE_BUTTON_STARTUP_INFO = "SKIP_SINGLE_BUTTON_STARTUP_INFO"
 
@@ -121,7 +120,6 @@ object LauncherKrkrBridge {
         return when (v) {
             ENGINE_VERSION_139 -> ENGINE_VERSION_139
             ENGINE_VERSION_134 -> ENGINE_VERSION_134
-            ENGINE_VERSION_126 -> ENGINE_VERSION_126
             else -> ENGINE_VERSION_AUTO
         }
     }
@@ -131,7 +129,6 @@ object LauncherKrkrBridge {
         return when (normalizeEngineVersion(value)) {
             ENGINE_VERSION_139 -> "1.3.9"
             ENGINE_VERSION_134 -> "1.3.4"
-            ENGINE_VERSION_126 -> "1.2.6"
             else -> "自动"
         }
     }

@@ -7,12 +7,13 @@ import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
-import com.akira.tyranoemu.remote.Kirikiroid126
 import com.akira.tyranoemu.remote.Kirikiroid134
 import com.akira.tyranoemu.remote.Kirikiroid139
 import com.kireibox.LauncherActivity
+import com.kireibox.data.KrkrStartupLocator
 import com.kireibox.data.LauncherKrkrBridge
 import com.kireibox.data.Xp3EntrySelector
+import com.kireibox.data.Xp3StartupProbe
 import org.tvp.kirikiri2.KR2Activity
 import java.io.File
 import java.io.FileInputStream
@@ -55,6 +56,7 @@ internal object KrkrLauncher {
             )
         val path = ScriptEngineLaunchers.stripFileScheme(resolvedPath)
         val rootPath = rootForPath(rawRootPath, path)
+        if (!originMode) missingStartupMessage(rootPath)?.let { throw IllegalStateException(it) }
         val compatMode = LauncherKrkrBridge.isCompatMode(context)
         val savePreparation =
             if (originMode) {
@@ -76,17 +78,15 @@ internal object KrkrLauncher {
         }
 
         val resolvedVersion = if (originMode) "auto" else normalizeEngineVersion(engineVersion)
-        val use126 = !originMode && resolvedVersion == "1.2.6"
         val use134 = !originMode && resolvedVersion == "1.3.4"
         val activityClass =
             when {
                 originMode -> KR2Activity::class.java
-                use126 -> Kirikiroid126::class.java
                 use134 -> Kirikiroid134::class.java
                 else -> Kirikiroid139::class.java
             }
         logInfo(
-            "internal KRKR originMode=$originMode engineVersion=$resolvedVersion use126=$use126 " +
+            "internal KRKR originMode=$originMode engineVersion=$resolvedVersion " +
                 "use134=$use134 root=$gamePath target=$launchTarget resolved=$resolvedPath " +
                 "rootPath=$rootPath gameLocalSave=${!originMode}",
         )
@@ -108,7 +108,6 @@ internal object KrkrLauncher {
             putExtra(
                 "krEngineVersion",
                 when {
-                    use126 -> "1.2.6"
                     use134 -> "1.3.4"
                     else -> "1.3.9"
                 }
@@ -148,8 +147,76 @@ internal object KrkrLauncher {
         }
     }
 
+    /**
+     * The path handed to the engine: a folder or an archive (xp3 / exe with a bound xp3) that holds
+     * startup.tjs. The stored target is checked against the archive index at every launch, so a
+     * target saved by an older scan (an exe without the script, a patch or asset pack) is replaced
+     * by the archive that really starts the game.
+     */
     @JvmStatic
     fun resolvePath(
+        context: Context?,
+        rootUri: String?,
+        launchTarget: String?
+    ): String? {
+        val requested = resolveRequestedPath(context, rootUri, launchTarget) ?: return null
+        val rootPath =
+            ScriptEngineLaunchers.stripFileScheme(
+                ScriptEngineLaunchers.uriToFilePath(rootUri),
+            )
+        return if (rootPath.isNullOrEmpty()) requested else ensureStartupEntry(rootPath, requested)
+    }
+
+    /** Keeps [path] when it can start the game, otherwise the folder's verified startup archive. */
+    internal fun ensureStartupEntry(
+        rootPath: String,
+        path: String,
+    ): String {
+        val root = File(rootPath)
+        if (!root.isDirectory) return path
+        val requested = File(path)
+        // Kirikiroid2 opens a folder or an archive; a loose script means "this folder".
+        if (requested.isFile && path.lowercase(Locale.ROOT).endsWith(".tjs")) {
+            return requested.parentFile?.absolutePath ?: path
+        }
+        val needsLookup =
+            when {
+                requested.isDirectory -> !File(requested, Xp3StartupProbe.STARTUP_SCRIPT).isFile
+                // An exe only counts when its bound archive provably holds the script; an
+                // unreadable xp3 index (encrypted names) is trusted as the user's choice.
+                requested.isFile && path.lowercase(Locale.ROOT).endsWith(".exe") ->
+                    Xp3StartupProbe.probe(requested) != Xp3StartupProbe.Status.STARTUP
+                requested.isFile -> Xp3StartupProbe.probe(requested) == Xp3StartupProbe.Status.NO_STARTUP
+                else -> true
+            }
+        if (!needsLookup) return path
+        val pick = KrkrStartupLocator.locate(root)
+        if (pick == null || pick.status != Xp3StartupProbe.Status.STARTUP) {
+            logInfo("KRKR startup.tjs not found in any archive root=$rootPath; keep $path")
+            return path
+        }
+        val located =
+            if (pick.target == KrkrStartupLocator.DIRECTORY_TARGET) root.absolutePath else File(root, pick.target).absolutePath
+        if (located != path) logInfo("KRKR launch file $path has no startup.tjs; using $located")
+        return located
+    }
+
+    /**
+     * Without startup.tjs the engine stops with a bare `Not supported media type ""`; say what is
+     * missing instead. Only raised when every archive's index was read and none lists the script.
+     */
+    internal fun missingStartupMessage(rootPath: String?): String? {
+        val root = rootPath?.let(::File)?.takeIf(File::isDirectory) ?: return null
+        val loose = listOf(Xp3StartupProbe.STARTUP_SCRIPT, "data/" + Xp3StartupProbe.STARTUP_SCRIPT)
+        if (loose.any { File(root, it).isFile }) return null
+        val pick = KrkrStartupLocator.locate(root) ?: return null
+        if (pick.status != Xp3StartupProbe.Status.NO_STARTUP) return null
+        logWarn("KRKR startup.tjs missing from every archive root=$rootPath")
+        return "找不到游戏的启动脚本 startup.tjs：目录里的 xp3 封包都不包含它。" +
+            "请确认游戏文件完整（例如主封包 data.xp3 是否只是补丁包），或在游戏设置里手动选择启动文件。"
+    }
+
+    private fun resolveRequestedPath(
         context: Context?,
         rootUri: String?,
         launchTarget: String?
@@ -163,7 +230,15 @@ internal object KrkrLauncher {
         if (target.isEmpty() || target == "[游戏目录]" || target.equals("DIR", ignoreCase = true)) {
             return rootPath
         }
-        if (target.equals("XP3_FIRST", ignoreCase = true)) {
+        if (target.equals("XP3_FIRST", ignoreCase = true) || target.equals("AUTO", ignoreCase = true)) {
+            val located = KrkrStartupLocator.locate(File(rootPath))
+            if (located != null) {
+                return if (located.target == KrkrStartupLocator.DIRECTORY_TARGET) {
+                    rootPath
+                } else {
+                    File(rootPath, located.target).absolutePath
+                }
+            }
             val selected = selectXp3Entry(rootPath)
             if (selected != null) return selected
             // Directory accessible but no reliable entry (e.g. only asset packs):
@@ -213,7 +288,6 @@ internal object KrkrLauncher {
     fun normalizeEngineVersion(engineVersion: String?): String {
         return when (engineVersion?.trim()?.lowercase(Locale.ROOT) ?: "auto") {
             "134", "1.3.4", "kr134", "kirikiroid134" -> "1.3.4"
-            "126", "1.2.6", "kr126", "kirikiroid126" -> "1.2.6"
             "139", "1.3.9", "kr139", "kirikiroid139" -> "1.3.9"
             else -> "auto"
         }

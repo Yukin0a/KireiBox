@@ -79,7 +79,7 @@ class KrkrBoundExeTest {
         assertEquals(listOf("data.xp3"), KrkrLaunchTargetScanner.list(node, 1))
     }
 
-    private fun detect(root: File) = EngineDetector.detect(StorageNodes.fromFile(root), 2, null, probe(root))
+    private fun detect(root: File) = EngineDetector.detect(StorageNodes.fromFile(root), 2, null, boundExe = probe(root))
 
     private fun probe(root: File): (StorageNode) -> Boolean = { node -> root.resolve(node.name).inputStream().use(KrkrBoundExe::isBound) }
 

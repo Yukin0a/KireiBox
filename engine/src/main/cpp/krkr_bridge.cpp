@@ -122,15 +122,13 @@ bool setWritablePointer(void** slot, void* value);
 bool supportedGameLibrary(const char* library) {
     return library != nullptr
             && (std::strcmp(library, "libgame.so") == 0
-                    || std::strcmp(library, "libgame134.so") == 0
-                    || std::strcmp(library, "libgame126.so") == 0);
+                    || std::strcmp(library, "libgame134.so") == 0);
 }
 
 bool isKrkrGameCaller(const char* callerPathName, void*) {
     return callerPathName != nullptr
             && (std::strstr(callerPathName, "libgame.so") != nullptr
-                    || std::strstr(callerPathName, "libgame134.so") != nullptr
-                    || std::strstr(callerPathName, "libgame126.so") != nullptr);
+                    || std::strstr(callerPathName, "libgame134.so") != nullptr);
 }
 
 void notifyConsoleLine(const char16_t* text) {
@@ -725,8 +723,6 @@ int runMenuCommand(int command) {
 // tTJSNI_MenuItem (checked against GetCaption/GetChecked/GetGroup/GetRadio in
 // both binaries) and clicked through the item's TJS object (fireClick), which
 // is what the engine's own menu form does via OnClick().
-// 1.2.6 has no PLT entry: the hook never fires and the native form opens as
-// before.
 // ---------------------------------------------------------------------------
 constexpr const char* kMenuFormCreateSymbol = "_ZN17TVPInGameMenuForm6createERKSsP15tTJSNI_MenuItem";
 constexpr const char* kPopUIFormSymbol = "_ZN12TVPMainScene9popUIFormEPN7cocos2d4NodeENS_9eLeaveAniE";

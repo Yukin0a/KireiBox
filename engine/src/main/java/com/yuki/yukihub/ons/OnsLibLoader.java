@@ -30,7 +30,8 @@ public final class OnsLibLoader {
         if (!outDir.exists() && !outDir.mkdirs()) {
             Log.w(TAG, "mkdir failed: " + outDir);
         }
-        // Older builds copied a bundled 7 MB DroidSansFallback.ttf here; the system font replaced it.
+        // Older builds copied the bundled DroidSansFallback.ttf here; ONS now uses the system font.
+        // The asset itself stays in the APK: the KRKR runtime loads it as its fallback font.
         File oldFont = new File(app.getFilesDir(), "DroidSansFallback.ttf");
         if (oldFont.exists() && !oldFont.delete()) Log.w(TAG, "could not remove " + oldFont);
         for (String lib : ASSET_LIBS) {

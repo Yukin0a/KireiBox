@@ -122,17 +122,6 @@
             android:windowSoftInputMode="adjustPan"
             android:configChanges="keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode|density" />
 
-        <activity
-            android:name="com.akira.tyranoemu.remote.Kirikiroid126"
-            android:exported="false"
-            android:process=":kirikiri2"
-            android:launchMode="singleInstance"
-            android:taskAffinity="com.yuki.yukihub.Kirikiroid2"
-            android:screenOrientation="sensorLandscape"
-            android:resizeableActivity="true"
-            android:theme="@style/Theme.YukiHub.Kirikiroid2Compatible"
-            android:windowSoftInputMode="adjustPan"
-            android:configChanges="keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode|density" />
 
         <activity
             android:name="com.yuki.yukihub.tyrano.TyranoActivity"

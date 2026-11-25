@@ -70,7 +70,7 @@ object GameScanner {
         val files = root?.let { runCatching { it.children() }.getOrNull() }
         if (root == null || files == null) return null
         val detected =
-            runCatching { EngineDetector.detect(root, 2, files) { KrkrBoundExe.isBound(context, it) } }.getOrElse { error ->
+            runCatching { EngineDetector.detect(root, 2, files, { Xp3StartupProbe.probe(context, it) }) { KrkrBoundExe.isBound(context, it) } }.getOrElse { error ->
                 Log.w(TAG, "engine detection failed uri=$rootUri", error)
                 EngineDetector.Result()
             }
@@ -157,7 +157,7 @@ object GameScanner {
                 return
             }
         val detected =
-            runCatching { EngineDetector.detect(directory, 2, files) { KrkrBoundExe.isBound(context, it) } }.getOrElse { error ->
+            runCatching { EngineDetector.detect(directory, 2, files, { Xp3StartupProbe.probe(context, it) }) { KrkrBoundExe.isBound(context, it) } }.getOrElse { error ->
                 Log.w(TAG, "engine detection failed uri=$uri", error)
                 report.addError("识别游戏目录失败：$uri")
                 EngineDetector.Result()

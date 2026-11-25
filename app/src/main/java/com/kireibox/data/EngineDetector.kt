@@ -50,6 +50,7 @@ object EngineDetector {
         dir: StorageNode?,
         featureDepth: Int = 2,
         rootFiles: List<StorageNode>? = null,
+        startupProbe: ((StorageNode) -> Xp3StartupProbe.Status)? = null,
         boundExe: ((StorageNode) -> Boolean)? = null,
     ): Result {
         val result = Result()
@@ -113,7 +114,8 @@ object EngineDetector {
             seenRuntime && features.hasPdt && !features.hasG00Dir -> score(result, EngineType.AVG32, 92, "[游戏目录]")
             seenRuntime -> score(result, EngineType.REALLIVE, if (features.hasG00Dir) 94 else 88, "[游戏目录]")
             firstXp3 != null || features.hasStartupTjs || features.hasConfigTjs || krkrExes.isNotEmpty() -> {
-                val entry = krkrExes.firstOrNull() ?: firstXp3
+                val located = startupProbe?.let { locateKrkrStartup(features, dir.name, krkrExes, it) }
+                val entry = located?.target ?: krkrExes.firstOrNull() ?: firstXp3
                 score(result, EngineType.KIRIKIRI, if (entry != null) 95 else 80, entry ?: "[游戏目录]")
                 result.xp3Candidates.addAll(krkrExes)
                 when {
@@ -168,6 +170,8 @@ object EngineDetector {
         var hasPackageJson = false
         var hasElectronPak = false
         val rootExes = ArrayList<StorageNode>()
+        val xp3Nodes = HashMap<String, StorageNode>()
+        var hasRootStartupTjs = false
     }
 
     private fun collectFeatures(
@@ -214,6 +218,7 @@ object EngineDetector {
 
             if (lower == "index.html" || lower == "index.htm") state.hasIndex = true
             if (lower == "startup.tjs") state.hasStartupTjs = true
+            if (level == 1 && lower == "startup.tjs") state.hasRootStartupTjs = true
             if (lower == "config.tjs") state.hasConfigTjs = true
             if (lower == "system.ini") state.hasSystemIni = true
             if (relative == "system/first.iet" || relative.endsWith("/system/first.iet")) state.hasFirstIet = true
@@ -244,6 +249,7 @@ object EngineDetector {
             if (lower.endsWith(".xp3")) {
                 state.xp3Files += originalRelative
                 state.xp3Sizes[originalRelative] = runCatching { file.size }.getOrDefault(0L)
+                state.xp3Nodes[originalRelative] = file
                 if (lower == "data.xp3" && state.dataXp3 == null) state.dataXp3 = originalRelative
             }
         }
@@ -261,6 +267,22 @@ object EngineDetector {
                 .filter { !ExeEntrySelector.isAuxiliary(safeName(it)) && runCatching { boundExe(it) }.getOrDefault(false) }
                 .map { ExeEntrySelector.Entry(safeName(it), runCatching { it.size }.getOrDefault(0L)) }
         return ExeEntrySelector.rank(bound, folderName)
+    }
+
+    /** The launch file that really holds startup.tjs, read from the archives' indexes. */
+    private fun locateKrkrStartup(
+        features: FeatureState,
+        folderName: String?,
+        krkrExes: List<String>,
+        probe: (StorageNode) -> Xp3StartupProbe.Status,
+    ): KrkrStartupLocator.Pick? {
+        val exeNodes = features.rootExes.filter { safeName(it) in krkrExes }.associateBy(::safeName)
+        val entries =
+            exeNodes.map { (name, node) -> KrkrStartupLocator.Entry(name, runCatching { node.size }.getOrDefault(0L), exe = true) } +
+                features.xp3Files.map { KrkrStartupLocator.Entry(it, features.xp3Sizes[it] ?: 0L) }
+        return KrkrStartupLocator.locate(entries, features.hasRootStartupTjs, folderName) { path ->
+            (exeNodes[path] ?: features.xp3Nodes[path])?.let(probe) ?: Xp3StartupProbe.Status.UNKNOWN
+        }
     }
 
     private fun selectFirstXp3(

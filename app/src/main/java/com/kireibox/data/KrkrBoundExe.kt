@@ -37,9 +37,12 @@ object KrkrBoundExe {
         context != null && node.isFile && isCandidateName(node.name) &&
             runCatching { node.openInputStream(context)?.use(::isBound) ?: false }.getOrDefault(false)
 
-    fun isBound(input: InputStream): Boolean {
+    fun isBound(input: InputStream): Boolean = archiveOffset(input) != null
+
+    /** Where the bound XP3 archive starts in the exe read from [input], or null when it has none. */
+    fun archiveOffset(input: InputStream): Long? {
         val header = readUpTo(input, HEADER_BYTES)
-        if (header.size < 2 || header[0] != 'M'.code.toByte() || header[1] != 'Z'.code.toByte()) return false
+        if (header.size < 2 || header[0] != 'M'.code.toByte() || header[1] != 'Z'.code.toByte()) return null
         val overlay = overlayStart(header)
         val start = if (overlay == null) PARAGRAPH.toLong() else maxOf(PARAGRAPH.toLong(), overlay - overlay % PARAGRAPH)
         return search(header, input, start, start + if (overlay == null) FALLBACK_WINDOW else OVERLAY_WINDOW)
@@ -60,13 +63,13 @@ object KrkrBoundExe {
             }
         }.getOrNull()?.takeIf { it > 0 }
 
-    /** Checks every 16-byte boundary in [start, end); blocks are joined so a mark across two reads is still seen. */
+    /** Checks every 16-byte boundary in [start, end) and returns the first holding the mark; blocks are joined so a mark across two reads is still seen. */
     private fun search(
         header: ByteArray,
         input: InputStream,
         start: Long,
         end: Long,
-    ): Boolean {
+    ): Long? {
         var buffer = header
         var bufferStart = 0L
         if (start >= header.size) {
@@ -74,11 +77,10 @@ object KrkrBoundExe {
             bufferStart = start
         }
         var position = start
-        var found = false
-        while (!found && position < end) {
+        while (position < end) {
             val offset = (position - bufferStart).toInt()
             if (offset + XP3_MARK.size <= buffer.size) {
-                found = matchesMark(buffer, offset)
+                if (matchesMark(buffer, offset)) return position
                 position += PARAGRAPH
             } else {
                 val next = readUpTo(input, HEADER_BYTES)
@@ -87,7 +89,7 @@ object KrkrBoundExe {
                 bufferStart = position
             }
         }
-        return found
+        return null
     }
 
     private fun matchesMark(
