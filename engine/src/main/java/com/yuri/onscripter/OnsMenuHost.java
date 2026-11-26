@@ -28,6 +28,7 @@ import org.libsdl.app.SDLSurface;
  */
 final class OnsMenuHost extends KireiIntentMenuHost {
     private static final int SIZE_ATTEMPTS = 40;
+    private static final long CLICK_HOLD_MS = 60L;
 
     private final ONScripter ons;
     private final KireiMenuCard[] cards = KireiMenuCard.standardCards();
@@ -65,8 +66,8 @@ final class OnsMenuHost extends KireiIntentMenuHost {
     }
 
     /**
-     * Puts a router in front of SDL's own touch handling: touch mode hands every event to SDL as
-     * before, mouse mode to the trackpad.
+     * Puts a router in front of SDL's own touch handling ({@link SDLSurface#touchRouter}): touch
+     * mode hands every event to SDL as before, mouse mode to the trackpad.
      */
     private void installTouchRouting() {
         SurfaceView surface = ons.gameSurface();
@@ -77,7 +78,8 @@ final class OnsMenuHost extends KireiIntentMenuHost {
         trackpad = new KireiTrackpad(10f * dp, new KireiTrackpad.Target() {
             @Override
             public void onCursorMoved(float x, float y) {
-                SDLActivity.onNativeMouse(0, MotionEvent.ACTION_HOVER_MOVE, x, y, false);
+                // ACTION_MOVE with no button: this SDL build ignores the hover action code.
+                SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false);
                 movePointer(x, y);
             }
 
@@ -85,21 +87,26 @@ final class OnsMenuHost extends KireiIntentMenuHost {
             public void onClick(float x, float y, boolean right) {
                 int button = right ? MotionEvent.BUTTON_SECONDARY : MotionEvent.BUTTON_PRIMARY;
                 SDLActivity.onNativeMouse(button, MotionEvent.ACTION_DOWN, x, y, false);
-                SDLActivity.onNativeMouse(0, MotionEvent.ACTION_UP, x, y, false);
+                // Released a few frames later: ONScripter reads the press and the release in
+                // separate passes of its event loop, and drops a click that comes in one.
+                sdl.postDelayed(() -> SDLActivity.onNativeMouse(0, MotionEvent.ACTION_UP, x, y, false), CLICK_HOLD_MS);
             }
         });
         trackpad.setBounds(sdl.getWidth(), sdl.getHeight());
         sdl.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             trackpad.setBounds(r - l, b - t);
-            if (mouseMode && trackpad.x() >= 0f) movePointer(trackpad.x(), trackpad.y());
+            if (!mouseMode) return;
+            trackpad.ensureCursor();
+            if (trackpad.x() >= 0f) movePointer(trackpad.x(), trackpad.y());
         });
-        sdl.setOnTouchListener((v, event) -> {
+        sdl.touchRouter = (v, event) -> {
             // A real mouse (or touchpad) keeps working as a mouse in both modes.
             boolean fromMouse = event.getSource() == 8194 || event.getSource() == 12290;
-            if (!mouseMode || fromMouse) return sdl.onTouch(v, event);
+            if (!mouseMode || fromMouse) return false;
+            trackpad.setBounds(sdl.getWidth(), sdl.getHeight());
             trackpad.onTouch(event);
             return true;
-        });
+        };
     }
 
     private final int[] surfaceInWindow = new int[2];
@@ -120,6 +127,7 @@ final class OnsMenuHost extends KireiIntentMenuHost {
         if (mouse) {
             if (pointer == null) pointer = new KireiMouseCursor(ons);
             pointer.setVisible(true);
+            if (inputSurface != null) trackpad.setBounds(inputSurface.getWidth(), inputSurface.getHeight());
             trackpad.ensureCursor();
             if (trackpad.x() >= 0f) movePointer(trackpad.x(), trackpad.y());
         } else if (pointer != null) {

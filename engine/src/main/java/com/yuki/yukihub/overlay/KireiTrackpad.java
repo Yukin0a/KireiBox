@@ -54,9 +54,12 @@ public final class KireiTrackpad {
         return y;
     }
 
-    /** Puts the cursor in the middle the first time mouse mode is used. */
+    /**
+     * Puts the cursor in the middle the first time mouse mode is used; waits while the game view
+     * has no size yet (mouse mode remembered from last time, switched on before the first layout).
+     */
     public void ensureCursor() {
-        if (x >= 0f && y >= 0f) return;
+        if (x >= 0f && y >= 0f || width <= 1f || height <= 1f) return;
         x = width / 2f;
         y = height / 2f;
         target.onCursorMoved(x, y);

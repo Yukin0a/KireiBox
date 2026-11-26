@@ -26,6 +26,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback, V
     public boolean mIsSurfaceReady;
     protected SensorManager mSensorManager;
     protected float mWidth;
+    /** Sees every touch before SDL; returns true when it took the event (KireiBox 鼠标模式). */
+    public volatile View.OnTouchListener touchRouter;
 
     public SDLSurface(Context context) {
         super(context);
@@ -143,6 +145,10 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback, V
     */
     public boolean onTouch(View view, MotionEvent motionEvent) {
         if (motionEvent == null) return true;
+        // KireiBox 鼠标模式: asked first, here rather than through setOnTouchListener, which
+        // handleResume() resets to this surface on every resume.
+        View.OnTouchListener router = touchRouter;
+        if (router != null && router.onTouch(view, motionEvent)) return true;
         int deviceId = motionEvent.getDeviceId();
         if (deviceId < 0) deviceId--;
         int pointerCount = motionEvent.getPointerCount();
