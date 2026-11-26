@@ -387,6 +387,7 @@ public class ONScripter extends SDLActivity {
     public void onDestroy() {
         // ONS runs in a dedicated process. SDL native teardown can destroy
         // graphics mutexes while an OEM HWUI worker still references them.
+        if (menuHost != null) menuHost.release();
         if (menuOverlay != null) {
             menuOverlay.detach();
             menuOverlay = null;

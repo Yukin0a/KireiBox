@@ -25,6 +25,7 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
     private EnginePlaySessionJournal playSessionJournal;
     private volatile boolean storageError = false;
     private KireiOverlay menuOverlay;
+    private ArtemisMenuHost menuHost;
     /** Loads the revision-specific Artemis native library (e.g. libartemis.so). Called once from onCreate. */
     public abstract void loadEngineLibrary();
 
@@ -77,6 +78,7 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
     private void setupMenu() {
         try {
             ArtemisMenuHost host = new ArtemisMenuHost(this);
+            menuHost = host;
             menuOverlay = KireiOverlay.attach(this, null, host, KireiIntentMenuHost.darkPanel(this));
             host.bind(menuOverlay);
             getWindow().getDecorView().postDelayed(() -> {
@@ -120,6 +122,10 @@ public abstract class ArtemisLauncherBaseActivity extends com.ies_net.artemis.Ar
 
     @Override
     protected void onDestroy() {
+        if (menuHost != null) {
+            menuHost.release();
+            menuHost = null;
+        }
         if (menuOverlay != null) {
             menuOverlay.detach();
             menuOverlay = null;

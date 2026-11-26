@@ -16,3 +16,7 @@ target_link_libraries(kirei_screen_sr ${log-lib} ${dl-lib} EGL GLESv3)
 # SiglusEngine (siglus_rs) and FVP (rfvp): dlopens the engine library and forwards its C ABI.
 add_library(kirei_vn_bridge SHARED kirei_vn_bridge.cpp)
 target_link_libraries(kirei_vn_bridge ${log-lib} ${dl-lib} android)
+
+# Mouse mode for Artemis: hooks the engine's NDK input calls (loaded in the Artemis process only).
+add_library(kirei_cursor SHARED kirei_cursor.cpp)
+target_link_libraries(kirei_cursor ${log-lib} ${dl-lib} android)

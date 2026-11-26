@@ -7,32 +7,40 @@ import android.view.SurfaceView;
 
 import com.yuki.yukihub.overlay.KireiIntentMenuHost;
 import com.yuki.yukihub.overlay.KireiMenuCard;
+import com.yuki.yukihub.overlay.KireiMouseCursor;
+import com.yuki.yukihub.overlay.KireiNativeCursor;
 import com.yuki.yukihub.overlay.KireiOverlay;
 
 /**
- * Artemis side of the shared in-game menu. The cards go through the engine's own key mapping in
- * {@link com.ies_net.artemis.ArtemisActivity}: the game menu is the Back key (what the hardware
- * button does), auto-advance is the A key. Super resolution is not offered here: the card says so.
+ * Artemis side of the shared in-game menu. The game menu card goes through the engine's own key
+ * mapping in {@link com.ies_net.artemis.ArtemisActivity} (the Back key, what the hardware button
+ * does). The third card switches 触屏模式 / 鼠标模式 like Kirikiroid2's: in mouse mode a finger moves a
+ * pointer like a trackpad and a tap clicks under it ({@link KireiNativeCursor}). Super resolution
+ * is not offered here: the card says so.
  */
 final class ArtemisMenuHost extends KireiIntentMenuHost {
     private final ArtemisLauncherBaseActivity artemis;
     private final KireiMenuCard[] cards = KireiMenuCard.standardCards();
     private KireiOverlay overlay;
-    private boolean autoMode;
+    /** Null when the input hooks are not available: the card then says mouse mode is not. */
+    private KireiNativeCursor cursor;
 
     ArtemisMenuHost(ArtemisLauncherBaseActivity artemis) {
         super(artemis, "Artemis");
         this.artemis = artemis;
-        for (KireiMenuCard card : cards) {
-            if (card.id == KireiMenuCard.Id.INPUT_MODE) {
-                card.label = "自动播放";
-                card.icon = KireiMenuCard.ICON_PLAY;
-            }
-        }
     }
 
     void bind(KireiOverlay overlay) {
         this.overlay = overlay;
+        cursor = KireiNativeCursor.install(artemis);
+        boolean mouse = cursor != null && KireiMouseCursor.rememberedMouse(artemis, gameKey());
+        if (mouse) cursor.setMouse(true);
+        setMouseCard(mouse);
+    }
+
+    void release() {
+        if (cursor != null) cursor.release();
+        cursor = null;
     }
 
     @Override
@@ -52,15 +60,20 @@ final class ArtemisMenuHost extends KireiIntentMenuHost {
             case GAME_MENU:
                 pressKey(KeyEvent.KEYCODE_BACK);
                 break;
-            case INPUT_MODE:
-                pressKey(KeyEvent.KEYCODE_A);
-                autoMode = !autoMode;
-                card.on = autoMode;
+            case INPUT_MODE: {
+                if (cursor == null) {
+                    if (overlay != null) overlay.showToast("这个游戏暂时无法使用鼠标模式");
+                    break;
+                }
+                boolean mouse = !cursor.mouse();
+                cursor.setMouse(mouse);
+                KireiMouseCursor.rememberMouse(artemis, gameKey(), mouse);
+                setMouseCard(mouse);
                 if (overlay != null) {
-                    overlay.refreshCards();
-                    overlay.showToast(autoMode ? "自动播放已开启" : "自动播放已关闭");
+                    overlay.showToast(mouse ? "已切换到鼠标模式：滑动移动指针，轻点点击" : "已切换到触屏模式");
                 }
                 break;
+            }
             case EXIT:
                 new AlertDialog.Builder(artemis)
                         .setTitle("退出游戏")
@@ -77,6 +90,16 @@ final class ArtemisMenuHost extends KireiIntentMenuHost {
     @Override
     public void onUpscaleChanged(boolean enabled, int tier) {
         if (enabled && overlay != null) overlay.upscaleUnavailable("Artemis 暂不支持超分辨率");
+    }
+
+    private void setMouseCard(boolean mouse) {
+        for (KireiMenuCard card : cards) {
+            if (card.id != KireiMenuCard.Id.INPUT_MODE) continue;
+            card.on = mouse;
+            card.label = mouse ? "鼠标模式" : "触屏模式";
+            card.icon = mouse ? KireiMenuCard.ICON_MOUSE : KireiMenuCard.ICON_TOUCH;
+        }
+        if (overlay != null) overlay.refreshCards();
     }
 
     /** Sends a key press through the engine's own key mapping. */
