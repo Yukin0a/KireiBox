@@ -219,4 +219,32 @@ class CoverLoadCoordinatorTest {
                 scope.cancel()
             }
         }
+
+    @Test
+    fun `a flight cancelled from outside gives a live caller no result instead of ending it`() =
+        runBlocking {
+            val decoderStarted = CompletableDeferred<Unit>()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val coordinator = CoverLoadCoordinator<String, String>(scope, { null }) { _, _ -> }
+            try {
+                val caller =
+                    async(start = CoroutineStart.UNDISPATCHED) {
+                        coordinator.load("hero") {
+                            decoderStarted.complete(Unit)
+                            CompletableDeferred<Unit>().await()
+                            "never"
+                        }
+                    }
+                decoderStarted.await()
+
+                // A memory trim cancels every flight while the card that asked is still on screen.
+                coordinator.cancelAll()
+
+                // The caller is alive: it gets "nothing" and may ask again; it is not silently cancelled.
+                assertEquals(null, withTimeout(1_000) { caller.await() })
+                assertEquals("again", coordinator.load("hero") { "again" })
+            } finally {
+                scope.cancel()
+            }
+        }
 }

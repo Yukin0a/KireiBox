@@ -27,8 +27,11 @@ import com.kireibox.ui.common.LocalNsfwBlurEnabled
 import com.kireibox.ui.common.coverCacheKey
 import com.kireibox.ui.common.decodeSampledCover
 import com.kireibox.ui.common.deviceCoverRequest
+import com.kireibox.ui.common.loadPreviewCover
+import com.kireibox.ui.common.previewCoverRequest
 import com.kireibox.ui.common.rememberCover
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
@@ -261,9 +264,12 @@ internal fun ImmersiveBackdropPrefetch(
 }
 
 /**
- * Decodes the card covers of the games around [currentIndex] (up to [radius] each side) at the
- * fixed card size ([immersiveCardDecodeSize]) while the user is looking at one, so a fast swipe
- * finds them in the hero cache instead of flashing the default cover while they decode.
+ * Prepares the card covers around [currentIndex] while the user is looking at one, so a fast swipe
+ * finds them instead of flashing the default cover while they decode: the full-size covers of the
+ * games up to [radius] each side (decoded at the fixed card size, [immersiveCardDecodeSize]), and
+ * the small previews of those up to [previewRadius] away. A preview decodes in a few milliseconds
+ * and a card shows it straight away (see `rememberCover(previewFirst)`), so even a swipe that
+ * outruns the full-size decodes shows real covers.
  */
 @Composable
 internal fun ImmersiveCardCoverPrefetch(
@@ -271,24 +277,25 @@ internal fun ImmersiveCardCoverPrefetch(
     currentIndex: Int,
     centerRect: HomeRect,
     radius: Int = 3,
+    previewRadius: Int = 8,
 ) {
     val context = LocalContext.current.applicationContext
     val nsfwBlurEnabled = LocalNsfwBlurEnabled.current
     val size = immersiveCardDecodeSize(centerRect)
     val neighbours =
-        remember(games, currentIndex, radius) {
-            if (games.size < 2) {
-                emptyList()
-            } else {
-                (1..radius).flatMap { listOf(currentIndex + it, currentIndex - it) }
-                    .map { Math.floorMod(it, games.size) }
-                    .distinct()
-                    .filter { it != currentIndex }
-                    .map(games::get)
-            }
-        }
-    LaunchedEffect(neighbours, size, nsfwBlurEnabled) {
+        remember(games, currentIndex, radius) { immersiveNeighbourGames(games, currentIndex, radius) }
+    val previews =
+        remember(games, currentIndex, previewRadius) { immersiveNeighbourGames(games, currentIndex, previewRadius) }
+    LaunchedEffect(neighbours, previews, size, nsfwBlurEnabled) {
         withContext(Dispatchers.IO) {
+            // The previews are cheap and run beside the full-size decodes, nearest first.
+            launch {
+                previews.forEach { game ->
+                    val uri = game.coverUri?.takeIf { it.isNotBlank() } ?: return@forEach
+                    val request = previewCoverRequest(context, uri, game.nsfw && nsfwBlurEnabled) ?: return@forEach
+                    loadPreviewCover(context, request)
+                }
+            }
             neighbours.forEach { game ->
                 val uri = game.coverUri?.takeIf { it.isNotBlank() } ?: return@forEach
                 val request =
@@ -298,3 +305,19 @@ internal fun ImmersiveCardCoverPrefetch(
         }
     }
 }
+
+/** The games up to [radius] places either side of [currentIndex] (wrapping round), nearest first, not the current one. */
+internal fun immersiveNeighbourGames(
+    games: List<Game>,
+    currentIndex: Int,
+    radius: Int,
+): List<Game> =
+    if (games.size < 2) {
+        emptyList()
+    } else {
+        (1..radius).flatMap { listOf(currentIndex + it, currentIndex - it) }
+            .map { Math.floorMod(it, games.size) }
+            .distinct()
+            .filter { it != currentIndex }
+            .map(games::get)
+    }

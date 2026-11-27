@@ -32,6 +32,9 @@ internal object CoverDecodePolicy {
     /** Baseline backdrop cap; devices with a larger heap may request up to 1080 per edge. */
     const val BACKDROP_MAX_EDGE_PX = 720
     const val MAX_PARALLEL_DECODES = 2
+
+    /** Previews are tiny decodes; a few at once never starve the full-size ones. */
+    const val MAX_PARALLEL_PREVIEW_DECODES = 3
     const val MAX_NETWORK_BYTES = 8L * 1024L * 1024L
     private const val MAX_SOURCE_PIXELS = 60_000_000L
 

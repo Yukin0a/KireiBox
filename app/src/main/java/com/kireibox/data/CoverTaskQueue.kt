@@ -101,6 +101,30 @@ internal class CoverTaskQueue(
         )
     }
 
+    /**
+     * Cover work follows the library: the tasks of games that are no longer in [gameIds] (deleted
+     * from the scanned folder, removed from the library, hidden with their directory) are cancelled
+     * and their rows removed. Left behind, a task waiting for a cover choice or a failed match could
+     * never be cleared — its row's "选择" has no game to open — and kept the badge and the red dot
+     * lit for good, while a running search held one of the few search slots.
+     */
+    fun retainGames(gameIds: Set<Long>) {
+        dispatch(
+            mutate { actions ->
+                val gone = records.values.filter { it.request.gameId !in gameIds }
+                if (gone.isEmpty()) return@mutate
+                gone.forEach { record ->
+                    record.generation += 1
+                    record.job?.let { actions += QueueAction.Cancel(it) }
+                    record.job = null
+                    records.remove(record.request.gameId)
+                }
+                publishLocked()
+                drainLocked(actions)
+            }
+        )
+    }
+
     fun pause() {
         dispatch(
             mutate {

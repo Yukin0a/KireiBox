@@ -775,13 +775,16 @@ private fun ShelfTextureLoader(
             return@LaunchedEffect
         }
         delay(distance * 45L)
-        // One retry: a cover on slow storage can fail transiently, and a failure is never cached.
-        val tex =
-            ShelfTextureCache.obtain(context, cacheKey, game, info, dark, bakeMaterial, pxPerUnit, blurred)
-                ?: run {
-                    delay(1500)
-                    ShelfTextureCache.obtain(context, cacheKey, game, info, dark, bakeMaterial, pxPerUnit, blurred)
-                }
+        // Retries: a cover can fail for a moment (slow storage, memory pressure, a memory trim that
+        // cancelled the load), and a failure is never cached, so the book would stay blank for good.
+        var tex = ShelfTextureCache.obtain(context, cacheKey, game, info, dark, bakeMaterial, pxPerUnit, blurred)
+        for (pause in TEXTURE_RETRY_PAUSES_MS) {
+            if (tex != null) break
+            delay(pause)
+            tex = ShelfTextureCache.obtain(context, cacheKey, game, info, dark, bakeMaterial, pxPerUnit, blurred)
+        }
         tex?.let { ready(it, true) }
     }
 }
+
+private val TEXTURE_RETRY_PAUSES_MS = longArrayOf(1_500L, 4_000L)

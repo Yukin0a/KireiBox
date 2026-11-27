@@ -1,6 +1,7 @@
 package com.kireibox.ui
 
 import com.kireibox.ui.common.CoverBitmapCaches
+import com.kireibox.ui.common.CoverImageRole
 import com.kireibox.ui.common.CoverTone
 import com.kireibox.ui.common.CoverToneCache
 import org.junit.Assert.assertEquals
@@ -32,6 +33,26 @@ class CoverBitmapCachesTest {
                 CoverBitmapCaches.HERO_KIB + CoverBitmapCaches.BACKDROP_KIB,
             CoverBitmapCaches.TOTAL_KIB,
         )
+    }
+
+    @Test
+    fun scaledBudgetsNeverFallBelowTheFixedOnesAndOnlyTheHeroAndSmallCachesGrow() {
+        val small = 64L * 1024 * 1024
+        val large = 512L * 1024 * 1024
+        assertEquals(CoverBitmapCaches.HERO_KIB, CoverBitmapCaches.scaledKib(CoverImageRole.HERO, small))
+        assertEquals(CoverBitmapCaches.ORDINARY_KIB, CoverBitmapCaches.scaledKib(CoverImageRole.THUMBNAIL, small))
+        assertEquals(CoverBitmapCaches.HERO_MAX_KIB, CoverBitmapCaches.scaledKib(CoverImageRole.HERO, large))
+        assertEquals(CoverBitmapCaches.ORDINARY_MAX_KIB, CoverBitmapCaches.scaledKib(CoverImageRole.THUMBNAIL, large))
+        assertEquals(CoverBitmapCaches.LIBRARY_CARD_KIB, CoverBitmapCaches.scaledKib(CoverImageRole.LIBRARY_CARD, large))
+        assertEquals(CoverBitmapCaches.BACKDROP_KIB, CoverBitmapCaches.scaledKib(CoverImageRole.IMMERSIVE_BACKDROP, large))
+    }
+
+    @Test
+    fun aHeroCacheOnALargeHeapHoldsMoreThanTheSevenCardsOfTheGalleryAtOnce() {
+        // 3.5 MB per card cover: seven on screen plus the prefetched neighbours.
+        val cardKib = 3_584
+        val mid = 256L * 1024 * 1024
+        assertTrue(CoverBitmapCaches.scaledKib(CoverImageRole.HERO, mid) >= 9 * cardKib)
     }
 
     @Test

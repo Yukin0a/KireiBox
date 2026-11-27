@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -38,7 +39,7 @@ import java.io.File
 
 // Cover bitmap caches, decoding pipeline and the rememberCover entry point.
 
-internal object CoverBitmapCache : LruCache<String, Bitmap>(Alpha11KireiBoxAppIntegration.cacheBudgetKib(CoverImageRole.THUMBNAIL)) {
+internal object CoverBitmapCache : LruCache<String, Bitmap>(CoverBitmapCaches.scaledKib(CoverImageRole.THUMBNAIL, Runtime.getRuntime().maxMemory())) {
     override fun sizeOf(
         key: String,
         value: Bitmap
@@ -52,7 +53,7 @@ internal object LibraryCardCoverBitmapCache : LruCache<String, Bitmap>(Alpha11Ki
     ): Int = value.allocationByteCount / 1024
 }
 
-internal object HeroCoverBitmapCache : LruCache<String, Bitmap>(Alpha11KireiBoxAppIntegration.cacheBudgetKib(CoverImageRole.HERO)) {
+internal object HeroCoverBitmapCache : LruCache<String, Bitmap>(CoverBitmapCaches.scaledKib(CoverImageRole.HERO, Runtime.getRuntime().maxMemory())) {
     override fun sizeOf(
         key: String,
         value: Bitmap
@@ -67,6 +68,12 @@ internal object BackdropCoverBitmapCache : LruCache<String, Bitmap>(Alpha11Kirei
 }
 
 internal val CoverDecodeSemaphore = Semaphore(CoverDecodePolicy.MAX_PARALLEL_DECODES)
+
+/**
+ * Previews (a small cover decoded in a few milliseconds) have a gate of their own, so a card that is
+ * scrolling past gets its preview at once instead of queueing behind the full-size decodes.
+ */
+internal val CoverPreviewDecodeSemaphore = Semaphore(CoverDecodePolicy.MAX_PARALLEL_PREVIEW_DECODES)
 
 internal val CoverLoadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 internal val CoverLoads =
@@ -110,6 +117,7 @@ internal fun deviceCoverRequest(
 }
 
 @Composable
+@Suppress("LongParameterList") // one parameter per facet of the cover request; every caller names only what it needs
 internal fun rememberCover(
     uri: String?,
     role: CoverImageRole = CoverImageRole.THUMBNAIL,
@@ -117,6 +125,12 @@ internal fun rememberCover(
     componentHeightPx: Int = CoverDecodePolicy.TARGET_HEIGHT_PX,
     blurred: Boolean = false,
     sourceKey: String = "",
+    /**
+     * Show a small preview of the cover while the full-size one decodes. A card that scrolls past
+     * quickly is gone before a full-size decode (a few hundred milliseconds) finishes, so without a
+     * preview it only ever showed the default cover.
+     */
+    previewFirst: Boolean = false,
 ): ImageBitmap? {
     val context = LocalContext.current.applicationContext
     val request =
@@ -124,6 +138,11 @@ internal fun rememberCover(
             uri?.takeIf { it.isNotBlank() }?.let {
                 deviceCoverRequest(context, it, role, componentWidthPx, componentHeightPx, blurred, sourceKey)
             }
+        }
+    val previewRequest =
+        remember(request?.cacheKey, previewFirst) {
+            request?.takeIf { previewFirst && it.role != CoverImageRole.THUMBNAIL }
+                ?.let { previewCoverRequest(context, it.uri, it.blurred, it.sourceKey) }
         }
 
     data class LoadedCover(val displayKey: CoverDisplayKey, val bitmap: ImageBitmap)
@@ -133,21 +152,69 @@ internal fun rememberCover(
         remember(request?.cacheKey) {
             request?.let(::cachedCover)?.takeUnless { it.isRecycled }?.asImageBitmap()
         }
+    val previewNow =
+        remember(previewRequest?.cacheKey) {
+            previewRequest?.let(::cachedCover)?.takeUnless { it.isRecycled }?.asImageBitmap()
+        }
     val loaded =
         produceState<LoadedCover?>(null, request?.cacheKey) {
             if (value?.displayKey != request?.displayKey) value = null
-            value =
-                withContext(Dispatchers.IO) {
-                    if (request == null) return@withContext null
-                    val decoded =
-                        CoverLoads.load(request) {
-                            CoverDecodeSemaphore.withPermit { decodeSampledCover(context, request) }
-                        } ?: return@withContext null
-                    LoadedCover(request.displayKey, decoded.asImageBitmap())
-                }
+            if (request == null) return@produceState
+            if (previewRequest != null && cachedNow == null) {
+                // Only the preview is shown until the full-size cover is ready; if that never
+                // arrives the preview stays rather than the default cover.
+                withContext(Dispatchers.IO) { loadPreviewCover(context, previewRequest) }
+                    ?.let { value = LoadedCover(request.displayKey, it.asImageBitmap()) }
+            }
+            withContext(Dispatchers.IO) { loadFullCover(context, request) }
+                ?.let { value = LoadedCover(request.displayKey, it.asImageBitmap()) }
         }.value
-    return loaded?.takeIf { it.displayKey == request?.displayKey }?.bitmap ?: cachedNow
+    return loaded?.takeIf { it.displayKey == request?.displayKey }?.bitmap ?: cachedNow ?: previewNow
 }
+
+/**
+ * The preview of the cover at [uri]: the same cover (and blur) in the small cached size, or null for
+ * a catalogue cover — that is a download, and fetching it twice would cost more than the preview saves.
+ */
+internal fun previewCoverRequest(
+    context: Context,
+    uri: String,
+    blurred: Boolean,
+    sourceKey: String = "",
+): CoverImageRequest? {
+    val scheme = Uri.parse(uri).scheme
+    if (scheme == "http" || scheme == "https") return null
+    return deviceCoverRequest(context, uri, CoverImageRole.THUMBNAIL, CoverDecodePolicy.TARGET_WIDTH_PX, CoverDecodePolicy.TARGET_HEIGHT_PX, blurred, sourceKey)
+}
+
+/** Decodes (or finds) the preview of a cover; null when it cannot be decoded. */
+internal suspend fun loadPreviewCover(
+    context: Context,
+    request: CoverImageRequest,
+): Bitmap? = CoverLoads.load(request) { CoverPreviewDecodeSemaphore.withPermit { decodeSampledCover(context, request) } }
+
+/**
+ * Decodes (or finds) a cover, trying again when the first attempt gives nothing. A decode can fail
+ * for a moment — memory pressure, or the load being cancelled by a memory trim while the cover is
+ * still on screen — and a card that gave up then showed the default cover until it was rebuilt.
+ */
+internal suspend fun loadFullCover(
+    context: Context,
+    request: CoverImageRequest,
+): Bitmap? {
+    // A catalogue cover is a download with its own failure handling; only files on the device retry.
+    val scheme = Uri.parse(request.uri).scheme
+    val retries = if (scheme == "http" || scheme == "https") 0 else COVER_LOAD_RETRY_DELAYS_MS.size
+    var attempt = 0
+    while (true) {
+        CoverLoads.load(request) { CoverDecodeSemaphore.withPermit { decodeSampledCover(context, request) } }?.let { return it }
+        if (attempt >= retries) return null
+        delay(COVER_LOAD_RETRY_DELAYS_MS[attempt])
+        attempt += 1
+    }
+}
+
+private val COVER_LOAD_RETRY_DELAYS_MS = longArrayOf(400L, 1_200L)
 
 internal fun coverCacheKey(
     uri: String?,

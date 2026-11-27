@@ -1,5 +1,6 @@
 package com.kireibox.ui.common
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -23,6 +24,7 @@ internal class CoverLoadCoordinator<K : Any, V : Any>(
     private val mutex = Mutex()
     private val inFlight = mutableMapOf<K, Flight<V>>()
 
+    @Suppress("SwallowedException") // see the catch below: only a cancellation of a live caller is turned into "no result"
     suspend fun load(
         key: K,
         decode: suspend () -> V?
@@ -31,6 +33,13 @@ internal class CoverLoadCoordinator<K : Any, V : Any>(
         val flight = acquire(key, decode)
         return try {
             flight.deferred.await()
+        } catch (cancelled: CancellationException) {
+            // The decode can be cancelled from outside ([cancelAll] on a memory trim) while this
+            // caller is still wanted. That is "no result", not the caller's own cancellation: letting
+            // it propagate would end the caller's coroutine silently, and a cover that was waiting
+            // on screen would stay the default cover for good. A cancelled caller still rethrows.
+            currentCoroutineContext().ensureActive()
+            null
         } finally {
             release(key, flight)
         }

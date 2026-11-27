@@ -23,6 +23,36 @@ internal object CoverBitmapCaches {
     /** Bounded tone cache capacity (entries), keeping extracted tones off the bitmap caches. */
     const val TONE_CACHE_CAPACITY: Int = 64
 
+    /** Hero covers are kept up to this much on a large heap. */
+    const val HERO_MAX_KIB: Int = 48 * 1024
+
+    /** Small preview covers are kept up to this much on a large heap. */
+    const val ORDINARY_MAX_KIB: Int = 16 * 1024
+
+    /**
+     * The budget the live caches use: [budgetKibFor], grown on devices with a large heap.
+     *
+     * The immersive gallery shows seven full-size covers at once (about 3.5 MB each) and prefetches
+     * more beside them, so the 20 MiB hero budget was smaller than one screen of them: every swipe
+     * evicted covers that were about to be needed, and a fast swipe could not keep up with the decoding.
+     * The fixed budgets stay the floor (and the figure on small heaps); the hero and the small caches
+     * take up to an eighth / a sixteenth of the heap, within their own cap.
+     */
+    fun scaledKib(
+        role: CoverImageRole,
+        maxMemoryBytes: Long,
+    ): Int {
+        val base = budgetKibFor(role)
+        val heapKib = (maxMemoryBytes / 1024L).coerceAtLeast(0L)
+        val (share, cap) =
+            when (role) {
+                CoverImageRole.HERO -> heapKib / 8L to HERO_MAX_KIB
+                CoverImageRole.THUMBNAIL -> heapKib / 16L to ORDINARY_MAX_KIB
+                CoverImageRole.LIBRARY_CARD, CoverImageRole.IMMERSIVE_BACKDROP -> return base
+            }
+        return share.coerceIn(base.toLong(), cap.toLong()).toInt()
+    }
+
     /** Single mapping from an image role to its bitmap cache budget; every caller routes here. */
     fun budgetKibFor(role: CoverImageRole): Int =
         when (role) {

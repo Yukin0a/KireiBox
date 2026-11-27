@@ -75,6 +75,9 @@ internal fun GameCoverArtwork(
                 componentWidthPx = decodeSizePx?.width ?: with(density) { maxWidth.roundToPx() },
                 componentHeightPx = decodeSizePx?.height ?: with(density) { maxHeight.roundToPx() },
                 blurred = game.nsfw && LocalNsfwBlurEnabled.current,
+                // The home's big covers scroll past faster than a full-size decode: a small preview
+                // stands in until it is ready, so a fast swipe never shows the default cover.
+                previewFirst = role == CoverImageRole.HERO,
             )
         if (bitmap == null) {
             EngineDefaultCover(

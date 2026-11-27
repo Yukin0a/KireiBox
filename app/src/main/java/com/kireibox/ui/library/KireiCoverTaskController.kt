@@ -143,6 +143,9 @@ internal class KireiCoverTaskController(
             }
     }
 
+    /** [games] is the library as it is now: tasks of any game outside it are dropped (see [CoverTaskQueue.retainGames]). */
+    fun retainLibraryGames(games: List<Game>) = coverQueue.retainGames(games.mapTo(HashSet()) { it.id })
+
     fun suspendForEngineHandoff() = coverQueue.suspendForGame()
 
     fun resumeAfterEngineHandoff() = coverQueue.resumeAfterGame()

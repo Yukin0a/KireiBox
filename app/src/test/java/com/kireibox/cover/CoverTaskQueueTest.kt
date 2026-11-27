@@ -444,6 +444,63 @@ class CoverTaskQueueTest {
             }
         }
 
+    @Test
+    fun retainGamesDropsTheTasksOfGamesThatLeftTheLibrary() =
+        runTest {
+            val backend = FakeCoverTaskBackend()
+            val queue = CoverTaskQueue(backgroundScope, backend)
+            queue.enqueue(request(1))
+            queue.enqueue(request(2))
+            queue.enqueue(request(3))
+            runCurrent()
+            // Game 1 is waiting for the user's choice, game 2 is still searching, game 3 stays.
+            backend.completeSearch(1, automatic = false)
+            runCurrent()
+            assertEquals(CoverTaskStatus.NEEDS_REVIEW, queue.state.value.tasks.single { it.gameId == 1L }.status)
+
+            queue.retainGames(setOf(3L))
+            runCurrent()
+
+            // A removed game's row cannot be cleared by the user (its 选择 has no game to open),
+            // so it has to go with the game, whatever state it was in.
+            assertEquals(listOf(3L), queue.state.value.tasks.map { it.gameId })
+            assertEquals(0, queue.state.value.pendingCount)
+        }
+
+    @Test
+    fun retainGamesFreesTheSearchSlotsOfRemovedGamesForQueuedOnes() =
+        runTest {
+            val backend = FakeCoverTaskBackend()
+            val queue = CoverTaskQueue(backgroundScope, backend)
+            (1L..5L).forEach { queue.enqueue(request(it)) }
+            runCurrent()
+            // Three searches run at once; games 4 and 5 wait for a slot.
+            assertEquals(listOf(1L, 2L, 3L), backend.searchRequests)
+
+            queue.retainGames(setOf(3L, 4L, 5L))
+            runCurrent()
+
+            assertEquals(listOf(1L, 2L, 3L, 4L, 5L), backend.searchRequests)
+            assertEquals(setOf(3L, 4L, 5L), queue.state.value.tasks.map { it.gameId }.toSet())
+            assertTrue(queue.state.value.tasks.all { it.status == CoverTaskStatus.SEARCHING })
+        }
+
+    @Test
+    fun retainGamesKeepsEveryTaskWhoseGameIsStillInTheLibrary() =
+        runTest {
+            val backend = FakeCoverTaskBackend()
+            val queue = CoverTaskQueue(backgroundScope, backend)
+            queue.enqueue(request(1))
+            queue.enqueue(request(2))
+            runCurrent()
+
+            queue.retainGames(setOf(1L, 2L, 99L))
+            runCurrent()
+
+            assertEquals(listOf(1L, 2L), queue.state.value.tasks.map { it.gameId })
+            assertEquals(listOf(1L, 2L), backend.searchRequests)
+        }
+
     private fun request(gameId: Long) =
         CoverTaskRequest(
             gameId = gameId,

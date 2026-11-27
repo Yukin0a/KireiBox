@@ -38,6 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -143,6 +145,8 @@ class KireiViewModel(
         playtime.start()
         viewModelScope.launch(Dispatchers.IO) { runCatching { updates.cleanupStaleUpdateFiles() } }
         viewModelScope.launch { coverQueue.state.collect(coverTasks::applyCoverQueueState) }
+        // A game that leaves the library (pruned from its folder, removed, hidden) takes its cover task with it.
+        viewModelScope.launch { mutableState.map { it.games }.distinctUntilChanged().collect(coverTasks::retainLibraryGames) }
         viewModelScope.launch { coverQueue.bindingCompletions.collect(coverTasks::scheduleBindingRefresh) }
         viewModelScope.launch(Dispatchers.IO) {
             val paused = core.settings.isCoverQueuePaused()
