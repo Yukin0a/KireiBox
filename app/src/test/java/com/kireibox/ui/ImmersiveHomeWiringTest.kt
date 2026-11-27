@@ -305,8 +305,8 @@ class ImmersiveHomeWiringTest {
     fun immersiveHomeKeepsTheTrackStateHolderAcrossOrderedGameCountChanges() {
         val source = immersiveHomeSources()
 
-        assertTrue(source.contains("val controller = remember { GalleryTrackController(orderedGames.size) }"))
-        assertTrue(source.contains("controller.syncGameIds(ids)"))
+        assertTrue(source.contains("val controller = remember { GalleryTrackController(orderedGames.size, boundedLimit = boundedLimit) }"))
+        assertTrue(source.contains("controller.syncGameIds(ids, boundedLimit)"))
     }
 
     @Test
@@ -321,15 +321,15 @@ class ImmersiveHomeWiringTest {
         assertTrue(source.contains("DisposableEffect(trackMutations)"))
         assertFalse(source.contains("DisposableEffect(controller, ids)"))
 
-        val syncStart = source.indexOf("LaunchedEffect(controller, ids)")
+        val syncStart = source.indexOf("LaunchedEffect(controller, ids, boundedLimit)")
         val syncEnd = source.indexOf("LaunchedEffect(snapshot.targetPosition", syncStart)
         assertTrue(syncStart >= 0 && syncEnd > syncStart)
         val syncEffect = source.substring(syncStart, syncEnd)
         assertTrue(syncEffect.contains("trackMutations.cancelAndJoin()"))
-        assertTrue(syncEffect.contains("controller.syncGameIds(ids)"))
+        assertTrue(syncEffect.contains("controller.syncGameIds(ids, boundedLimit)"))
 
         val disposeStart = source.indexOf("DisposableEffect(trackMutations)")
-        val disposeEnd = source.indexOf("LaunchedEffect(controller, ids)", disposeStart)
+        val disposeEnd = source.indexOf("LaunchedEffect(controller, ids, boundedLimit)", disposeStart)
         assertTrue(disposeStart >= 0 && disposeEnd > disposeStart)
         assertTrue(
             source.substring(disposeStart, disposeEnd)

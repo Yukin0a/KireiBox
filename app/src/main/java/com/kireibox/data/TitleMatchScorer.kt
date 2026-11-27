@@ -289,13 +289,26 @@ object TitleMatchScorer {
             listOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle)
                 .plus(metadata.titleAliases)
                 .mapNotNull(::episodeNumber)
-        if (candidateValues.isEmpty()) return EpisodeAdjustment(base, false)
+        if (candidateValues.isEmpty()) {
+            // A bare franchise entry ("9-nine-") is the series, not the episode that was asked for: it may
+            // be shown for review, but never outranks or auto-binds over the real episode.
+            return EpisodeAdjustment(if (isBareFranchise(metadata)) base.coerceAtMost(FRANCHISE_ONLY_CAP) else base, false)
+        }
         return if (requested in candidateValues) {
             EpisodeAdjustment((base + 5.0).coerceAtMost(100.0), false)
         } else {
             EpisodeAdjustment((base - 30.0).coerceAtMost(59.0).coerceAtLeast(0.0), true)
         }
     }
+
+    private const val FRANCHISE_ONLY_CAP = 70.0
+
+    /** Every title the work carries is just a known franchise name, with no episode or subtitle. */
+    private fun isBareFranchise(metadata: VnMetadata): Boolean =
+        listOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle)
+            .plus(metadata.titleAliases)
+            .filter(String::isNotBlank)
+            .let { titles -> titles.isNotEmpty() && titles.all { normalize(it) == BRAND_KEY } }
 
     /**
      * The work's own chapter/part number, not just any digit. The old version returned the first
@@ -359,12 +372,15 @@ object TitleMatchScorer {
             }
         }
 
+    /** What a bare known-franchise title normalizes to (see [canonicalKnownBrand]). */
+    private const val BRAND_KEY = "as9nine"
+
     private fun canonicalKnownBrand(value: String): String =
         when {
-            value == "asnine" -> "as9nine"
+            value == "asnine" -> BRAND_KEY
             value.matches(
                 Regex("""(?i)^(?:as)?9nine(?:arteisia|アズナイン|阿尔特西亚|阿耳忒弥西亚)?$"""),
-            ) -> "as9nine"
+            ) -> BRAND_KEY
             else -> value
         }
 

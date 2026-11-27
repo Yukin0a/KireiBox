@@ -71,7 +71,7 @@ import dev.chrisbanes.haze.HazeState
 import kotlin.math.min
 
 // What the first-run tour looks like: a scrim over the app with a lit hole around the control the
-// step is about, and a card at the bottom with the step's demo, text, progress dots, 跳过 and 下一步.
+// step is about, and a card at the bottom with the step's demo, text, progress dots, 不看了 and 下一步.
 
 /** Room the card keeps from the screen: [bottom] is the clearance above the dock or the gesture area. */
 internal class TourInsets(val bottom: Dp)
@@ -221,8 +221,10 @@ private fun TourCard(
 }
 
 /**
- * 跳过 at the left, the progress dots after it, 上一步 and 下一步 at the right. The first step has
- * nothing to go back to and the last has nothing to skip.
+ * 不看了 at the left, the progress dots after it, 上一步 and 下一步 at the right. The first step has
+ * nothing to go back to and the last has nothing to leave. (Not worded 跳过: ad-skipping helpers such as
+ * 李跳跳 tap any 跳过 on screen in the first seconds after launch, which closed the tour for people
+ * who had it on.)
  */
 @Composable
 private fun TourButtons(
@@ -233,7 +235,7 @@ private fun TourButtons(
     Row(Modifier.fillMaxWidth().padding(top = KireiSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
         if (!frame.last) {
             KireiButton(
-                "跳过",
+                "不看了",
                 colors,
                 options = KireiButtonOptions(style = KireiButtonStyle.PLAIN, size = KireiButtonSize.MEDIUM),
                 onClick = actions.onSkip,

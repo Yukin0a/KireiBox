@@ -433,7 +433,7 @@ class YukiMetadataService(private val context: Context) {
                 candidates.putIfAbsent(key, metadata)
             }
             ranked =
-                rankCandidates(attempted, candidates.values.toList())
+                rankCandidates(TitleQueryPlanner.scoringQueries(keyword, attempted), candidates.values.toList())
                     .map { it.copy(sourceRank = sourceRanks[it.metadata.id] ?: 0) }
             return TitleMatchScorer.isAutomaticMatch(ranked.map { TitleMatchScorer.Match(it.metadata, it.score) })
         }

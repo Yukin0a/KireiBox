@@ -109,16 +109,17 @@ internal fun resolveImmersiveBackdropRetention(
 
 /**
  * r5: the games whose backdrops are prepared while the gallery rests on [index] — its real
- * neighbours (next first), wrapping on the circular track of five or more games and stopping at the
- * ends of a bounded small gallery. Never the resting game itself, never a duplicate.
+ * neighbours (next first), wrapping on a circular track and stopping at the ends of a bounded small
+ * gallery ([boundedLimit]). Never the resting game itself, never a duplicate.
  */
 internal fun resolveImmersiveBackdropPrefetch(
     index: Int,
     gameCount: Int,
+    boundedLimit: Int = GalleryTrackBounds.MAX_BOUNDED_COUNT,
 ): List<Int> {
     if (gameCount < 2 || index !in 0 until gameCount) return emptyList()
     val neighbours =
-        if (GalleryTrackBounds.isBounded(gameCount)) {
+        if (GalleryTrackBounds.isBounded(gameCount, boundedLimit)) {
             listOf(index + 1, index - 1).filter { it in 0 until gameCount }
         } else {
             listOf(Math.floorMod(index + 1, gameCount), Math.floorMod(index - 1, gameCount))

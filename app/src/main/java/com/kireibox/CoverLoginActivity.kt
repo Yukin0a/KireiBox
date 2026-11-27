@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kireibox.data.AppearanceSettings
 import com.kireibox.data.CoverAccounts
@@ -46,7 +47,11 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /** A foreground-owned login session. A killed process starts again instead of replaying a code. */
 class CoverLoginActivity : ComponentActivity() {
@@ -64,6 +69,14 @@ class CoverLoginActivity : ComponentActivity() {
 
         /** Browsers may open several loopback connections at once (preconnects); queue them instead of refusing. */
         const val LOOPBACK_BACKLOG = 8
+
+        /** The scheme AppAuth already registers for this app (Hikarinagi's redirect uses it too). */
+        const val RETURN_SCHEME = "kireibox"
+
+        /** How long the browser gets to hand back through the app link before the app pops the tab itself. */
+        const val RETURN_GRACE_MS = 1_500L
+
+        const val LOGIN_TIMEOUT_SECONDS = 300L
     }
 
     private lateinit var source: CoverSourceMode
@@ -71,7 +84,11 @@ class CoverLoginActivity : ComponentActivity() {
     private lateinit var request: AuthorizationRequest
     private var socket: ServerSocket? = null
 
-    @Volatile private var callbackConnection: Socket? = null
+    /** Every loopback connection in flight: each is served on its own thread and closed with the login. */
+    private val connections = java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
+
+    /** The one authorization code is exchanged once, whichever way it reaches the app first. */
+    private val exchanging = AtomicBoolean(false)
 
     /** NextMoe: set once the loopback listener holds a valid callback; from then on the tab's own result is moot. */
     private val callbackAccepted = AtomicBoolean(false)
@@ -92,14 +109,14 @@ class CoverLoginActivity : ComponentActivity() {
     private var message by mutableStateOf("正在打开官方授权页面…")
     private val browserResult =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            // A NextMoe tab closes as "cancelled" when the user returns by hand after the callback arrived.
-            if (callbackAccepted.get()) return@registerForActivityResult
             val data = result.data
             val response = data?.let(AuthorizationResponse::fromIntent)
-            if (response == null) {
-                complete(false, "授权已取消，请返回重试")
-            } else {
-                exchange(response)
+            when {
+                // The app link brought the code back (and exchange() ignores it if the loopback already did).
+                response != null -> exchange(response)
+                // A NextMoe tab closes as "cancelled" when the user returns by hand after the callback arrived.
+                callbackAccepted.get() -> Unit
+                else -> complete(false, "授权已取消，请返回重试")
             }
         }
 
@@ -157,7 +174,7 @@ class CoverLoginActivity : ComponentActivity() {
                     listener?.let { Uri.parse("http://127.0.0.1:${it.localPort}/callback") }
                         ?: Uri.parse("kireibox://oauth/hikarinagi")
                 request = authorizationRequest(id, redirect)
-                message = "请在系统浏览器完成登录和授权。完成后返回 KireiBox，取消不会影响游戏库。"
+                message = "请在系统浏览器完成登录和授权，完成后会自动返回 KireiBox。取消不会影响游戏库。"
                 // Both sources open in a Custom Tab inside this task (AppAuth falls back to the default
                 // browser): still the system browser, never a WebView, and closing it cancels.
                 browserResult.launch(service.getAuthorizationRequestIntent(request))
@@ -207,9 +224,15 @@ class CoverLoginActivity : ComponentActivity() {
     ) {
         val uri = withContext(Dispatchers.IO) { awaitLoopback(listener, redirect) }
         if (finished.get()) return
-        // Pops the tab back to this screen. A plain browser in its own task may be blocked from
-        // returning by background-start limits, so the exchange below never waits on it.
-        runCatching { startActivity(AuthorizationManagementActivity.createResponseHandlingIntent(this, uri)) }
+        // The reply sent the browser back through the app link, which closes its tab and returns here. Where
+        // that did not happen (a browser that blocks the redirect, a phone that keeps the tab on top), pop the
+        // tab ourselves. The exchange below never waits for either.
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(RETURN_GRACE_MS)
+            if (!finished.get() && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                runCatching { startActivity(AuthorizationManagementActivity.createResponseHandlingIntent(this@CoverLoginActivity, uri)) }
+            }
+        }
         if (uri.getQueryParameter("error") != null) {
             complete(false, "授权未完成，请重试")
         } else {
@@ -217,33 +240,50 @@ class CoverLoginActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Waits for the callback. Every connection is served on its own thread: a browser opens spare
+     * connections that never send a request, and answering one at a time made the real callback wait
+     * out each blank one (three seconds apiece) before the login could continue.
+     */
     private fun awaitLoopback(
         listener: ServerSocket,
         redirect: Uri
     ): Uri {
-        val deadline = System.currentTimeMillis() + 300_000
-        listener.use {
-            while (!finished.get()) {
-                val remaining = deadline - System.currentTimeMillis()
-                if (remaining <= 0) throw SocketTimeoutException()
-                listener.soTimeout = remaining.coerceAtMost(300_000).toInt()
-                val callback = listener.accept().use { connection -> answer(connection, redirect) }
-                if (callback != null) return Uri.parse(callback)
+        val callback = CompletableFuture<Uri>()
+        thread(isDaemon = true, name = "kirei-loopback-accept") {
+            try {
+                while (!finished.get() && !callback.isDone) {
+                    val connection = listener.accept()
+                    thread(isDaemon = true, name = "kirei-loopback-conn") {
+                        connections += connection
+                        connection.use { answer(it, redirect)?.let { line -> callback.complete(Uri.parse(line)) } }
+                        connections -= connection
+                    }
+                }
+            } catch (error: IOException) {
+                callback.completeExceptionally(error)
             }
         }
-        throw java.util.concurrent.CancellationException()
+        val outcome = runCatching { callback.get(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+        runCatching { listener.close() }
+        return outcome.getOrElse { error ->
+            throw when {
+                finished.get() -> java.util.concurrent.CancellationException()
+                error is java.util.concurrent.TimeoutException -> SocketTimeoutException()
+                else -> (error as? ExecutionException)?.cause ?: error
+            }
+        }
     }
 
     /**
      * Serves one loopback connection. A connection that never sends a request (a browser preconnect) or
      * drops mid-way is skipped rather than failing the login; a valid callback is kept even if the reply
-     * cannot be written.
+     * cannot be written. The reply of a valid callback sends the browser back into the app.
      */
     private fun answer(
         connection: Socket,
         redirect: Uri
     ): String? {
-        callbackConnection = connection
         val callback =
             try {
                 connection.soTimeout = 3000
@@ -253,19 +293,10 @@ class CoverLoginActivity : ComponentActivity() {
                 return null
             }
         if (callback != null) callbackAccepted.set(true)
-        val body = (if (callback != null) "授权结果已收到，请返回 KireiBox。" else "无效的授权回调。").toByteArray(Charsets.UTF_8)
+        val reply = LoopbackCallback.reply(callback?.let { LoopbackCallback.returnLink(it, RETURN_SCHEME) })
         runCatching {
             connection.getOutputStream().apply {
-                write(
-                    (
-                        "HTTP/1.1 ${if (callback != null) "200 OK" else "400 Bad Request"}\r\n" +
-                            "Content-Type: text/plain; charset=utf-8\r\n" +
-                            "Cache-Control: no-store\r\n" +
-                            "Content-Length: ${body.size}\r\n" +
-                            "Connection: close\r\n\r\n"
-                    ).toByteArray()
-                )
-                write(body)
+                write(reply)
                 flush()
             }
         }
@@ -273,7 +304,7 @@ class CoverLoginActivity : ComponentActivity() {
     }
 
     private fun exchange(response: AuthorizationResponse) {
-        if (finished.get()) return
+        if (finished.get() || !exchanging.compareAndSet(false, true)) return
         if (response.state != request.state || response.authorizationCode.isNullOrBlank()) {
             complete(false, "授权校验失败，请重新登录")
             return
@@ -322,7 +353,7 @@ class CoverLoginActivity : ComponentActivity() {
 
     private fun closeConnections() {
         runCatching { socket?.close() }
-        runCatching { callbackConnection?.close() }
+        synchronized(connections) { connections.toList() }.forEach { runCatching { it.close() } }
         synchronized(tokenConnections) {
             tokenConnections.forEach { runCatching { it.disconnect() } }
             tokenConnections.clear()

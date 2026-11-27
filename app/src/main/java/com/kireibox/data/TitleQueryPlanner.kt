@@ -59,7 +59,24 @@ object TitleQueryPlanner {
      * `9nine`/`9-nine` and return the whole series, which is the only way to reach an entry whose
      * CJK subtitle the fan translation spells differently (之 vs 籁).
      */
-    private fun nineBrandQuery(raw: String): String? = "9nine".takeIf { nineBrand.containsMatchIn(raw) }
+    private fun nineBrandQuery(raw: String): String? = BRAND_STEM.takeIf { nineBrand.containsMatchIn(raw) }
+
+    /**
+     * What a fetched candidate is judged against. The franchise stem ([BRAND_STEM]) only *retrieves*
+     * the whole series: scoring against it as well would make every bare "9-nine-" entry a perfect
+     * match for any episode, and — when the stem is the only query that ran — leave the real episode
+     * with no evidence at all. The folder's own variants carry the episode number and the subtitle,
+     * so they are always part of the evidence, alongside the other queries that were sent.
+     */
+    @JvmStatic
+    fun scoringQueries(
+        keyword: String?,
+        attempted: List<String>,
+    ): List<String> {
+        val own = variants(keyword)
+        val fetched = attempted.filterNot { it.equals(BRAND_STEM, ignoreCase = true) }
+        return (own + fetched).distinctBy { it.lowercase(Locale.ROOT) }.ifEmpty { attempted }
+    }
 
     @JvmStatic
     fun variants(raw: String?): List<String> {
@@ -270,6 +287,7 @@ object TitleQueryPlanner {
     }
 
     private const val MAX_VARIANTS = 12
+    private const val BRAND_STEM = "9nine"
     private const val MOJIBAKE_MARKERS =
         "脙脗忙莽氓盲茅猫矛貌霉閺勯惃鍕勾娑撳秵鐖跺〒閹村繒浼閻忓灚"
 }

@@ -7,9 +7,9 @@ import kotlin.math.roundToInt
 
 /**
  * Immutable snapshot of the continuous gallery track. Positions are card spans. For five or more
- * games they are virtual and deliberately unbounded: the visible game index is a floor-modded
+ * games (three or more in portrait, [GalleryTrackBounds]) they are virtual and deliberately unbounded: the visible game index is a floor-modded
  * projection of that virtual position, and callers render the circular seam from the same position
- * instead of clamping it to a finite edge. Two to four games use a bounded track (r5,
+ * instead of clamping it to a finite edge. Fewer games use a bounded track (r5,
  * [GalleryTrackBounds]): positions are the game indexes themselves, rubber-banded past either end.
  */
 data class GalleryTrackSnapshot(
@@ -181,12 +181,14 @@ internal object GalleryTrackTargetPolicy {
  * - activeGameIndex switches atomically when the visual position crosses a half slot and is
  *   projected with floor-mod semantics.
  * - Zero or one game is inert and safe; there is no auto-carousel.
- * - Two to four games (r5, [GalleryTrackBounds]): the same machine on a bounded track — targets are
- *   clamped to real games, a drag past an end is rubber-banded and springs back, nothing wraps.
+ * - Fewer games than the looping minimum (r5, [GalleryTrackBounds]; four in landscape, two in portrait):
+ *   the same machine on a bounded track — targets are clamped to real games, a drag past an end is
+ *   rubber-banded and springs back, nothing wraps.
  */
 class GalleryTrackController(
     gameCount: Int,
     initialIndex: Int = 0,
+    boundedLimit: Int = GalleryTrackBounds.MAX_BOUNDED_COUNT,
 ) {
     companion object {
         const val MAX_CLICK_LEAD = 3f
@@ -197,6 +199,12 @@ class GalleryTrackController(
 
     var gameCount: Int = gameCount
         private set
+
+    /** The largest gallery on a bounded track; see [GalleryTrackBounds.boundedLimit]. A rotation can change it. */
+    var boundedLimit: Int = boundedLimit
+        private set
+
+    private fun bounded(): Boolean = GalleryTrackBounds.isBounded(gameCount, boundedLimit)
 
     private var gameIds: List<Long> = emptyList()
     private var dragAnchorPosition = 0f
@@ -235,7 +243,11 @@ class GalleryTrackController(
      * whenever it still exists. This keeps selection stable when metadata, source ordering, or
      * manual gallery settings change without allowing a stale index to escape the new bounds.
      */
-    fun syncGameIds(nextGameIds: List<Long>): GalleryTrackSnapshot {
+    fun syncGameIds(
+        nextGameIds: List<Long>,
+        boundedLimit: Int = this.boundedLimit,
+    ): GalleryTrackSnapshot {
+        this.boundedLimit = boundedLimit
         val currentId = gameIds.getOrNull(state.activeGameIndex)
         val fallbackIndex = state.activeGameIndex.coerceIn(0, (nextGameIds.size - 1).coerceAtLeast(0))
         val nextIndex =
@@ -247,7 +259,7 @@ class GalleryTrackController(
         val safeIndex =
             when {
                 gameCount <= 1 -> 0
-                GalleryTrackBounds.isBounded(gameCount) -> nextIndex.coerceIn(0, gameCount - 1)
+                bounded() -> nextIndex.coerceIn(0, gameCount - 1)
                 else -> nearestVirtualPage(nextIndex, state.visualPosition)
             }
         state =
@@ -284,7 +296,7 @@ class GalleryTrackController(
             }
         )
         // A bounded track has no card past either end: the step stops on the first / last game.
-        val candidate = if (GalleryTrackBounds.isBounded(gameCount)) unclamped.coerceIn(0f, gameCount - 1f) else unclamped
+        val candidate = if (bounded()) unclamped.coerceIn(0f, gameCount - 1f) else unclamped
         val lead = (candidate - state.visualPosition) * direction
         if (candidate == state.targetPosition || lead > MAX_CLICK_LEAD) return state
         state = state.copy(targetPosition = candidate)
@@ -295,7 +307,7 @@ class GalleryTrackController(
     fun jumpTo(index: Int): GalleryTrackSnapshot {
         if (gameCount < 2 || state.isDragging) return state
         val game = index.coerceIn(0, gameCount - 1)
-        val candidate = (if (GalleryTrackBounds.isBounded(gameCount)) game else nearestVirtualPage(game, state.visualPosition)).toFloat()
+        val candidate = (if (bounded()) game else nearestVirtualPage(game, state.visualPosition)).toFloat()
         if (state.targetPosition == candidate) return state
         state = state.copy(targetPosition = candidate)
         return state
@@ -305,8 +317,8 @@ class GalleryTrackController(
     fun beginDrag(): GalleryTrackSnapshot {
         if (gameCount < 2) return state
         // A drag that catches the track mid spring-back past an end continues from the matching raw position.
-        dragAnchorPosition = GalleryTrackBounds.unbanded(state.visualPosition, gameCount)
-        dragAnchorIndex = GalleryTrackBounds.clampIndex(virtualIndexAt(dragAnchorPosition), gameCount)
+        dragAnchorPosition = GalleryTrackBounds.unbanded(state.visualPosition, gameCount, boundedLimit)
+        dragAnchorIndex = GalleryTrackBounds.clampIndex(virtualIndexAt(dragAnchorPosition), gameCount, boundedLimit)
         rawDragTargetPosition = dragAnchorPosition
         recentDragIntent = 0
         state = state.copy(isDragging = true, targetPosition = state.visualPosition, velocity = 0f)
@@ -333,6 +345,7 @@ class GalleryTrackController(
                     itemCount = gameCount,
                 ),
                 gameCount,
+                boundedLimit,
             )
         state =
             state.copy(
@@ -360,7 +373,7 @@ class GalleryTrackController(
             )
         state =
             state.copy(
-                targetPosition = GalleryTrackBounds.clampIndex(target, gameCount).toFloat(),
+                targetPosition = GalleryTrackBounds.clampIndex(target, gameCount, boundedLimit).toFloat(),
                 velocity = velocity,
                 isDragging = false,
             )
@@ -423,7 +436,7 @@ class GalleryTrackController(
         when {
             gameCount == 0 -> -1
             gameCount == 1 -> 0
-            GalleryTrackBounds.isBounded(gameCount) -> GalleryTrackBounds.activeIndex(position, gameCount)
+            bounded() -> GalleryTrackBounds.activeIndex(position, gameCount)
             else -> Math.floorMod(floor(position + 0.5f).toInt(), gameCount)
         }
 

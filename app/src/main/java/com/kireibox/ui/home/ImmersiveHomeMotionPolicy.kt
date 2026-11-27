@@ -125,8 +125,10 @@ internal fun immersiveSettleInitialVelocity(
  * Circular-track adapter used by the Compose renderer. Every rendered card owns an absolute
  * virtual index. The index is mapped to a game id only at the data boundary, so a five-game
  * library can render the card leaving through the left edge while the next one enters through the
- * right edge. One game and two to four games are resolved by [resolveSmallImmersiveFrames] (r5:
- * a bounded track, so no game is ever shown twice).
+ * right edge. One game and the small galleries are resolved by [resolveSmallImmersiveFrames] (r5:
+ * a bounded track, so no game is ever shown twice). Portrait loops from three covers: with four a
+ * card never meets itself, with three the card leaving on one side goes round behind the others
+ * ([ringOfThreeFrames]).
  */
 internal fun resolveImmersiveFrames(
     visualPosition: Float,
@@ -143,6 +145,9 @@ internal fun resolveImmersiveFrames(
     val fraction = safePosition - floor(safePosition)
     if (reducedMotion && fraction > .0001f) {
         return reducedMotionImmersiveFrames(currentVirtual, fraction, layout, gameIds)
+    }
+    if (orientation == HomeOrientation.PORTRAIT && gameIds.size == RING_OF_THREE && fraction > .0001f) {
+        return ringOfThreeFrames(currentVirtual, fraction, layout, gameIds)
     }
 
     // Five or more games: portrait shows one neighbour per side, landscape two (r5: smaller galleries
@@ -187,7 +192,7 @@ private fun resolveSmallImmersiveFrames(
     val center = layout.cardSlots.getValue(ImmersiveSlot.CENTER)
     return when {
         gameIds.size == 1 -> listOf(ImmersiveGameFrame(gameIds.single(), 0, ImmersiveSlot.CENTER, center))
-        !GalleryTrackBounds.isBounded(gameIds.size) -> null
+        !GalleryTrackBounds.isBounded(gameIds.size, GalleryTrackBounds.boundedLimit(orientation)) -> null
         reducedMotion && position - floor(position) > .0001f -> {
             val clamped = position.coerceIn(0f, gameIds.size - 1f)
             val current = floor(clamped).toInt()
@@ -196,6 +201,60 @@ private fun resolveSmallImmersiveFrames(
         else -> boundedImmersiveFrames(position, layout, gameIds, orientation)
     }
 }
+
+/** The one gallery size whose looping portrait track would show a game twice if it were drawn like a longer one. */
+private const val RING_OF_THREE = 3
+
+/**
+ * Three games in portrait, between two resting positions. At rest the cards are the same as on the
+ * longer track (previous, current, next). A longer track slides a fourth card in from the right edge
+ * while the first slides out at the left — with three games that is the same game twice at once. So
+ * there is no fourth card: the one leaving at the left travels across behind the other two, a little
+ * smaller and further back, and arrives in the right slot as the swipe ends; it is hidden behind the
+ * two cards passing in front of it where it crosses the middle. Its key changes there, unseen, so it
+ * is the same card at both resting positions as on the longer track ([virtualIndex] of the left slot
+ * before the middle, of the right slot after).
+ */
+private fun ringOfThreeFrames(
+    currentVirtual: Int,
+    fraction: Float,
+    layout: ImmersiveHomeLayout,
+    gameIds: List<Long>,
+): List<ImmersiveGameFrame> {
+    val position = currentVirtual + fraction
+
+    fun card(virtualIndex: Int) =
+        frameAtVirtualOffset(virtualIndex - position, layout, compact = true).let {
+            ImmersiveGameFrame(gameIds[Math.floorMod(virtualIndex, gameIds.size)], virtualIndex, it.slot, it.frame)
+        }
+    val left = layout.cardSlots.getValue(ImmersiveSlot.NEAR_LEFT)
+    val right = layout.cardSlots.getValue(ImmersiveSlot.NEAR_RIGHT)
+    val travel = interpolate(left, right, fraction)
+    val depth = sin(PI.toFloat() * fraction)
+    val centre = travel.rect
+    val shrunk = 1f - RING_BACK_SHRINK * depth
+    val back =
+        travel.copy(
+            rect =
+                HomeRect(
+                    x = centre.x + centre.w * (1f - shrunk) / 2f,
+                    y = centre.y + centre.h * (1f - shrunk) / 2f,
+                    w = centre.w * shrunk,
+                    h = centre.h * shrunk,
+                ),
+            // Below both cards passing in front (they are never lower than a side slot), above nothing.
+            zIndex = minOf(left.zIndex, right.zIndex) - 1f,
+        )
+    val travelling = if (fraction < .5f) currentVirtual - 1 else currentVirtual + 2
+    return listOf(
+        card(currentVirtual),
+        card(currentVirtual + 1),
+        ImmersiveGameFrame(gameIds[Math.floorMod(travelling, gameIds.size)], travelling, if (fraction < .5f) ImmersiveSlot.NEAR_LEFT else ImmersiveSlot.NEAR_RIGHT, back),
+    )
+}
+
+/** How much further back (smaller) the card travelling round the back of a ring of three gets at the middle. */
+private const val RING_BACK_SHRINK = .12f
 
 private fun boundedImmersiveFrames(
     position: Float,

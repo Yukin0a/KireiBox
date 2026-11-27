@@ -235,7 +235,9 @@ internal fun ImmersiveHome(
                 )
             }
         val scope = rememberCoroutineScope()
-        val controller = remember { GalleryTrackController(orderedGames.size) }
+        // Portrait loops from three covers on, landscape from five; the limit follows a rotation (syncGameIds below).
+        val boundedLimit = GalleryTrackBounds.boundedLimit(orientation)
+        val controller = remember { GalleryTrackController(orderedGames.size, boundedLimit = boundedLimit) }
         val animatable = remember { Animatable(controller.snapshot().visualPosition) }
         val trackMutations = remember(animatable) { SerializedTrackMutationRunner(scope) }
         var snapshot by remember { mutableStateOf(controller.snapshot()) }
@@ -245,9 +247,9 @@ internal fun ImmersiveHome(
             onDispose { trackMutations.dispose() }
         }
 
-        LaunchedEffect(controller, ids) {
+        LaunchedEffect(controller, ids, boundedLimit) {
             trackMutations.cancelAndJoin()
-            val synced = controller.syncGameIds(ids)
+            val synced = controller.syncGameIds(ids, boundedLimit)
             if (debugFrozenTrackProgress == null) {
                 animatable.snapTo(synced.visualPosition)
             }
@@ -316,12 +318,12 @@ internal fun ImmersiveHome(
             isImmersiveGallerySettling(renderSnapshot.isDragging, renderSnapshot.targetPosition, renderVisualPosition)
         val galleryInteractionBlocked = renderSnapshot.isDragging || gallerySettling
         // r5: a small (bounded) gallery pulled past an end keeps its own cover behind it.
-        val backdropPosition = GalleryTrackBounds.backdropPosition(renderVisualPosition, orderedGames.size)
+        val backdropPosition = GalleryTrackBounds.backdropPosition(renderVisualPosition, orderedGames.size, boundedLimit)
         val backdropTrack = resolveImmersiveBackdropTrack(backdropPosition, orderedGames.size)
         val backdropRetention = resolveImmersiveBackdropRetention(backdropPosition, orderedGames.size)
         // Hero state follows the game, not the left/right slot (see rememberRetainedHeroCovers).
         val retainedHeroes = rememberRetainedHeroCovers(orderedGames, backdropRetention, widthPx.roundToInt(), heightPx.roundToInt())
-        ImmersiveBackdropPrefetch(orderedGames, resolveImmersiveBackdropPrefetch(currentIndex, orderedGames.size), widthPx.roundToInt(), heightPx.roundToInt())
+        ImmersiveBackdropPrefetch(orderedGames, resolveImmersiveBackdropPrefetch(currentIndex, orderedGames.size, boundedLimit), widthPx.roundToInt(), heightPx.roundToInt())
         ImmersiveCardCoverPrefetch(orderedGames, currentIndex, layout.cardSlots.getValue(ImmersiveSlot.CENTER).rect)
         val backdropLeftHero = retainedHeroes.getOrNull(0)
         val backdropRightHero = if (backdropRetention.transitioning) retainedHeroes.getOrNull(1) else null
@@ -524,7 +526,7 @@ internal fun ImmersiveHome(
                         key(item.virtualIndex) {
                             // Portrait titles ride every card at the resting centre size (room for the play button included).
                             val titleEndInset =
-                                if (orientation == HomeOrientation.PORTRAIT) pxDp(layout.play.w + 20f * visualScale, density) else 0.dp
+                                if (orientation == HomeOrientation.PORTRAIT) pxDp(immersiveTitleEndInsetPx(layout.play.w, visualScale), density) else 0.dp
                             ImmersiveGameCard(
                                 game, item.frame, item.slot, orientation, density, visualScale,
                                 selected = item.gameId == currentGame?.id,

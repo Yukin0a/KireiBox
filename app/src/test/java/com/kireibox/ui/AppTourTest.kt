@@ -150,6 +150,28 @@ class AppTourTest {
     }
 
     @Test
+    fun theTourEndedThroughItsLastStepLeavesTheUserOnThatPage() {
+        tour.start(all)
+        repeat(all.size - 1) { tour.next() }
+        val done = tour.next()!!
+        assertTrue("seen through: stay on the cover accounts", TourPolicy.staysWhereItEnded(done))
+        tour.replay()
+        tour.start(all)
+        tour.next()
+        val early = tour.skip()
+        assertFalse("left early: back where they were", TourPolicy.staysWhereItEnded(early))
+    }
+
+    @Test
+    fun theLeaveButtonIsNotWordedAsAnAdSkipper() {
+        // 李跳跳 and its kind tap any "跳过" on screen right after launch, which closed the tour for them.
+        val overlay = UiSourceFiles.file("AppTourOverlay.kt")
+        val code = overlay.lines().map(String::trim).filterNot { it.startsWith("*") || it.startsWith("//") || it.startsWith("/*") }
+        assertTrue("no on-screen text says 跳过", code.none { it.contains("跳过") })
+        assertTrue(overlay.contains("\"不看了\""))
+    }
+
+    @Test
     fun replayWantsTheTourAgainEvenWhenDone() {
         tour.start(all)
         tour.skip()

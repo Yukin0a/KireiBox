@@ -21,13 +21,19 @@ import kotlin.math.abs
 /**
  * r5 (user request 「沉浸式不足五个封面的时候切换会很奇怪，会无中生有」): galleries of one to four games.
  * A circular track with fewer games than visible slots had to show a game twice, so switching made a
- * copy of a card fade or pop into a side slot. Two to four games are now a bounded track; these pin
- * that every visible card is a real, distinct game and moves continuously, for n = 1 … 5.
+ * copy of a card fade or pop into a side slot. Those galleries are a bounded track; these pin that
+ * every visible card is a real, distinct game and moves continuously, for n = 1 … 5. Portrait shows
+ * one neighbour per side, so only two games are bounded there: from three covers on it loops
+ * (ImmersivePortraitLoopTest); landscape still bounds up to four.
  */
 class ImmersiveSmallGalleryTest {
     private val landscape = resolveImmersiveLayout(HomeOrientation.LANDSCAPE, 1672f, 941f, ImmersiveSafeBounds(0f, 0f, 1672f, 941f))
     private val portrait = resolveImmersiveLayout(HomeOrientation.PORTRAIT, 1080f, 2400f, ImmersiveSafeBounds(0f, 0f, 1080f, 2400f))
     private val layouts = listOf(portrait to HomeOrientation.PORTRAIT, landscape to HomeOrientation.LANDSCAPE)
+
+    /** The galleries that are a bounded track in this orientation (portrait loops from three). */
+    private fun boundedCounts(orientation: HomeOrientation) = 2..GalleryTrackBounds.boundedLimit(orientation)
+
     private val slotOrder =
         listOf(
             ImmersiveSlot.EXIT_LEFT,
@@ -83,7 +89,7 @@ class ImmersiveSmallGalleryTest {
     @Test
     fun noGameIsEverShownTwiceAndEveryCardMovesContinuously() {
         layouts.forEach { (layout, orientation) ->
-            for (count in 2..4) {
+            for (count in boundedCounts(orientation)) {
                 // From a rubber-banded pull before the first game to one past the last, in small steps.
                 val positions = (-8..(count - 1) * 20 + 8).map { it / 20f }
                 val samples = positions.map { position -> resolveImmersiveFrames(position, layout, ids(count), orientation) }
@@ -138,7 +144,7 @@ class ImmersiveSmallGalleryTest {
 
     @Test
     fun pullingPastAnEndShowsNoCardBeyondIt() {
-        layouts.forEach { (layout, orientation) ->
+        layouts.filter { (_, orientation) -> 3 in boundedCounts(orientation) }.forEach { (layout, orientation) ->
             val start = resolveImmersiveFrames(-.25f, layout, ids(3), orientation)
             val centerX = layout.cardSlots.getValue(ImmersiveSlot.CENTER).rect.x
             assertEquals("$orientation: the first game leads the pull", 1L, start.minBy { it.virtualIndex }.gameId)
@@ -202,9 +208,9 @@ class ImmersiveSmallGalleryTest {
     @Test
     fun theHomeWiresTheBoundedBackdropAndThePrefetch() {
         val home = UiSourceFiles.file("ImmersiveHome.kt")
-        assertTrue(home.contains("val backdropPosition = GalleryTrackBounds.backdropPosition(renderVisualPosition, orderedGames.size)"))
+        assertTrue(home.contains("val backdropPosition = GalleryTrackBounds.backdropPosition(renderVisualPosition, orderedGames.size, boundedLimit)"))
         assertTrue(home.contains("resolveImmersiveBackdropTrack(backdropPosition, orderedGames.size)"))
         assertTrue(home.contains("resolveImmersiveBackdropRetention(backdropPosition, orderedGames.size)"))
-        assertTrue(home.contains("ImmersiveBackdropPrefetch(orderedGames, resolveImmersiveBackdropPrefetch(currentIndex, orderedGames.size)"))
+        assertTrue(home.contains("ImmersiveBackdropPrefetch(orderedGames, resolveImmersiveBackdropPrefetch(currentIndex, orderedGames.size, boundedLimit)"))
     }
 }

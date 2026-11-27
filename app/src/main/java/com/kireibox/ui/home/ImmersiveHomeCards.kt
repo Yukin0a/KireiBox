@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -301,6 +302,22 @@ private fun BoxScope.ImmersiveCardTitleOverlay(
     // Increased contrast (plan §6.4): a deeper title mask and a text shadow over busy artwork.
     val contrast = LocalImmersiveFx.current.increasedContrast
     val maskBottom = if (contrast) CoverOverlayGradientBottom.copy(alpha = 1f) else CoverOverlayGradientBottom
+    val titleStyle =
+        AppleTypography.displayLarge.copy(
+            lineHeight = TextUnit.Unspecified,
+            fontSize = designSp(58f, density, scale),
+            fontWeight = FontWeight.Bold,
+            // A title the break below leaves to the engine still wraps in even lines, not a full one and a stray word.
+            lineBreak = LineBreak.Heading,
+        ).withImmersiveTitleShadow(contrast, isDark = true)
+    // The title breaks at a space where that gives two even lines ("9-nine-1" over "九次九日九重色").
+    val measurer = rememberTextMeasurer()
+    val padding = IMMERSIVE_TITLE_PADDING_PX * scale
+    val room = pose.restRect.w - 2f * padding - with(density) { titleEndInset.toPx() }
+    val title =
+        remember(game.displayTitle, titleStyle, room) {
+            immersiveTitleBreak(game.displayTitle, room) { measurer.measure(it, titleStyle, softWrap = false).size.width.toFloat() }
+        }
     Column(
         Modifier.align(Alignment.BottomStart)
             .wrapContentSize(Alignment.BottomStart, unbounded = true)
@@ -312,7 +329,7 @@ private fun BoxScope.ImmersiveCardTitleOverlay(
                 transformOrigin = TransformOrigin(0f, 1f)
             }
             .background(Brush.verticalGradient(listOf(Color.Transparent, maskBottom)))
-            .padding(pxDp(20f * scale, density))
+            .padding(pxDp(padding, density))
             .padding(end = titleEndInset),
         verticalArrangement = Arrangement.Bottom,
     ) {
@@ -325,11 +342,9 @@ private fun BoxScope.ImmersiveCardTitleOverlay(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            game.displayTitle,
+            title,
             color = CoverOverlayInk,
-            style = AppleTypography.displayLarge.copy(lineHeight = TextUnit.Unspecified).withImmersiveTitleShadow(contrast, isDark = true),
-            fontSize = designSp(58f, density, scale),
-            fontWeight = FontWeight.Bold,
+            style = titleStyle,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )

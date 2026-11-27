@@ -112,8 +112,8 @@ fun resolveImmersiveLayout(
                 subtitle = null,
                 play =
                     HomeRect(
-                        center.x + center.w - playSize * 1.35f,
-                        center.y + center.h - playSize * 1.35f,
+                        center.x + center.w - playSize * IMMERSIVE_PLAY_EDGE_FACTOR,
+                        center.y + center.h - playSize * IMMERSIVE_PLAY_EDGE_FACTOR,
                         playSize,
                         playSize,
                     ).inside(safe),

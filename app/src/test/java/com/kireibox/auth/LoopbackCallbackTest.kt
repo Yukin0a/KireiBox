@@ -2,8 +2,10 @@ package com.kireibox.auth
 
 import com.kireibox.data.LoopbackCallback
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
@@ -40,5 +42,31 @@ class LoopbackCallbackTest {
         assertNull(LoopbackCallback.readRequestLine(ByteArrayInputStream(huge.toByteArray())))
         // A head cut off after the request line still yields that line; parse() decides whether it is valid.
         assertEquals("GET / HTTP/1.1", LoopbackCallback.readRequestLine(ByteArrayInputStream("GET / HTTP/1.1\nHost: x\n".toByteArray())))
+    }
+
+    @Test fun aValidCallbackSendsTheBrowserBackIntoTheAppWithOnlyTheCodeAndState() {
+        val callback = "$redirect?state=expected&code=a%2Bb%3D&iss=https%3A%2F%2Fevil.example&extra=1"
+        val link = LoopbackCallback.returnLink(callback, "kireibox")
+        assertEquals("kireibox://oauth/nextmoe?code=a%2Bb%3D&state=expected", link)
+        assertEquals(
+            "kireibox://oauth/nextmoe?state=expected&error=access_denied".split('?')[0],
+            LoopbackCallback.returnLink("$redirect?state=expected&error=access_denied", "kireibox")!!.split('?')[0],
+        )
+        assertNull("nothing to hand on", LoopbackCallback.returnLink("$redirect?iss=x", "kireibox"))
+        assertNull(LoopbackCallback.returnLink("not a uri", "kireibox"))
+    }
+
+    @Test fun theReplyIsARedirectIntoTheAppForAValidCallbackAndA400ForAnythingElse() {
+        val link = "kireibox://oauth/nextmoe?code=c&state=s"
+        val ok = LoopbackCallback.reply(link).decodeToString()
+        assertEquals("HTTP/1.1 302 Found", ok.lineSequence().first())
+        assertTrue(ok.contains("\r\nLocation: $link\r\n"))
+        assertTrue(ok.contains("Connection: close"))
+        val head = ok.substringBefore("\r\n\r\n")
+        val body = ok.substringAfter("\r\n\r\n")
+        assertEquals("Content-Length matches the body", body.toByteArray().size, Regex("Content-Length: (\\d+)").find(head)!!.groupValues[1].toInt())
+        val bad = LoopbackCallback.reply(null).decodeToString()
+        assertEquals("HTTP/1.1 400 Bad Request", bad.lineSequence().first())
+        assertFalse(bad.contains("Location:"))
     }
 }

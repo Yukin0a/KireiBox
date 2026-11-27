@@ -18,7 +18,7 @@ import com.kireibox.data.HomePresentationMode
 import com.kireibox.data.UpdateUiState
 
 // The first-run tour: a few steps, one after the other, each with a title, a line of text, a small
-// demo and a spotlight on the real control where there is one. 跳过 ends it at any step, and
+// demo and a spotlight on the real control where there is one. 不看了 ends it at any step, and
 // 设置 › 关于 › 使用指南 can play it again. The gesture tips (FeatureTip.kt) are the lighter,
 // contextual cousins; the tour hands over to them when it is done.
 
@@ -80,6 +80,13 @@ internal object TourPolicy {
         running: Boolean,
         ready: Boolean,
     ): Boolean = wanted && !running && ready
+
+    /**
+     * Where the user is left. Seeing the tour through to its last step leaves them on that page —
+     * the cover accounts, with NextMoe's login in reach — rather than sending them back; leaving
+     * early puts them back where they were.
+     */
+    fun staysWhereItEnded(end: TourEnd): Boolean = end.completed
 
     /**
      * The tour goes first: a new version found while it is waiting to start or on screen is kept back

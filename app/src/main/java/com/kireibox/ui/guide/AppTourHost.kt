@@ -16,7 +16,8 @@ import kotlinx.coroutines.delay
 
 // Runs the tour inside the shell: starts it when it is wanted and the app has settled, takes the app
 // to each step's page, steps aside while a dialog or page of the app's own is up, and on the way out
-// puts the user back where they were and lets the gesture tips speak again.
+// puts the user back where they were (or, after the last step, leaves them on its page) and lets the
+// gesture tips speak again.
 
 /** The window's tour; null where no shell provides one (previews, tests, the in-game process). */
 internal val LocalTour = staticCompositionLocalOf<TourState?> { null }
@@ -69,7 +70,7 @@ internal fun AppTour(
         tips.resume()
         // Having been shown how to pinch settles the pinch tip; a tour skipped before it leaves it be.
         if (TourStep.LIBRARY_PINCH in end.reached) tips.complete(FeatureTip.LIBRARY_PINCH)
-        origin?.let { goBack(latest.navigation, it) }
+        if (!TourPolicy.staysWhereItEnded(end)) origin?.let { goBack(latest.navigation, it) }
     }
     val actions =
         TourActions(
