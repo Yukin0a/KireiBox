@@ -91,6 +91,7 @@ import com.kireibox.ui.guide.PrefsFeatureTipStorage
 import com.kireibox.ui.guide.PrefsTourStorage
 import com.kireibox.ui.guide.TourAppearance
 import com.kireibox.ui.guide.TourInsets
+import com.kireibox.ui.guide.TourPolicy
 import com.kireibox.ui.guide.TourSession
 import com.kireibox.ui.guide.TourState
 import com.kireibox.ui.guide.TourTargets
@@ -613,25 +614,38 @@ fun KireiBoxApp(
                             val tipBottomInset =
                                 if (dockShown && dockBar.w >= dockBar.h) maxHeight - dockBar.y.dp + TIP_DOCK_CLEARANCE else navigationBottom + TIP_DOCK_CLEARANCE
                             FeatureTipHost(tips, colors, haze, tipBottomInset)
-                            // Settled on a main page, with no dialog or update prompt of its own to compete with.
-                            val tourReady =
-                                settings != null &&
-                                    state.homeLoadState == HomeLoadState.LOADED &&
-                                    prompt == null &&
+                            // The tour sits on a clear screen: a main page with no dialog, picker or sheet of the app's own
+                            // (a new version is not one: it waits for the tour instead).
+                            val tourClear =
+                                prompt == null &&
+                                    homeErrorPrompt == null &&
                                     showMainDock &&
                                     state.selectedGame == null &&
                                     !showLibraryOverview &&
-                                    state.updateState.let { it is UpdateUiState.Idle || it is UpdateUiState.Checking || it is UpdateUiState.Error }
+                                    playtimeEditGameId == null &&
+                                    renameGame == null &&
+                                    removeGame == null
                             AppTour(
                                 tour = tour,
                                 targets = tourTargets,
                                 tips = tips,
-                                session = TourSession(state, viewModel.navigation, tourReady),
+                                session =
+                                    TourSession(
+                                        state,
+                                        viewModel.navigation,
+                                        loaded = settings != null && state.homeLoadState == HomeLoadState.LOADED,
+                                        clear = tourClear,
+                                    ),
                                 appearance = TourAppearance(colors, haze, TourInsets(tipBottomInset)),
                             )
                             KireiCurtainOverlay(curtain)
                             UpdatePromptHost(
-                                state = if (prompt == null && homeErrorPrompt == null) state.updateState else UpdateUiState.Idle,
+                                state =
+                                    if (prompt == null && homeErrorPrompt == null && !TourPolicy.holdsUpdatePrompt(tour.wanted, tour.running, state.updateState)) {
+                                        state.updateState
+                                    } else {
+                                        UpdateUiState.Idle
+                                    },
                                 colors = colors,
                                 haze = haze,
                                 onDownload = viewModel.updates::downloadAvailableUpdate,

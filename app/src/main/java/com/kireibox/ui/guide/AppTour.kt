@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.kireibox.data.HomePresentationMode
+import com.kireibox.data.UpdateUiState
 
 // The first-run tour: a few steps, one after the other, each with a title, a line of text, a small
 // demo and a spotlight on the real control where there is one. 跳过 ends it at any step, and
@@ -62,7 +63,7 @@ internal enum class TourStep(
     ),
 }
 
-/** What happened when a tour ended: the steps the user got to see, and whether that was all of them. */
+/** What happened when a tour ended: the steps the user got to see (the furthest one reached counts), and whether it ran to the end. */
 internal data class TourEnd(
     val reached: List<TourStep>,
     val completed: Boolean,
@@ -79,6 +80,16 @@ internal object TourPolicy {
         running: Boolean,
         ready: Boolean,
     ): Boolean = wanted && !running && ready
+
+    /**
+     * The tour goes first: a new version found while it is waiting to start or on screen is kept back
+     * and offered once the tour is over, instead of landing on top of it (or ahead of it).
+     */
+    fun holdsUpdatePrompt(
+        wanted: Boolean,
+        running: Boolean,
+        update: UpdateUiState,
+    ): Boolean = running || (wanted && update is UpdateUiState.Available)
 }
 
 /** Where the tour's progress is kept. */
@@ -116,6 +127,9 @@ internal class TourState(private val storage: TourStorage) {
 
     private var index by mutableIntStateOf(NONE)
 
+    /** The furthest step the user has been shown, so going back does not forget what they saw. */
+    private var furthest = NONE
+
     /** The step on screen; null when no tour is running. */
     val step: TourStep? get() = steps.getOrNull(index)
 
@@ -123,6 +137,9 @@ internal class TourState(private val storage: TourStorage) {
     val position: Int get() = index
 
     val running: Boolean get() = step != null
+
+    /** There is a step before this one to go back to. */
+    val canGoBack: Boolean get() = index > 0
 
     /** 设置 › 重新观看新手引导. */
     fun replay() {
@@ -133,6 +150,7 @@ internal class TourState(private val storage: TourStorage) {
         wanted = false
         if (steps.isEmpty()) return
         this.steps = steps
+        furthest = 0
         index = 0
     }
 
@@ -140,17 +158,24 @@ internal class TourState(private val storage: TourStorage) {
     fun next(): TourEnd? {
         if (index + 1 < steps.size) {
             index += 1
+            furthest = maxOf(furthest, index)
             return null
         }
         return finish()
     }
 
+    /** Back to the step before; the first step has none, and stays. */
+    fun previous() {
+        if (index > 0) index -= 1
+    }
+
     fun skip(): TourEnd = finish()
 
     private fun finish(): TourEnd {
-        val end = TourEnd(steps.take(index + 1), completed = index >= steps.lastIndex)
+        val end = TourEnd(steps.take(furthest + 1), completed = index >= steps.lastIndex)
         storage.done = true
         index = NONE
+        furthest = NONE
         return end
     }
 

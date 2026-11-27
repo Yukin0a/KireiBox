@@ -75,6 +75,21 @@ class FeatureTipWiringTest {
     }
 
     @Test
+    fun theTourYieldsToTheAppsOwnDialogsAndHoldsBackTheUpdatePrompt() {
+        val shell = UiSourceFiles.file("KireiBoxApp.kt")
+        has(shell, "clear = tourClear")
+        has(shell, "TourPolicy.holdsUpdatePrompt(tour.wanted, tour.running, state.updateState)")
+        has(UiSourceFiles.file("AppTourHost.kt"), "val visible = tour.running && session.clear")
+    }
+
+    @Test
+    fun theTourCardOffersGoingBackAndTheBackKeyGoesBackOneStep() {
+        val overlay = UiSourceFiles.file("AppTourOverlay.kt")
+        has(overlay, "\"上一步\"")
+        has(overlay, "if (tour.canGoBack) actions.onBack() else actions.onSkip()")
+    }
+
+    @Test
     fun theAboutPageCanPlayTheTourAgain() {
         has(UiSourceFiles.file("SettingsAboutPage.kt"), "onClick = tour::replay")
     }

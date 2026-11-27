@@ -257,6 +257,12 @@ class SettingsP3StructureTest {
         assertTrue("one card per account source, NextMoe first", CoverAccountSources == listOf(nextMoe, bangumi, CoverSourceMode.HIKARINAGI))
         assertEquals("登录后封面搜索额度更多，还能把游玩时长记录到云端", coverAccountSubtitle(nextMoe))
         assertNull("only NextMoe has a subtitle", coverAccountSubtitle(bangumi))
+        // The subtitle sits under the whole header, in full width and with no line cap: beside the logo and
+        // the chip it was squeezed into a narrow column and cut off.
+        val subtitleAt = card.indexOf("coverAccountSubtitle(spec.source)")
+        assertTrue("under the header row, after the status chip", subtitleAt > card.indexOf("KireiStatusChip("))
+        val subtitle = card.substring(subtitleAt, card.indexOf("coverAccountButtons("))
+        assertFalse("never cut short", subtitle.contains("maxLines") || subtitle.contains("TextOverflow"))
 
         val signedIn = KireiUiState(coverAccounts = mapOf(nextMoe to CoverAccountStatus(connected = true, name = "yuki")))
         assertEquals("1 个已登录", coverAccountSummary(signedIn))

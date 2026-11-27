@@ -2,6 +2,8 @@ package com.kireibox.ui
 
 import androidx.compose.ui.geometry.Rect
 import com.kireibox.data.HomePresentationMode
+import com.kireibox.data.UpdateRelease
+import com.kireibox.data.UpdateUiState
 import com.kireibox.ui.guide.FeatureTip
 import com.kireibox.ui.guide.FeatureTipState
 import com.kireibox.ui.guide.FeatureTipStorage
@@ -85,6 +87,66 @@ class AppTourTest {
         assertFalse(tour.running)
         assertTrue(storage.done)
         assertFalse("a skipped tour does not come back by itself", tour.wanted)
+    }
+
+    @Test
+    fun previousGoesBackOneStepAndTheFirstStepStaysPut() {
+        tour.start(all)
+        assertFalse("nothing before the first step", tour.canGoBack)
+        tour.previous()
+        assertEquals(TourStep.IMPORT_GAMES, tour.step)
+        tour.next()
+        tour.next()
+        assertTrue(tour.canGoBack)
+        tour.previous()
+        assertEquals(TourStep.HOME_SWIPE, tour.step)
+        assertEquals(1, tour.position)
+        tour.previous()
+        assertEquals(TourStep.IMPORT_GAMES, tour.step)
+        assertFalse(tour.canGoBack)
+        assertTrue("going back is not leaving", tour.running)
+        assertFalse("and does not finish it", storage.done)
+    }
+
+    @Test
+    fun goingBackDoesNotForgetWhatTheUserWasShown() {
+        tour.start(all)
+        repeat(2) { tour.next() }
+        assertEquals(TourStep.LIBRARY_PINCH, tour.step)
+        repeat(2) { tour.previous() }
+        val end = tour.skip()
+        assertFalse(end.completed)
+        assertEquals(listOf(TourStep.IMPORT_GAMES, TourStep.HOME_SWIPE, TourStep.LIBRARY_PINCH), end.reached)
+    }
+
+    @Test
+    fun aTourWalkedBackAndThenForwardStillEndsOnTheLastStep() {
+        tour.start(all)
+        repeat(all.size - 1) { tour.next() }
+        tour.previous()
+        tour.next()
+        val end = tour.next()
+        assertNotNull(end)
+        assertTrue(end!!.completed)
+        assertEquals(all, end.reached)
+    }
+
+    private val release = UpdateRelease(1L, "v9.9.9", "9.9.9", "", "", "", 0L)
+
+    @Test
+    fun aNewVersionWaitsForTheTourInsteadOfLandingOnIt() {
+        val available = UpdateUiState.Available(release)
+        assertTrue("a first run still waiting to start", TourPolicy.holdsUpdatePrompt(wanted = true, running = false, update = available))
+        assertTrue("on screen", TourPolicy.holdsUpdatePrompt(wanted = false, running = true, update = available))
+        assertTrue("whatever the update is doing", TourPolicy.holdsUpdatePrompt(wanted = false, running = true, update = UpdateUiState.Checking(manual = true)))
+        assertFalse("no tour, no hold", TourPolicy.holdsUpdatePrompt(wanted = false, running = false, update = available))
+    }
+
+    @Test
+    fun aReplayAskedWhileTheUpdateDialogIsInUseDoesNotHideIt() {
+        val downloading = UpdateUiState.Downloading(release, bytesRead = 1L, totalBytes = 2L, bytesPerSecond = 1L)
+        assertFalse(TourPolicy.holdsUpdatePrompt(wanted = true, running = false, update = downloading))
+        assertFalse(TourPolicy.holdsUpdatePrompt(wanted = true, running = false, update = UpdateUiState.ReadyToInstall(release, "x.apk")))
     }
 
     @Test

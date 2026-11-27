@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kireibox.data.CoverSourceMode
@@ -211,7 +212,6 @@ private fun CoverAccountCardBody(
             CoverSourceLogo(spec.source, colors.isDark)
             Column(Modifier.weight(1f).padding(start = KireiSpacing.sm, end = KireiSpacing.xs)) {
                 Text(spec.source.label, color = colors.text, style = AppleTypography.bodyLarge, maxLines = 1)
-                coverAccountSubtitle(spec.source)?.let { Text(it, color = colors.secondary, style = AppleTypography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 coverAccountLine(spec.source, spec.state, spec.accountName, spec.accountId)?.let { line ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (spec.state == CoverAccountState.SIGNED_IN) {
@@ -222,6 +222,16 @@ private fun CoverAccountCardBody(
                 }
             }
             KireiStatusChip(chipLabel, chipTone, colors)
+        }
+        // Under the whole header, not in the narrow column beside the logo and the chip: it reads in full,
+        // and wraps in two even lines rather than a full one and a stray word.
+        coverAccountSubtitle(spec.source)?.let {
+            Text(
+                it,
+                color = colors.secondary,
+                style = AppleTypography.bodySmall.copy(lineBreak = LineBreak.Heading),
+                modifier = Modifier.padding(start = AccountAvatarSize + KireiSpacing.sm, top = KireiSpacing.xs),
+            )
         }
         Row(
             Modifier.padding(start = AccountAvatarSize + KireiSpacing.sm, top = KireiSpacing.sm),

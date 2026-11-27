@@ -15,18 +15,25 @@ import com.kireibox.ui.KireiUiState
 import kotlinx.coroutines.delay
 
 // Runs the tour inside the shell: starts it when it is wanted and the app has settled, takes the app
-// to each step's page, and on the way out puts the user back where they were and lets the gesture
-// tips speak again.
+// to each step's page, steps aside while a dialog or page of the app's own is up, and on the way out
+// puts the user back where they were and lets the gesture tips speak again.
 
 /** The window's tour; null where no shell provides one (previews, tests, the in-game process). */
 internal val LocalTour = staticCompositionLocalOf<TourState?> { null }
 
-/** What the tour sees of the app: its state, how to move around it, and whether it has settled. */
+/**
+ * What the tour sees of the app: its state, how to move around it, and two answers about the screen.
+ * [loaded]: the settings and the library are in, so there is something to show. [clear]: no dialog,
+ * picker or sheet of the app's own is on screen; the tour only ever sits on a clear screen.
+ */
 internal class TourSession(
     val state: KireiUiState,
     val navigation: KireiNavigator,
-    val ready: Boolean,
-)
+    val loaded: Boolean,
+    val clear: Boolean,
+) {
+    val ready: Boolean get() = loaded && clear
+}
 
 /** The tab and settings page the user was on when the tour began. */
 private data class TourOrigin(
@@ -53,15 +60,24 @@ internal fun AppTour(
         tips.pause()
         tour.start(TourPolicy.steps(now.settings?.homePresentationMode))
     }
+    // Something of the app's own came up over the tour (a dialog, a page): it yields and keeps its place.
+    val visible = tour.running && session.clear
     val step = tour.step
-    LaunchedEffect(step) { step?.let { goTo(latest.navigation, it.place) } }
+    // Also when the tour comes back: the app may have been left on another page meanwhile.
+    LaunchedEffect(step, visible) { if (visible) step?.let { goTo(latest.navigation, it.place) } }
     val finish: (TourEnd) -> Unit = { end ->
         tips.resume()
         // Having been shown how to pinch settles the pinch tip; a tour skipped before it leaves it be.
         if (TourStep.LIBRARY_PINCH in end.reached) tips.complete(FeatureTip.LIBRARY_PINCH)
         origin?.let { goBack(latest.navigation, it) }
     }
-    AppTourOverlay(tour, targets, appearance, onNext = { tour.next()?.let(finish) }, onSkip = { finish(tour.skip()) })
+    val actions =
+        TourActions(
+            onNext = { tour.next()?.let(finish) },
+            onBack = tour::previous,
+            onSkip = { finish(tour.skip()) },
+        )
+    AppTourOverlay(tour, targets, appearance, visible, actions)
 }
 
 private fun goTo(

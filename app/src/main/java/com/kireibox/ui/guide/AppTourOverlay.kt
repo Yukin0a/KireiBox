@@ -76,28 +76,33 @@ import kotlin.math.min
 /** Room the card keeps from the screen: [bottom] is the clearance above the dock or the gesture area. */
 internal class TourInsets(val bottom: Dp)
 
-/** The tour over the shell. It takes every touch, so nothing underneath is hit by accident. */
+/**
+ * The tour over the shell. It takes every touch, so nothing underneath is hit by accident. While
+ * [visible] is false — a dialog or page of the app's own is up — it steps aside, keeping its place,
+ * and the touches and the back key are the app's again.
+ */
 @Composable
 internal fun AppTourOverlay(
     tour: TourState,
     targets: TourTargets,
     appearance: TourAppearance,
-    onNext: () -> Unit,
-    onSkip: () -> Unit,
+    visible: Boolean,
+    actions: TourActions,
 ) {
-    val step = tour.step
+    val step = tour.step.takeIf { visible }
     // The layer keeps its content while it fades out.
     var shown by remember { mutableStateOf(step) }
     if (step != null) shown = step
     val reduced = LocalResolvedMotionMode.current == MotionMode.REDUCED
-    BackHandler(enabled = step != null, onBack = onSkip)
+    // Back is one step back; on the first step there is nowhere to go, so it leaves the tour.
+    BackHandler(enabled = step != null) { if (tour.canGoBack) actions.onBack() else actions.onSkip() }
     AnimatedVisibility(
         visible = step != null,
         enter = fadeIn(tween(if (reduced) 0 else 220)),
         exit = fadeOut(tween(if (reduced) 0 else 180)),
     ) {
         shown?.let { current ->
-            TourLayer(TourFrame(current, tour.position, tour.steps.size), targets, appearance, TourActions(onNext, onSkip))
+            TourLayer(TourFrame(current, tour.position, tour.steps.size), targets, appearance, actions)
         }
     }
 }
@@ -114,11 +119,13 @@ private class TourFrame(
     val position: Int,
     val count: Int,
 ) {
+    val first get() = position == 0
     val last get() = position == count - 1
 }
 
-private class TourActions(
+internal class TourActions(
     val onNext: () -> Unit,
+    val onBack: () -> Unit,
     val onSkip: () -> Unit,
 )
 
@@ -213,28 +220,37 @@ private fun TourCard(
     }
 }
 
-/** 跳过 at the left, the progress dots in the middle, 下一步 at the right; the last step has nothing to skip. */
+/**
+ * 跳过 at the left, the progress dots after it, 上一步 and 下一步 at the right. The first step has
+ * nothing to go back to and the last has nothing to skip.
+ */
 @Composable
 private fun TourButtons(
     frame: TourFrame,
     colors: KireiColors,
     actions: TourActions,
 ) {
-    Box(Modifier.fillMaxWidth().padding(top = KireiSpacing.xs)) {
+    Row(Modifier.fillMaxWidth().padding(top = KireiSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
         if (!frame.last) {
             KireiButton(
                 "跳过",
                 colors,
-                Modifier.align(Alignment.CenterStart),
                 options = KireiButtonOptions(style = KireiButtonStyle.PLAIN, size = KireiButtonSize.MEDIUM),
                 onClick = actions.onSkip,
             )
         }
-        Box(Modifier.align(Alignment.Center)) { TourDots(frame.position, frame.count, colors) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { TourDots(frame.position, frame.count, colors) }
+        if (!frame.first) {
+            KireiButton(
+                "上一步",
+                colors,
+                options = KireiButtonOptions(style = KireiButtonStyle.PLAIN, size = KireiButtonSize.MEDIUM),
+                onClick = actions.onBack,
+            )
+        }
         KireiButton(
             if (frame.last) "完成" else "下一步",
             colors,
-            Modifier.align(Alignment.CenterEnd),
             options = KireiButtonOptions(style = KireiButtonStyle.PRIMARY, size = KireiButtonSize.MEDIUM),
             onClick = actions.onNext,
         )
