@@ -94,7 +94,7 @@ internal fun FeatureTipCard(
     GlassSurface(
         colors,
         haze,
-        modifier.fillMaxWidth().widthIn(max = CardMaxWidth).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.widthIn(max = CardMaxWidth).fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         KireiShapes.lg,
         KireiGlassRole.NOTICE,
     ) {

@@ -63,4 +63,19 @@ class FeatureTipWiringTest {
         has(overlay, "prefs.setFabHintShown(true)")
         has(UiSourceFiles.file("FeatureTip.kt"), "KireiOverlay.resetFirstUseHints(")
     }
+
+    @Test
+    fun theTourIsMountedInTheShellAndPointsAtTheRealControls() {
+        val shell = UiSourceFiles.file("KireiBoxApp.kt")
+        has(shell, "LocalTour provides tour")
+        has(shell, "LocalTourTargets provides tourTargets")
+        has(shell, "AppTour(")
+        has(UiSourceFiles.file("LibraryHeaders.kt"), "Modifier.tourTarget(TourTarget.ADD_GAME)")
+        has(UiSourceFiles.file("SettingsCoverAccounts.kt"), "Modifier.tourTarget(TourTarget.NEXTMOE_ACCOUNT)")
+    }
+
+    @Test
+    fun theAboutPageCanPlayTheTourAgain() {
+        has(UiSourceFiles.file("SettingsAboutPage.kt"), "onClick = tour::replay")
+    }
 }

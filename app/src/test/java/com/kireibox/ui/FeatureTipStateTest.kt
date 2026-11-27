@@ -5,6 +5,7 @@ import com.kireibox.ui.guide.FeatureTipPolicy
 import com.kireibox.ui.guide.FeatureTipState
 import com.kireibox.ui.guide.FeatureTipStorage
 import com.kireibox.ui.guide.TipDemo
+import com.kireibox.ui.guide.TourStep
 import com.kireibox.ui.guide.smooth
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -122,7 +123,8 @@ class FeatureTipStateTest {
     @Test
     fun everyTipHasItsOwnKeyAndADemoToPlay() {
         assertEquals(FeatureTip.entries.size, FeatureTip.entries.map { it.key }.toSet().size)
-        assertEquals("every demo is used", TipDemo.entries.toSet(), FeatureTip.entries.map { it.demo }.toSet())
+        val used = FeatureTip.entries.map { it.demo } + TourStep.entries.map { it.demo }
+        assertEquals("every demo is used", TipDemo.entries.toSet(), used.toSet())
         FeatureTip.entries.forEach { assertTrue(it.title.isNotBlank() && it.body.isNotBlank()) }
     }
 

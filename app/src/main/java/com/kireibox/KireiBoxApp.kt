@@ -29,9 +29,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +81,19 @@ import com.kireibox.ui.common.resolveDockRenderRect
 import com.kireibox.ui.common.resolveMotionMode
 import com.kireibox.ui.displayCutoutBoundsDp
 import com.kireibox.ui.findActivity
+import com.kireibox.ui.guide.AppTour
+import com.kireibox.ui.guide.FeatureTipHost
+import com.kireibox.ui.guide.FeatureTipState
+import com.kireibox.ui.guide.LocalFeatureTips
+import com.kireibox.ui.guide.LocalTour
+import com.kireibox.ui.guide.LocalTourTargets
+import com.kireibox.ui.guide.PrefsFeatureTipStorage
+import com.kireibox.ui.guide.PrefsTourStorage
+import com.kireibox.ui.guide.TourAppearance
+import com.kireibox.ui.guide.TourInsets
+import com.kireibox.ui.guide.TourSession
+import com.kireibox.ui.guide.TourState
+import com.kireibox.ui.guide.TourTargets
 import com.kireibox.ui.home.HomePage
 import com.kireibox.ui.home.HomePresentationPolicy
 import com.kireibox.ui.home.LocalImmersiveFx
@@ -90,12 +103,6 @@ import com.kireibox.ui.interaction.KireiCurtainOverlay
 import com.kireibox.ui.interaction.KireiPeekOverlay
 import com.kireibox.ui.interaction.KireiPeekState
 import com.kireibox.ui.interaction.LocalKireiLaunch
-import com.kireibox.ui.settings.nextmoeConnected
-import com.kireibox.ui.settings.playtimeSyncDot
-import com.kireibox.ui.guide.FeatureTipHost
-import com.kireibox.ui.guide.FeatureTipState
-import com.kireibox.ui.guide.LocalFeatureTips
-import com.kireibox.ui.guide.PrefsFeatureTipStorage
 import com.kireibox.ui.interaction.LocalKireiPeek
 import com.kireibox.ui.interaction.kireiTrackLastTouch
 import com.kireibox.ui.interaction.rememberKireiCurtainState
@@ -121,6 +128,8 @@ import com.kireibox.ui.settings.GamePlaytimeDialog
 import com.kireibox.ui.settings.KrkrGameSettingsPage
 import com.kireibox.ui.settings.SettingsPage
 import com.kireibox.ui.settings.WinlatorGameSettingsPage
+import com.kireibox.ui.settings.nextmoeConnected
+import com.kireibox.ui.settings.playtimeSyncDot
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
@@ -201,6 +210,9 @@ fun KireiBoxApp(
                 val peek = remember { KireiPeekState() }
                 // First-use tips for the gestures (pinch, dock scrub…): one card at a time, once each.
                 val tips = remember { FeatureTipState(PrefsFeatureTipStorage(context)) }
+                // The first-run tour: a few steps with a spotlight and 跳过; the targets are the controls it lights.
+                val tour = remember { TourState(PrefsTourStorage(context)) }
+                val tourTargets = remember { TourTargets() }
                 val stageActions =
                     remember(actions, curtain, reducedMotion) {
                         actions.copy(launchGame = { game -> curtain.play(game, reducedMotion) { actions.launchGame(game) } })
@@ -227,7 +239,13 @@ fun KireiBoxApp(
                         KireiBackDestination.EXIT -> Unit
                     }
                 }
-                CompositionLocalProvider(LocalKireiPeek provides peek, LocalKireiLaunch provides stageActions.launchGame, LocalFeatureTips provides tips) {
+                CompositionLocalProvider(
+                    LocalKireiPeek provides peek,
+                    LocalKireiLaunch provides stageActions.launchGame,
+                    LocalFeatureTips provides tips,
+                    LocalTour provides tour,
+                    LocalTourTargets provides tourTargets,
+                ) {
                     Surface(Modifier.fillMaxSize(), color = colors.background) {
                         val haze = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings?.reducedTransparency != true) remember { HazeState() } else null
                         val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -428,7 +446,8 @@ fun KireiBoxApp(
                                         state.settings?.homePresentationMode,
                                     )
                             if (dockShown) {
-                                LaunchedEffect(state.tab) { tips.onTabShown() }
+                                // The tour moves between tabs itself; only the user's own switches count towards the dock tip.
+                                LaunchedEffect(state.tab) { if (!tour.running) tips.onTabShown() }
                                 KireiMainDock(
                                     spec =
                                         MainDockSpec(
@@ -594,6 +613,22 @@ fun KireiBoxApp(
                             val tipBottomInset =
                                 if (dockShown && dockBar.w >= dockBar.h) maxHeight - dockBar.y.dp + TIP_DOCK_CLEARANCE else navigationBottom + TIP_DOCK_CLEARANCE
                             FeatureTipHost(tips, colors, haze, tipBottomInset)
+                            // Settled on a main page, with no dialog or update prompt of its own to compete with.
+                            val tourReady =
+                                settings != null &&
+                                    state.homeLoadState == HomeLoadState.LOADED &&
+                                    prompt == null &&
+                                    showMainDock &&
+                                    state.selectedGame == null &&
+                                    !showLibraryOverview &&
+                                    state.updateState.let { it is UpdateUiState.Idle || it is UpdateUiState.Checking || it is UpdateUiState.Error }
+                            AppTour(
+                                tour = tour,
+                                targets = tourTargets,
+                                tips = tips,
+                                session = TourSession(state, viewModel.navigation, tourReady),
+                                appearance = TourAppearance(colors, haze, TourInsets(tipBottomInset)),
+                            )
                             KireiCurtainOverlay(curtain)
                             UpdatePromptHost(
                                 state = if (prompt == null && homeErrorPrompt == null) state.updateState else UpdateUiState.Idle,

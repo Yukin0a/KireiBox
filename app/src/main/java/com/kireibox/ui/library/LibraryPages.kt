@@ -60,11 +60,11 @@ import com.kireibox.ui.common.KireiTopBarDefaults
 import com.kireibox.ui.common.LocalResolvedMotionMode
 import com.kireibox.ui.common.ResponsiveWindowClass
 import com.kireibox.ui.common.rememberKireiHaptics
-import com.kireibox.ui.home.toPx
-import com.kireibox.ui.interaction.LibraryDensityStore
 import com.kireibox.ui.guide.FeatureTip
 import com.kireibox.ui.guide.FeatureTipTrigger
 import com.kireibox.ui.guide.LocalFeatureTips
+import com.kireibox.ui.home.toPx
+import com.kireibox.ui.interaction.LibraryDensityStore
 import com.kireibox.ui.interaction.PinchLevelPill
 import com.kireibox.ui.interaction.PinchLive
 import com.kireibox.ui.interaction.kireiPinch

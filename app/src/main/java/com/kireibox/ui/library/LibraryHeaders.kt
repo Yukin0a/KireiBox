@@ -61,6 +61,8 @@ import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTopBarDefaults
 import com.kireibox.ui.common.KireiTopBarSlots
+import com.kireibox.ui.guide.TourTarget
+import com.kireibox.ui.guide.tourTarget
 import dev.chrisbanes.haze.HazeState
 
 // Library top chrome. Portrait: a header block (large title, count, search + sort, engine chips) that
@@ -261,7 +263,19 @@ private fun LibraryPortraitActions(
         taskAnchor()
         Spacer(Modifier.width(KireiSpacing.xxs))
     }
-    GlassIconButton(Icons.Rounded.Add, "添加游戏", model.colors, model.haze, onClick = actions.onAddGame, opaqueFill = true)
+    AddGameButton(model.colors, model.haze, actions.onAddGame)
+}
+
+/** The + of the toolbar; the first-run tour lights it. */
+@Composable
+private fun AddGameButton(
+    colors: KireiColors,
+    haze: HazeState?,
+    onClick: () -> Unit,
+) {
+    Box(Modifier.tourTarget(TourTarget.ADD_GAME)) {
+        GlassIconButton(Icons.Rounded.Add, "添加游戏", colors, haze, onClick = onClick, opaqueFill = true)
+    }
 }
 
 @Composable
@@ -323,7 +337,7 @@ private fun LibraryLandscapeActions(
         taskAnchor()
         Spacer(Modifier.width(KireiSpacing.xxs))
     }
-    GlassIconButton(Icons.Rounded.Add, "添加游戏", colors, model.haze, onClick = actions.onAddGame, opaqueFill = true)
+    AddGameButton(colors, model.haze, actions.onAddGame)
 }
 
 @Composable

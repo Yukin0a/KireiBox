@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.TouchApp
@@ -44,6 +45,7 @@ import com.kireibox.ui.common.KireiTileColor
 import com.kireibox.ui.common.kireiE2Shadow
 import com.kireibox.ui.guide.FeatureTipGuideSheet
 import com.kireibox.ui.guide.LocalFeatureTips
+import com.kireibox.ui.guide.LocalTour
 import com.yuki.yukihub.BuildConfig
 
 // 关于: version, diagnostic logs, project links — the same list-group anatomy as every other settings page.
@@ -111,8 +113,18 @@ private fun UsageGuideGroup(
     viewModel: KireiViewModel,
 ) {
     val tips = LocalFeatureTips.current ?: return
+    val tour = LocalTour.current
     var showGuide by rememberSaveable { mutableStateOf(false) }
     KireiListGroup(colors, SettingsGroupSpacing, title = "使用指南") {
+        if (tour != null) {
+            item {
+                KireiListRow(
+                    KireiListRowSpec("新手引导", "导入游戏、手势、云端同步，几步看完", icon = Icons.Rounded.Explore, tile = KireiTileColor.BLUE, trailing = KireiRowTrailing.Chevron),
+                    colors,
+                    onClick = tour::replay,
+                )
+            }
+        }
         item {
             KireiListRow(
                 KireiListRowSpec(

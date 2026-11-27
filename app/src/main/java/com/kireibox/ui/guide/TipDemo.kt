@@ -47,11 +47,12 @@ import kotlin.math.abs
 // match every theme; under reduced motion they step between two still frames, start and end.
 
 /** Which scene a tip plays. */
-internal enum class TipDemo { GRID_PINCH, SHELF_PINCH, DOCK_SCRUB, SHEET_PULL, GAME_MENU }
+internal enum class TipDemo { GRID_PINCH, SHELF_PINCH, DOCK_SCRUB, SHEET_PULL, GAME_MENU, ADD_GAME, HOME_SWIPE, CLOUD_SYNC }
 
 internal val TipDemoSize = DpSize(112.dp, 88.dp)
 
 private const val LOOP_MS = 3_600
+
 /** The loop positions the stepped (精简) demo holds: the fingers just down, and the gesture done. */
 private const val START_FRAME = .13f
 private const val END_FRAME = .5f
@@ -86,11 +87,14 @@ internal fun TipDemoView(
             TipDemo.DOCK_SCRUB -> scene.dockScrub()
             TipDemo.SHEET_PULL -> scene.sheetPull()
             TipDemo.GAME_MENU -> scene.gameMenu()
+            TipDemo.ADD_GAME -> scene.addGame()
+            TipDemo.HOME_SWIPE -> scene.homeSwipe()
+            TipDemo.CLOUD_SYNC -> scene.cloudSync()
         }
     }
 }
 
-private class DemoPalette(colors: KireiColors) {
+internal class DemoPalette(colors: KireiColors) {
     val card = colors.tertiary.copy(alpha = .30f)
     val cardStrong = colors.tertiary.copy(alpha = .55f)
     val accent = colors.accent
@@ -102,7 +106,7 @@ private class DemoPalette(colors: KireiColors) {
 }
 
 /** One frame of a demo: the canvas, the colors and the loop position [t] (0..1). */
-private class Scene(
+internal class Scene(
     val draw: DrawScope,
     val p: DemoPalette,
     val measurer: TextMeasurer,

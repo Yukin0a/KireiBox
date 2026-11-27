@@ -21,6 +21,7 @@ import com.kireibox.ui.settings.SettingsSegmentedLayoutPolicy
 import com.kireibox.ui.settings.choiceLabel
 import com.kireibox.ui.settings.coverAccountButtons
 import com.kireibox.ui.settings.coverAccountState
+import com.kireibox.ui.settings.coverAccountSubtitle
 import com.kireibox.ui.settings.coverAccountSummary
 import com.kireibox.ui.settings.coverRowsShown
 import com.kireibox.ui.settings.coverSourceBrandDrawableName
@@ -30,6 +31,7 @@ import com.kireibox.ui.settings.settingsPageTitle
 import com.kireibox.ui.settings.withCategoryMetrics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -252,7 +254,9 @@ class SettingsP3StructureTest {
         assertTrue(accounts.contains("CoverSignOutDialog(source, colors, onConfirm = { viewModel.coverAccount.disconnectCoverAccount(source) })"))
         val dialog = functionBody(accounts, "CoverSignOutDialog")
         assertTrue(dialog.contains("KireiDialog(") && dialog.contains("KireiButtonStyle.DESTRUCTIVE"))
-        assertTrue("one card per account source", CoverAccountSources == listOf(bangumi, nextMoe, CoverSourceMode.HIKARINAGI))
+        assertTrue("one card per account source, NextMoe first", CoverAccountSources == listOf(nextMoe, bangumi, CoverSourceMode.HIKARINAGI))
+        assertEquals("登录后封面搜索额度更多，还能把游玩时长记录到云端", coverAccountSubtitle(nextMoe))
+        assertNull("only NextMoe has a subtitle", coverAccountSubtitle(bangumi))
 
         val signedIn = KireiUiState(coverAccounts = mapOf(nextMoe to CoverAccountStatus(connected = true, name = "yuki")))
         assertEquals("1 个已登录", coverAccountSummary(signedIn))

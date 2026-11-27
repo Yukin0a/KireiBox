@@ -56,13 +56,21 @@ import com.kireibox.ui.common.KireiStatusChip
 import com.kireibox.ui.common.KireiStatusTone
 import com.kireibox.ui.common.KireiTileColor
 import com.kireibox.ui.common.rememberCover
+import com.kireibox.ui.guide.TourTarget
+import com.kireibox.ui.guide.tourTarget
 
 // 来源账号 (plan §5 P3; a row of 封面与元数据 and a shortcut on the settings root): one card per
 // account-backed cover source with its avatar, status chip and the 登录 / 设置令牌 / 退出 buttons.
 // Signing out always asks first.
 
-/** Cover sources that have an account (Bangumi and NextMoe work anonymously; Hikarinagi needs a login). */
-internal val CoverAccountSources = listOf(CoverSourceMode.BANGUMI, CoverSourceMode.NEXTMOE, CoverSourceMode.HIKARINAGI)
+/**
+ * Cover sources that have an account, NextMoe first (the one worth signing in to: more search quota
+ * and the cloud for play time). Bangumi and NextMoe work anonymously; Hikarinagi needs a login.
+ */
+internal val CoverAccountSources = listOf(CoverSourceMode.NEXTMOE, CoverSourceMode.BANGUMI, CoverSourceMode.HIKARINAGI)
+
+/** What signing in to a source gets the user, under its name; only NextMoe has more to offer than covers. */
+internal fun coverAccountSubtitle(source: CoverSourceMode): String? = if (source == CoverSourceMode.NEXTMOE) "登录后封面搜索额度更多，还能把游玩时长记录到云端" else null
 
 internal enum class CoverAccountState { SIGNED_IN, NEEDS_REAUTH, ANONYMOUS, SIGNED_OUT }
 
@@ -195,12 +203,15 @@ private fun CoverAccountCardBody(
     onAction: (CoverAccountAction) -> Unit,
 ) {
     val (chipLabel, chipTone) = coverAccountChip(spec.state)
-    Column(Modifier.fillMaxWidth().padding(KireiSpacing.md)) {
+    // The first-run tour lights NextMoe's card.
+    val tourMark = if (spec.source == CoverSourceMode.NEXTMOE) Modifier.tourTarget(TourTarget.NEXTMOE_ACCOUNT) else Modifier
+    Column(Modifier.fillMaxWidth().then(tourMark).padding(KireiSpacing.md)) {
         // One heading per card ("NextMoe，未登录"): TalkBack can jump card to card.
         Row(Modifier.semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
             CoverSourceLogo(spec.source, colors.isDark)
             Column(Modifier.weight(1f).padding(start = KireiSpacing.sm, end = KireiSpacing.xs)) {
                 Text(spec.source.label, color = colors.text, style = AppleTypography.bodyLarge, maxLines = 1)
+                coverAccountSubtitle(spec.source)?.let { Text(it, color = colors.secondary, style = AppleTypography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 coverAccountLine(spec.source, spec.state, spec.accountName, spec.accountId)?.let { line ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (spec.state == CoverAccountState.SIGNED_IN) {

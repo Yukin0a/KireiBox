@@ -148,12 +148,16 @@ internal class FeatureTipState(
     var enabled by mutableStateOf(storage.enabled)
         private set
 
+    /** A guided tour is on screen: no tip card talks over it. */
+    var paused by mutableStateOf(false)
+        private set
+
     private var lastDismissedAt: Long? = null
     private var firstTabShown = false
 
     fun request(tip: FeatureTip): Boolean {
         val since = lastDismissedAt?.let { clock() - it }
-        if (!FeatureTipPolicy.canShow(enabled, storage.isSeen(tip), current, since)) return false
+        if (paused || !FeatureTipPolicy.canShow(enabled, storage.isSeen(tip), current, since)) return false
         current = tip
         return true
     }
@@ -175,6 +179,19 @@ internal class FeatureTipState(
     }
 
     fun isSeen(tip: FeatureTip): Boolean = storage.isSeen(tip)
+
+    /** The tour starts: the card on screen (if any) goes and none comes until [resume]. */
+    fun pause() {
+        paused = true
+        current = null
+    }
+
+    /** The tour is over: tips may speak again, but not right away. */
+    fun resume() {
+        if (!paused) return
+        paused = false
+        lastDismissedAt = clock()
+    }
 
     fun updateEnabled(value: Boolean) {
         enabled = value
