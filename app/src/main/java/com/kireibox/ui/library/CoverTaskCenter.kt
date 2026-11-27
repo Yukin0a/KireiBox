@@ -278,10 +278,11 @@ internal fun CoverTaskBottomSheet(
     games: List<Game> = emptyList(),
 ) {
     // Shared KireiSheet look (handle, xl top corners, scrim token); the task list scrolls itself.
-    KireiSheet(colors, onClose, KireiSheetSpec(scrollable = false, maxContentHeight = CoverTaskSheetMaxHeight)) {
+    KireiSheet(colors, onClose, KireiSheetSpec(scrollable = false)) {
         ModalSystemBarVisibilityEffect(isDark = colors.isDark)
         CoverTaskCenterContent(
-            model = CoverTaskCenterModel(queue, games, CoverTaskSheetListHeight),
+            // No cap of its own: the list takes the room the sheet has (its peek, or the whole page it is pulled into).
+            model = CoverTaskCenterModel(queue, games, Dp.Infinity),
             listState = listState,
             colors = colors,
             // The sheet closes by its handle, scrim and back: no close button of its own.
@@ -290,14 +291,13 @@ internal fun CoverTaskBottomSheet(
     }
 }
 
-/** Header + the 480dp task list, so the sheet never caps the list. */
-private val CoverTaskSheetMaxHeight = 600.dp
-private val CoverTaskSheetListHeight = 480.dp
-
 /** Vertical room of the header row and the panel padding around the list, for the popover's list cap. */
 private val CoverTaskChromeHeight = 88.dp
 
-/** What the task center shows: the queue, the games whose covers lead the rows, and how tall the list may grow. */
+/**
+ * What the task center shows: the queue, the games whose covers lead the rows, and how tall the list may
+ * grow — [Dp.Infinity] for a sheet, whose list takes whatever room the peek or the full page gives it.
+ */
 internal data class CoverTaskCenterModel(
     val queue: CoverQueueUiState,
     val games: List<Game>,
@@ -343,7 +343,9 @@ internal fun CoverTaskCenterContent(
             }
         }
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = model.listMaxHeight),
+            Modifier.fillMaxWidth().then(
+                if (model.listMaxHeight == Dp.Infinity) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = model.listMaxHeight),
+            ),
             state = listState,
             contentPadding = PaddingValues(horizontal = KireiSpacing.md),
         ) {

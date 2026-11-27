@@ -495,7 +495,10 @@ final class KireiGuideSheet extends FrameLayout {
             row.addView(card, lp);
         }
         if (routes.size() % 2 == 1 && row != null) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1, 1f);
+            // Fills the row's height like the cards beside it. A spacer of fixed height made the row "not all
+            // match-parent", and a wrap-content row then ignores its match-parent cards when it measures itself:
+            // with an odd number of endings the last row collapsed to the spacer's 1 px and the card vanished.
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             lp.leftMargin = px(10);
             row.addView(new View(getContext()), lp);
         }
