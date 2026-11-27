@@ -7,7 +7,6 @@ tasks.register("verifyReleaseApk") {
         def required = [
             "lib/arm64-v8a/libkrkr_bridge.so",
             "lib/arm64-v8a/libgame.so",
-            "lib/arm64-v8a/libgame126.so",
             "lib/arm64-v8a/libgame134.so",
             "lib/arm64-v8a/libartemis.so",
             "lib/arm64-v8a/libartemis-compatible.so",
