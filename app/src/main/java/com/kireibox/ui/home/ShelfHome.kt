@@ -69,6 +69,9 @@ import com.kireibox.data.playState
 import com.kireibox.ui.KireiActions
 import com.kireibox.ui.common.KireiColors
 import com.kireibox.ui.common.LocalNsfwBlurEnabled
+import com.kireibox.ui.guide.FeatureTip
+import com.kireibox.ui.guide.FeatureTipTrigger
+import com.kireibox.ui.guide.LocalFeatureTips
 import com.kireibox.ui.interaction.kireiPinch
 import com.kireibox.ui.library.LibraryLastPlayedLabel
 import dev.chrisbanes.haze.HazeState
@@ -259,6 +262,9 @@ internal fun ShelfHome(
         }
     val sections = remember(games, browse.sort) { ShelfBrowsePolicy.sections(games, browse.sort, System.currentTimeMillis()) }
     var overview by rememberSaveable { mutableStateOf(false) }
+    // First-use tip: with a few books on the shelf, pinching them together opens the overview.
+    val tips = LocalFeatureTips.current
+    FeatureTipTrigger(FeatureTip.SHELF_OVERVIEW, active = games.size >= SHELF_TIP_MIN_BOOKS && !overview && !browse.searching)
     BackHandler(enabled = overview && !browse.searching) { overview = false }
     // Back closes the search before it leaves the overview or the home page.
     BackHandler(enabled = browse.searching) {
@@ -482,7 +488,7 @@ internal fun ShelfHome(
                 // Pinch the shelf together to see every book at once.
                 .kireiPinch(
                     enabled = !overview,
-                    onPinch = { _, _ -> },
+                    onPinch = { _, _ -> tips?.complete(FeatureTip.SHELF_OVERVIEW) },
                     onPinchEnd = { scale -> if (scale < .85f) overview = true },
                 ),
         ) {
@@ -788,3 +794,6 @@ private fun ShelfTextureLoader(
 }
 
 private val TEXTURE_RETRY_PAUSES_MS = longArrayOf(1_500L, 4_000L)
+
+/** Fewer books than this and there is no overview worth a tip. */
+private const val SHELF_TIP_MIN_BOOKS = 3

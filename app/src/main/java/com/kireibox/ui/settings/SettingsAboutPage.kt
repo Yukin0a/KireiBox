@@ -12,6 +12,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +42,8 @@ import com.kireibox.ui.common.KireiShapes
 import com.kireibox.ui.common.KireiSpacing
 import com.kireibox.ui.common.KireiTileColor
 import com.kireibox.ui.common.kireiE2Shadow
+import com.kireibox.ui.guide.FeatureTipGuideSheet
+import com.kireibox.ui.guide.LocalFeatureTips
 import com.yuki.yukihub.BuildConfig
 
 // 关于: version, diagnostic logs, project links — the same list-group anatomy as every other settings page.
@@ -100,6 +104,44 @@ private fun DiagnosticLogGroup(
     }
 }
 
+/** 使用指南: the gesture tips of this version, to look up again, switch off or show afresh. */
+@Composable
+private fun UsageGuideGroup(
+    colors: KireiColors,
+    viewModel: KireiViewModel,
+) {
+    val tips = LocalFeatureTips.current ?: return
+    var showGuide by rememberSaveable { mutableStateOf(false) }
+    KireiListGroup(colors, SettingsGroupSpacing, title = "使用指南") {
+        item {
+            KireiListRow(
+                KireiListRowSpec(
+                    "操作指南",
+                    "各种手势的用法",
+                    icon = Icons.Rounded.TouchApp,
+                    tile = KireiTileColor.GREEN,
+                    trailing = KireiRowTrailing.Chevron,
+                ),
+                colors,
+                onClick = { showGuide = true },
+            )
+        }
+        item { SwitchRow("首次使用提示", tips.enabled, colors, tips::updateEnabled) }
+        item {
+            KireiListRow(
+                KireiListRowSpec("重新显示提示", icon = Icons.Rounded.Replay, tile = KireiTileColor.SLATE, tone = KireiRowTone.ACTION),
+                colors,
+                onClick = {
+                    tips.resetAll()
+                    tips.updateEnabled(true)
+                    viewModel.navigation.showNotice("提示会在对应页面再次出现")
+                },
+            )
+        }
+    }
+    if (showGuide) FeatureTipGuideSheet(colors) { showGuide = false }
+}
+
 @Composable
 internal fun AboutSettings(
     state: KireiUiState,
@@ -119,6 +161,7 @@ internal fun AboutSettings(
             )
         }
     }
+    UsageGuideGroup(colors, viewModel)
     DiagnosticLogGroup(state, colors, viewModel, actions)
     KireiListGroup(colors, SettingsGroupSpacing, title = "社区与许可") {
         item {

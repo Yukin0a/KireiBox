@@ -18,6 +18,7 @@ final class KireiOverlayPrefs {
                     + "专为动漫线稿训练，线条最干净；画面变化时最耗 GPU，静止画面不额外耗电。",
     };
     static final int DEFAULT_TIER = 0;
+    private static final String FAB_HINT_KEY = "fab_hint_shown";
 
     private final SharedPreferences prefs;
     private final String key;
@@ -60,6 +61,20 @@ final class KireiOverlayPrefs {
 
     void saveUpscale(boolean enabled, int tier) {
         prefs.edit().putBoolean(key + "_sr", enabled).putInt(key + "_sr_size", tier).apply();
+    }
+
+    /** Whether the first-use hint on the floating button has played on this device. Global. */
+    boolean fabHintShown() {
+        return prefs.getBoolean(FAB_HINT_KEY, false);
+    }
+
+    void setFabHintShown(boolean shown) {
+        prefs.edit().putBoolean(FAB_HINT_KEY, shown).apply();
+    }
+
+    /** Makes the first-use hint play again (the app's 重新显示提示). */
+    static void resetFirstUseHints(Context context) {
+        context.getSharedPreferences("kirei_overlay", Context.MODE_PRIVATE).edit().remove(FAB_HINT_KEY).apply();
     }
 
     /** Whether the menu leaves out the walkthrough row. Global; off by default. */

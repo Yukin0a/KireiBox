@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kireibox.data.MotionMode
 import com.kireibox.ui.KireiTab
+import com.kireibox.ui.guide.FeatureTip
+import com.kireibox.ui.guide.LocalFeatureTips
 import com.kireibox.ui.home.HomeOrientation
 import com.kireibox.ui.home.HomeRect
 import com.kireibox.ui.library.Alpha11KireiBoxAppIntegration
@@ -102,6 +104,7 @@ internal fun KireiMainDock(
     val reducedTransparency = spec.reducedTransparency
     val rect = resolveDockRenderRect(metrics.dockRect)
     val haptics = rememberKireiHaptics()
+    val tips = LocalFeatureTips.current
     val selectTab: (KireiTab) -> Unit = { next ->
         if (next != tab) haptics.tick()
         onSelectTab(next)
@@ -147,6 +150,8 @@ internal fun KireiMainDock(
                     onScrubEnd = {
                         val target = scrub?.let { kotlin.math.round(it).toInt() }
                         scrub = null
+                        // Dragged across, not tapped: the first-use tip counts that as learnt.
+                        tips?.complete(FeatureTip.DOCK_SCRUB)
                         target?.let { selectTab(DockTabs[it]) }
                     },
                 ),

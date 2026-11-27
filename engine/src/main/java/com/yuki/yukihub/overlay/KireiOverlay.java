@@ -49,6 +49,9 @@ import java.util.List;
  */
 public final class KireiOverlay {
     private static final long IDLE_TUCK_MS = 2500L;
+    /** The first-use hint starts before the idle tuck would, and keeps its note up long enough to read. */
+    private static final long FAB_HINT_DELAY_MS = 1200L;
+    private static final long FAB_HINT_TOAST_MS = 3800L;
     private static final int BLUR_SCALE = 8;
     private static final float TUCKED_ALPHA = 0.4f;
     private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0f, 0f, 1f);
@@ -348,10 +351,28 @@ public final class KireiOverlay {
         snapFab();
         fadeFab(1f, 200L);
         scheduleTuck();
+        if (!prefs.fabHintShown()) handler.postDelayed(this::playFabHint, FAB_HINT_DELAY_MS);
         // Super resolution is remembered per game and comes back on with it.
         if (prefs.upscaleEnabled()) host.onUpscaleChanged(true, prefs.upscaleTier());
         // Learn the letterbox early, while the first scene (usually a bright logo) is up.
         handler.postDelayed(() -> captureSurface(null), 600L);
+    }
+
+    /**
+     * First time the button shows on this device: it pings and a note says what it is, so nobody has
+     * to find out by accident. Skipped, to come back next time, when the menu is already in use.
+     */
+    private void playFabHint() {
+        if (detached || open || dragging || prefs.fabHintShown()) return;
+        prefs.setFabHintShown(true);
+        handler.removeCallbacks(tuckRunnable);
+        fab.playHint(this::scheduleTuck);
+        showToast("点按圆形按钮打开菜单，按住拖动可以换位置", FAB_HINT_TOAST_MS);
+    }
+
+    /** Makes the first-use hint of the floating button play again the next time a game starts. */
+    public static void resetFirstUseHints(Context context) {
+        KireiOverlayPrefs.resetFirstUseHints(context);
     }
 
     /** The host cannot run super resolution here: switch it off and say why. */
@@ -384,13 +405,17 @@ public final class KireiOverlay {
 
     /** A short pill at the bottom of the screen. */
     public void showToast(String text) {
+        showToast(text, Math.max(1600L, text.length() * 90L));
+    }
+
+    private void showToast(String text, long holdMs) {
         if (!ensureLayer()) return;
         handler.removeCallbacks(hideToast);
         toast.setText(text);
         toast.setVisibility(View.VISIBLE);
         toast.animate().cancel();
         toast.animate().alpha(1f).setDuration(150L).start();
-        handler.postDelayed(hideToast, Math.max(1600L, text.length() * 90L));
+        handler.postDelayed(hideToast, holdMs);
     }
 
     public void detach() {

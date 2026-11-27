@@ -62,6 +62,9 @@ import com.kireibox.ui.common.ResponsiveWindowClass
 import com.kireibox.ui.common.rememberKireiHaptics
 import com.kireibox.ui.home.toPx
 import com.kireibox.ui.interaction.LibraryDensityStore
+import com.kireibox.ui.guide.FeatureTip
+import com.kireibox.ui.guide.FeatureTipTrigger
+import com.kireibox.ui.guide.LocalFeatureTips
 import com.kireibox.ui.interaction.PinchLevelPill
 import com.kireibox.ui.interaction.PinchLive
 import com.kireibox.ui.interaction.kireiPinch
@@ -256,6 +259,9 @@ internal fun LibraryPage(
     var pinchScale by remember { mutableFloatStateOf(1f) }
     var pinchCentroid by remember { mutableStateOf(Offset.Zero) }
     val pinching = pinchStart != 0
+    // First-use tip for the pinch: once there are cards to resize, and until the user has tried it.
+    val tips = LocalFeatureTips.current
+    FeatureTipTrigger(FeatureTip.LIBRARY_PINCH, active = visible.size >= 2 && !editMode && !searchActive)
     val haptics = rememberKireiHaptics()
     // After release the zoom springs back to 1 from wherever the fingers left it.
     val settle = remember { Animatable(1f) }
@@ -286,6 +292,7 @@ internal fun LibraryPage(
                 if (pinchStart == 0) {
                     pinchStart = current
                     pinchScope.launch { settle.snapTo(1f) }
+                    tips?.complete(FeatureTip.LIBRARY_PINCH)
                 }
                 pinchScale = scale
                 pinchCentroid = centroid

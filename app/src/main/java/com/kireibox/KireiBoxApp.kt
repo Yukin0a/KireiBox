@@ -77,6 +77,7 @@ import com.kireibox.ui.common.activityOrientation
 import com.kireibox.ui.common.animateKireiColorsAsState
 import com.kireibox.ui.common.rememberSystemNight
 import com.kireibox.ui.common.resolveAdaptiveUiMetrics
+import com.kireibox.ui.common.resolveDockRenderRect
 import com.kireibox.ui.common.resolveMotionMode
 import com.kireibox.ui.displayCutoutBoundsDp
 import com.kireibox.ui.findActivity
@@ -91,6 +92,10 @@ import com.kireibox.ui.interaction.KireiPeekState
 import com.kireibox.ui.interaction.LocalKireiLaunch
 import com.kireibox.ui.settings.nextmoeConnected
 import com.kireibox.ui.settings.playtimeSyncDot
+import com.kireibox.ui.guide.FeatureTipHost
+import com.kireibox.ui.guide.FeatureTipState
+import com.kireibox.ui.guide.LocalFeatureTips
+import com.kireibox.ui.guide.PrefsFeatureTipStorage
 import com.kireibox.ui.interaction.LocalKireiPeek
 import com.kireibox.ui.interaction.kireiTrackLastTouch
 import com.kireibox.ui.interaction.rememberKireiCurtainState
@@ -194,6 +199,8 @@ fun KireiBoxApp(
                 // 幕启 / 按住浮起: shell-wide interaction layers above every page.
                 val curtain = rememberKireiCurtainState(uiScope)
                 val peek = remember { KireiPeekState() }
+                // First-use tips for the gestures (pinch, dock scrub…): one card at a time, once each.
+                val tips = remember { FeatureTipState(PrefsFeatureTipStorage(context)) }
                 val stageActions =
                     remember(actions, curtain, reducedMotion) {
                         actions.copy(launchGame = { game -> curtain.play(game, reducedMotion) { actions.launchGame(game) } })
@@ -220,7 +227,7 @@ fun KireiBoxApp(
                         KireiBackDestination.EXIT -> Unit
                     }
                 }
-                CompositionLocalProvider(LocalKireiPeek provides peek, LocalKireiLaunch provides stageActions.launchGame) {
+                CompositionLocalProvider(LocalKireiPeek provides peek, LocalKireiLaunch provides stageActions.launchGame, LocalFeatureTips provides tips) {
                     Surface(Modifier.fillMaxSize(), color = colors.background) {
                         val haze = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings?.reducedTransparency != true) remember { HazeState() } else null
                         val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -414,12 +421,14 @@ fun KireiBoxApp(
                                 state.tab == KireiTab.HOME &&
                                     (state.settings?.homePresentationMode ?: HomePresentationMode.IMMERSIVE) ==
                                     HomePresentationMode.IMMERSIVE
-                            if (showMainDock && !imeVisible &&
-                                HomePresentationPolicy.shouldShowGlobalDock(
-                                    state.tab,
-                                    state.settings?.homePresentationMode,
-                                )
-                            ) {
+                            val dockShown =
+                                showMainDock && !imeVisible &&
+                                    HomePresentationPolicy.shouldShowGlobalDock(
+                                        state.tab,
+                                        state.settings?.homePresentationMode,
+                                    )
+                            if (dockShown) {
+                                LaunchedEffect(state.tab) { tips.onTabShown() }
                                 KireiMainDock(
                                     spec =
                                         MainDockSpec(
@@ -580,6 +589,11 @@ fun KireiBoxApp(
                                 }
                             )
                             KireiPeekOverlay(peek, colors)
+                            // Above the dock when the dock is a bar along the bottom, else above the gesture area.
+                            val dockBar = resolveDockRenderRect(adaptiveMetrics.dockRect)
+                            val tipBottomInset =
+                                if (dockShown && dockBar.w >= dockBar.h) maxHeight - dockBar.y.dp + TIP_DOCK_CLEARANCE else navigationBottom + TIP_DOCK_CLEARANCE
+                            FeatureTipHost(tips, colors, haze, tipBottomInset)
                             KireiCurtainOverlay(curtain)
                             UpdatePromptHost(
                                 state = if (prompt == null && homeErrorPrompt == null) state.updateState else UpdateUiState.Idle,
@@ -599,6 +613,9 @@ fun KireiBoxApp(
         }
     }
 }
+
+/** Gap between a first-use tip card and the dock (or the screen's bottom edge) under it. */
+private val TIP_DOCK_CLEARANCE = 12.dp
 
 /** Tab switch: the incoming page's fade-in; the outgoing page is removed when it ends. */
 private const val TAB_FADE_MS = 200

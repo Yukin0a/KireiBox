@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.kireibox.ui.guide.SheetEdge
+import com.kireibox.ui.guide.SheetPullHint
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -259,6 +261,12 @@ internal fun KireiExpandingSheet(
                 top.animateTo(if (top.value < 1f) 0f else peekTop, spring(dampingRatio = .86f, stiffness = 380f))
             }
             BackHandler { close() }
+            // First-use hint: the first sheet with more to show than its peek lifts twice, once.
+            SheetPullHint(
+                edge = SheetEdge(top, { peekTop }) { closing[0] || dragging[0] },
+                overflowing = natural.intValue.toFloat() >= cap - 1f,
+                colors = colors,
+            )
             // The list scrolls only on a full page; before that a pull up lifts the sheet, and a pull
             // down from the list's top lowers it.
             val nested =
