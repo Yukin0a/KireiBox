@@ -50,6 +50,16 @@ Projects used or consulted for the 书架 home (`app/src/main/java/com/kireibox/
 | Wenku8_Flutter | [mikufoxxx/Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) | GPL-3.0 | Design reference only: its README screenshots (light, airy 3D bookshelf with editorial labels) were looked at as an example of the mood the user finds acceptable for the shelf home. No code, assets, layout values or artwork were taken, and KireiBox deliberately uses its own visual style |
 | Japanese bunko spine and obi conventions (電撃文庫, MF文庫J, 新潮文庫, 岩波文庫) | Printed books, observed | — | Reference only for the label layout (publisher mark, vertical title, catalogue number, obi band). No artwork, logos or text from these imprints are used |
 
+## Tutorial screenshots
+
+The first-use Winlator tutorial (`app/src/main/java/com/kireibox/ui/library/WinlatorGuide.kt`) shows annotated screenshots in `app/src/main/res/drawable-nodpi/winlator_guide_*.webp`, taken on an Android emulator with a throw-away container and a placeholder game. They only show other programs' user interfaces; no code or other assets of those programs are included.
+
+| Screenshot | Shows | License note |
+| --- | --- | --- |
+| `winlator_guide_installing`, `_add`, `_form`, `_confirm`, `_done` | The [winlator-cn](https://github.com/hostei33/winlator-cn) app (release v0.4.11.2, `WinlatorCN-261005-2.0.4.11.2.apk`, SHA-256 `632aaca1eae204a828b66f4a3ab21f3e6b284746c1d0f8701950fd7f480ef70b`, installed on the emulator only): the first-run system file install, the container list, the new container form | LGPL-2.1 (as declared by the repository; it descends from [brunodev85/winlator](https://github.com/brunodev85/winlator), also LGPL-2.1). The APK was downloaded to test with and is not redistributed |
+| `winlator_guide_download` | The GitHub release page of winlator-cn in a mobile browser, with the `.apk` asset marked | GitHub page layout; the asset list is the one the in-app 「下载 Winlator-CN」 button leads to |
+| `winlator_guide_launch` | KireiBox's own home card (generated placeholder cover and title, no game artwork) | KireiBox |
+
 ## Native binary inventory
 
 The following SHA-256 values identify every committed prebuilt `.so` file. Sizes are decimal bytes.
