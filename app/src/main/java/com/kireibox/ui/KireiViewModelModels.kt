@@ -74,6 +74,7 @@ enum class KireiTab { HOME, GAMES, SETTINGS }
 enum class KireiSettingsPage {
     ROOT,
     APPEARANCE,
+    LANGUAGE,
     LIBRARY_HUB,
     LIBRARY,
     COVERS,

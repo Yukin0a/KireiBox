@@ -180,7 +180,8 @@ class LauncherActivity : AppCompatActivity() {
         // lag behind the stored theme. Re-sync it before AppCompat applies it to this new instance;
         // no LauncherActivity delegate is active yet, so this cannot recreate itself.
         syncDefaultNightMode(newBase)
-        super.attachBaseContext(wrapLauncherUiMode(newBase) ?: newBase)
+        val base = AppLanguage.assignOnFirstLaunch(newBase)
+        super.attachBaseContext(wrapLauncherUiMode(base) ?: base)
     }
 
     companion object {

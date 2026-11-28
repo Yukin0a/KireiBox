@@ -123,7 +123,7 @@ class SettingsSearchIndexContractTest {
     fun resultTilesMatchTheRootCategoryRows() {
         val root = UiSourceFiles.file("SettingsRootPage.kt")
         val rows = Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.(\w+),\s*SettingsCategoryRowSpec\(\s*Icons\.Rounded\.(\w+),[\s\S]*?KireiTileColor\.(\w+)""").findAll(root).toList()
-        assertEquals("six root category rows", 6, rows.size)
+        assertEquals("seven root category rows", 7, rows.size)
         rows.forEach { row ->
             val (page, icon, tile) = row.destructured
             val (resultIcon, resultTile) = settingsSearchPageVisual(KireiSettingsPage.valueOf(page))
@@ -284,12 +284,12 @@ class SettingsSearchIndexContractTest {
                     functionBody(UiSourceFiles.file("SettingsComponents.kt"), "OrientationModeRow") +
                     functionBody(library, "InterfaceSettings") + functionBody(UiSourceFiles.file("ImmersiveHomeStates.kt"), "HomePresentationModeRow") +
                     UiSourceFiles.file("SettingsHomePage.kt") + UiSourceFiles.file("SettingsImmersiveVisual.kt")
+            KireiSettingsPage.LANGUAGE -> functionBody(UiSourceFiles.file("SettingsLanguagePage.kt"), "LanguageSettings")
             KireiSettingsPage.INTERFACE ->
                 functionBody(library, "InterfaceSettings") + functionBody(UiSourceFiles.file("ImmersiveHomeStates.kt"), "HomePresentationModeRow") +
                     UiSourceFiles.file("SettingsHomePage.kt") + UiSourceFiles.file("SettingsImmersiveVisual.kt")
-            KireiSettingsPage.LIBRARY_HUB -> functionBody(library, "PermissionSettings")
+            KireiSettingsPage.LIBRARY_HUB, KireiSettingsPage.PERMISSIONS -> functionBody(library, "PermissionSettings")
             KireiSettingsPage.LIBRARY -> functionBody(library, "LibrarySettings") + functionBody(library, "ScanRootGroup")
-            KireiSettingsPage.PERMISSIONS -> functionBody(library, "PermissionSettings")
             KireiSettingsPage.COVERS -> UiSourceFiles.file("SettingsCoverPages.kt")
             KireiSettingsPage.COVER_ACCOUNTS, KireiSettingsPage.PLAYTIME_SYNC -> UiSourceFiles.file("SettingsCoverAccounts.kt") + UiSourceFiles.file("SettingsPlaytimeSync.kt")
             KireiSettingsPage.ENGINES -> functionBody(UiSourceFiles.file("SettingsEnginePages.kt"), "EngineHubSettings")

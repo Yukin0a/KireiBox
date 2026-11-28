@@ -41,7 +41,7 @@ class SettingsP3StructureTest {
         // so the ten rows share nine hues: no two rows of one group share a hue (检查更新 and 来源账号
         // are INDIGO, in different groups).
         val tiles = Regex("""KireiTileColor\.([A-Z]+)""").findAll(root).map { it.groupValues[1] }.toList()
-        assertEquals("7 rows on the root including check update: $tiles", 7, tiles.size)
+        assertEquals("8 rows on the root including language and check update: $tiles", 8, tiles.size)
         assertFalse("red stays reserved for warnings", tiles.contains("RED"))
         root.split("KireiListGroup(").drop(1).forEach { group ->
             val groupTiles = Regex("""KireiTileColor\.([A-Z]+)""").findAll(group.substringBefore("\n}\n")).map { it.groupValues[1] }.toList()
@@ -49,7 +49,7 @@ class SettingsP3StructureTest {
         }
         assertFalse("屏幕方向 is no longer a root row", root.contains("OrientationModeRow("))
         // Every category the root restores focus to has a row that opens it.
-        listOf("APPEARANCE", "COVERS", "ENGINES", "PERMISSIONS", "DIAGNOSTICS", "ABOUT").forEach { page ->
+        listOf("APPEARANCE", "LANGUAGE", "COVERS", "ENGINES", "PERMISSIONS", "DIAGNOSTICS", "ABOUT").forEach { page ->
             assertTrue("root row for $page", Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.$page,""").containsMatchIn(root))
         }
         assertTrue("the root also offers 检查更新", functionBody(root, "SettingsAboutGroup").contains("viewModel.checkForUpdates(manual = true)"))

@@ -36,3 +36,4 @@ rootProject.name = "KireiBox"
 include(":app")
 include(":core-yukihub")
 include(":engine")
+include(":i18n")

@@ -34,6 +34,7 @@ class KireiBackPolicyTest {
             mapOf(
                 KireiSettingsPage.ROOT to null,
                 KireiSettingsPage.APPEARANCE to KireiSettingsPage.ROOT,
+                KireiSettingsPage.LANGUAGE to KireiSettingsPage.ROOT,
                 KireiSettingsPage.LIBRARY_HUB to KireiSettingsPage.ROOT,
                 KireiSettingsPage.LIBRARY to KireiSettingsPage.PERMISSIONS,
                 KireiSettingsPage.COVERS to KireiSettingsPage.ROOT,

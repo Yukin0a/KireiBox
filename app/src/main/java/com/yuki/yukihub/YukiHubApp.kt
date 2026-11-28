@@ -2,6 +2,7 @@ package com.yuki.yukihub
 
 import android.app.Application
 import androidx.appcompat.app.AppCompatDelegate
+import com.kireibox.app.GameProcessLocales
 import com.kireibox.app.LauncherActivity
 import com.kireibox.designsystem.KireiThemeResolver
 import com.yuki.yukihub.util.DevLogger
@@ -9,6 +10,7 @@ import com.yuki.yukihub.util.DevLogger
 class YukiHubApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        GameProcessLocales.install(this)
         // KRKR always writes to <game>/savedata from v0.5 onward. Remove the
         // retired preference so an older value can never reactivate redirection.
         getSharedPreferences("yukihub_prefs", MODE_PRIVATE)

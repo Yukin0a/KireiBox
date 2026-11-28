@@ -43,6 +43,7 @@ object KireiBackPolicy {
         when (page) {
             KireiSettingsPage.ROOT -> null
             KireiSettingsPage.APPEARANCE,
+            KireiSettingsPage.LANGUAGE,
             KireiSettingsPage.LIBRARY_HUB,
             KireiSettingsPage.COVERS,
             KireiSettingsPage.ENGINES,

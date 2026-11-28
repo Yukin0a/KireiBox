@@ -25,6 +25,8 @@ def escapedEnvironmentValue = { String name ->
     value.replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
+def appLanguages = ['en-US': 'en', 'zh-CN': 'zh-rCN']
+
 android {
     // Compose 1.7's bundled lint detector crashes with K2 UAST in AGP 8.13.
     // Keep all lint rules enabled and use the compatible UAST frontend.
@@ -46,6 +48,8 @@ android {
         targetSdk 29
         versionCode 26
         versionName "0.5.0-alpha.19"
+
+        buildConfigField "String[]", "APP_LANGUAGES", "{${appLanguages.keySet().collect { "\"$it\"" }.join(', ')}}"
 
         // Update-test override (see UpdateInstalledVersion): empty here, filled only by the debug build type.
         buildConfigField "String", "DEBUG_OVERRIDE_VERSION_NAME", "\"\""
@@ -105,6 +109,10 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+
     buildFeatures {
         // The KireiBox shell is Compose-only.
         viewBinding false
@@ -124,7 +132,16 @@ android {
         }
     }
 
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     androidResources {
+        generateLocaleConfig true
+        localeFilters.addAll(appLanguages.values())
+
         // AssetManager ignore pattern: the obsolete MIDI SoundFont is intentionally
         // excluded from this four-engine demo while remaining in source for rollback.
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:sf.sf2"
@@ -312,6 +329,7 @@ kotlin {
 dependencies {
     implementation project(':core-yukihub')
     implementation project(':engine')
+    implementation project(':i18n')
 
     implementation "net.openid:appauth:0.11.1"
     implementation libs.appcompat
@@ -341,6 +359,7 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     testImplementation libs.retrofit
     testImplementation libs.junit
+    testImplementation libs.robolectric
     testImplementation libs.coroutines.test
     testImplementation 'com.squareup.okhttp3:mockwebserver:5.4.0'
     // JVM unit tests exercise the same org.json parsing used on Android.

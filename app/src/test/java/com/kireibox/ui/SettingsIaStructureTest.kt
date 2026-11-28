@@ -74,11 +74,11 @@ class SettingsIaStructureTest {
     }
 
     @Test
-    fun theRootPersonalGroupHoldsAppearanceAndHomeOnly() {
+    fun theRootPersonalGroupHoldsAppearanceAndLanguage() {
         val root = UiSourceFiles.file("SettingsRootPage.kt")
         val personal = functionBody(root, "SettingsPersonalGroup")
         assertEquals(
-            listOf("APPEARANCE"),
+            listOf("APPEARANCE", "LANGUAGE"),
             Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.([A-Z_]+),""").findAll(personal).map { it.groupValues[1] }.toList(),
         )
         assertFalse("no inline setting on the root", Regex("""viewModel::set""").containsMatchIn(root))
@@ -86,6 +86,18 @@ class SettingsIaStructureTest {
         assertEquals(1, KireiBackPolicy.settingsDepth(KireiSettingsPage.INTERFACE))
         assertTrue(UiSourceFiles.all().contains("KireiSettingsPage.INTERFACE -> AppearanceSettings(state, colors, viewModel)"))
         listOf("SettingsGamesGroup(", "SettingsSystemGroup(", "SettingsAboutGroup(").forEach { assertTrue(it, root.contains(it)) }
+    }
+
+    @Test
+    fun theLanguagePageListsEveryLanguageAsOneRadioChoice() {
+        val page = UiSourceFiles.file("SettingsLanguagePage.kt")
+        assertTrue(UiSourceFiles.all().contains("KireiSettingsPage.LANGUAGE -> LanguageSettings(colors)"))
+        assertEquals(KireiSettingsPage.ROOT, KireiBackPolicy.settingsParent(KireiSettingsPage.LANGUAGE))
+        assertTrue(functionBody(page, "LanguageSettings").contains("AppLanguage.supported.forEach"))
+        val row = functionBody(page, "LanguageChoiceRow")
+        assertTrue("the row is the radio button, the check only shows it", row.contains("role = Role.RadioButton"))
+        assertTrue(row.contains("trailing = if (selected) KireiRowTrailing.Check else KireiRowTrailing.None"))
+        assertTrue(row.contains("onClick = { AppLanguage.select(language) }"))
     }
 
     @Test
