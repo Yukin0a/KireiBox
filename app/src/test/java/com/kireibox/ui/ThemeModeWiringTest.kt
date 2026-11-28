@@ -77,7 +77,8 @@ class ThemeModeWiringTest {
         assertTrue(launcher.contains("AppearanceSettings.readThemeMode("))
         assertTrue(launcher.contains("ThemeModePolicy.isDark(launcherThemeMode(context), KireiThemeResolver.systemNight())"))
         assertTrue(launcher.contains("syncDefaultNightMode(newBase)"))
-        assertTrue(launcher.contains("super.attachBaseContext(wrapLauncherUiMode(newBase) ?: newBase)"))
+        assertTrue(launcher.contains("val base = AppLanguage.assignOnFirstLaunch(newBase)"))
+        assertTrue(launcher.contains("super.attachBaseContext(wrapLauncherUiMode(base) ?: base)"))
         val app = File(launcherSourceRoot(), "../yuki/yukihub/YukiHubApp.kt").readText()
         assertTrue(app.contains("KireiThemeResolver.appCompatNightMode(LauncherActivity.launcherThemeMode(this))"))
     }

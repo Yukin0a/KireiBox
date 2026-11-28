@@ -49,17 +49,17 @@ internal fun LauncherActivity.launchGame(game: Game) {
 }
 
 internal fun LauncherActivity.consumeDesktopGameIntent(source: Intent?) {
-    if (source?.action != DesktopGameShortcutFactory.ACTION_LAUNCH_GAME) return
+    if (source == null || !source.requestsGameLaunch()) return
     val gameId = source.getLongExtra(DesktopGameShortcutFactory.EXTRA_GAME_ID, -1L)
-    source.action = Intent.ACTION_MAIN
-    source.removeExtra(DesktopGameShortcutFactory.EXTRA_GAME_ID)
     if (gameId <= 0L) {
+        source.markGameLaunchHandled()
         showMessage("快捷方式已失效", "桌面快捷方式没有有效的游戏 ID。")
         return
     }
     lifecycleScope.launch(Dispatchers.IO) {
         val game = GameRepository(applicationContext).findById(gameId)
         withContext(Dispatchers.Main) {
+            source.markGameLaunchHandled()
             when {
                 game == null -> showMessage("快捷方式已失效", "游戏已不在 KireiBox 游戏库中。")
                 game.hidden -> showMessage("快捷方式已失效", "该游戏已从 KireiBox 游戏库隐藏。")
@@ -67,6 +67,13 @@ internal fun LauncherActivity.consumeDesktopGameIntent(source: Intent?) {
             }
         }
     }
+}
+
+private fun Intent.requestsGameLaunch(): Boolean = action == DesktopGameShortcutFactory.ACTION_LAUNCH_GAME
+
+private fun Intent.markGameLaunchHandled() {
+    action = Intent.ACTION_MAIN
+    removeExtra(DesktopGameShortcutFactory.EXTRA_GAME_ID)
 }
 
 internal fun LauncherActivity.pinGameShortcut(game: Game) {

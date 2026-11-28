@@ -85,6 +85,7 @@ internal fun SettingsSubPage(
     SettingsPageScaffold(SettingsHeaderSpec(settingsPageTitle(page), onBack = viewModel::navigateUpSettings, page = page), context, scroll) {
         when (page) {
             KireiSettingsPage.APPEARANCE -> AppearanceSettings(state, colors, viewModel)
+            KireiSettingsPage.LANGUAGE -> LanguageSettings(colors)
             KireiSettingsPage.LIBRARY_HUB -> PermissionSettings(state, colors, viewModel, actions)
             KireiSettingsPage.ENGINES -> EngineHubSettings(colors, viewModel)
             KireiSettingsPage.KRKR -> KrkrSettings(state, colors, viewModel, actions)
@@ -110,6 +111,7 @@ internal fun settingsPageTitle(page: KireiSettingsPage): String =
     when (page) {
         KireiSettingsPage.ROOT -> "设置"
         KireiSettingsPage.APPEARANCE -> "外观"
+        KireiSettingsPage.LANGUAGE -> "语言 / Language"
         KireiSettingsPage.LIBRARY_HUB -> "存储与权限"
         KireiSettingsPage.LIBRARY -> "扫描目录"
         KireiSettingsPage.COVERS -> "封面"

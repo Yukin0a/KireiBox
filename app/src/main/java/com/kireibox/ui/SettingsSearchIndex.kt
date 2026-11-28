@@ -107,6 +107,7 @@ internal object SettingsSearchIndex {
                 anchor = QUICK_SETUP_ANCHOR,
             ),
             page(KireiSettingsPage.APPEARANCE, "个性化", words("界面", "样式", "皮肤", "外观设置", "appearance", "ui", "look")),
+            page(KireiSettingsPage.LANGUAGE, "个性化", words("多语言", "界面语言", "翻译", "中文", "简体", "英文", "英语", "english", "chinese", "locale", "translation")),
             SettingsSearchEntry(
                 scanRoots,
                 at(KireiSettingsPage.LIBRARY, library, scanRoots),

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
@@ -252,6 +253,7 @@ internal fun settingsSearchSubtitle(
 internal fun settingsSearchPageVisual(page: KireiSettingsPage): Pair<ImageVector, KireiTileColor> =
     when (page) {
         KireiSettingsPage.APPEARANCE -> Icons.Rounded.Palette to KireiTileColor.PINK
+        KireiSettingsPage.LANGUAGE -> Icons.Rounded.Language to KireiTileColor.BLUE
         KireiSettingsPage.INTERFACE -> Icons.Rounded.Home to KireiTileColor.PURPLE
         KireiSettingsPage.LIBRARY_HUB, KireiSettingsPage.LIBRARY -> Icons.Rounded.GridView to KireiTileColor.BLUE
         KireiSettingsPage.COVERS -> Icons.Rounded.CollectionsBookmark to KireiTileColor.TEAL

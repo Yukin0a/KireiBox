@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Update
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.kireibox.app.AppLanguage
 import com.kireibox.designsystem.KireiColors
 import com.kireibox.designsystem.KireiSpacing
 import com.kireibox.designsystem.KireiTileColor
@@ -51,6 +53,7 @@ internal fun SettingsRootPage(context: SettingsPageContext) {
         remember {
             listOf(
                 KireiSettingsPage.APPEARANCE,
+                KireiSettingsPage.LANGUAGE,
                 KireiSettingsPage.COVERS,
                 KireiSettingsPage.ENGINES,
                 KireiSettingsPage.PERMISSIONS,
@@ -132,6 +135,13 @@ private fun SettingsPersonalGroup(
             SettingsCategoryRow(
                 KireiSettingsPage.APPEARANCE,
                 SettingsCategoryRowSpec(Icons.Rounded.Palette, "外观", null, KireiTileColor.PINK, value = state.settings?.themeMode?.displayName),
+                rows,
+            )
+        }
+        item {
+            SettingsCategoryRow(
+                KireiSettingsPage.LANGUAGE,
+                SettingsCategoryRowSpec(Icons.Rounded.Language, "语言 / Language", null, KireiTileColor.BLUE, value = AppLanguage.nativeName(shownAppLanguage())),
                 rows,
             )
         }
