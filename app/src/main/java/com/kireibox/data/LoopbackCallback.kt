@@ -93,7 +93,7 @@ internal object LoopbackCallback {
     fun reply(returnLink: String?): ByteArray {
         val ok = returnLink != null
         val body =
-            (if (ok) "授权结果已收到，正在返回 KireiBox…" else "无效的授权回调。").toByteArray(Charsets.UTF_8)
+            (if (ok) "授权结果已收到，正在返回 KireiBox…\n如果没有自动返回，请点左上角 × 关闭此页，登录会自动完成。" else "无效的授权回调。").toByteArray(Charsets.UTF_8)
         val head =
             buildString {
                 append(if (ok) "HTTP/1.1 302 Found\r\n" else "HTTP/1.1 400 Bad Request\r\n")

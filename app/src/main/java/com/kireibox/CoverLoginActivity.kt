@@ -29,6 +29,7 @@ import com.kireibox.data.CoverAccounts
 import com.kireibox.data.CoverOAuthConfig
 import com.kireibox.data.CoverProfileClaims
 import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.ForegroundGate
 import com.kireibox.data.LoopbackCallback
 import com.kireibox.data.YukiSettingsStore
 import com.kireibox.ui.common.AppleDesignTheme
@@ -36,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.openid.appauth.AppAuthConfiguration
+import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationManagementActivity
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
@@ -77,6 +79,10 @@ class CoverLoginActivity : ComponentActivity() {
         const val RETURN_GRACE_MS = 1_500L
 
         const val LOGIN_TIMEOUT_SECONDS = 300L
+
+        /** A token request that failed before reaching the server is retried this many times, a second apart. */
+        const val MAX_NETWORK_RETRIES = 3
+        const val NETWORK_RETRY_MS = 1_000L
     }
 
     private lateinit var source: CoverSourceMode
@@ -89,6 +95,10 @@ class CoverLoginActivity : ComponentActivity() {
 
     /** The one authorization code is exchanged once, whichever way it reaches the app first. */
     private val exchanging = AtomicBoolean(false)
+
+    /** Holds the code until this screen is in front, the only time the system lets the app use the network. */
+    private val gate = ForegroundGate<AuthorizationResponse>()
+    private var networkRetries = 0
 
     /** NextMoe: set once the loopback listener holds a valid callback; from then on the tab's own result is moot. */
     private val callbackAccepted = AtomicBoolean(false)
@@ -303,15 +313,34 @@ class CoverLoginActivity : ComponentActivity() {
         return callback
     }
 
+    /**
+     * Takes the code from whichever path delivered it first. The exchange itself waits for the foreground
+     * ([gate]): while the browser tab covers this screen Android blocks the app's network, so exchanging
+     * at once made every NextMoe login fail instantly and left the tab stranded on top.
+     */
     private fun exchange(response: AuthorizationResponse) {
-        if (finished.get() || !exchanging.compareAndSet(false, true)) return
+        if (finished.get() || exchanging.get()) return
         if (response.state != request.state || response.authorizationCode.isNullOrBlank()) {
             complete(false, "授权校验失败，请重新登录")
             return
         }
+        gate.offer(response)?.let(::startExchange)
+    }
+
+    private fun startExchange(response: AuthorizationResponse) {
+        if (finished.get() || !exchanging.compareAndSet(false, true)) return
         message = "正在安全保存授权…"
         service.performTokenRequest(response.createTokenExchangeRequest()) { token, error ->
             if (finished.get()) return@performTokenRequest
+            if (error != null && isNetworkError(error) && networkRetries++ < MAX_NETWORK_RETRIES) {
+                // The request never got through (the app went to the background mid-way): try again once it is in front.
+                exchanging.set(false)
+                lifecycleScope.launch {
+                    kotlinx.coroutines.delay(NETWORK_RETRY_MS)
+                    gate.offer(response)?.let(::startExchange)
+                }
+                return@performTokenRequest
+            }
             if (error != null || token == null) {
                 complete(false, "授权换码失败，请重新登录")
                 return@performTokenRequest
@@ -358,6 +387,19 @@ class CoverLoginActivity : ComponentActivity() {
             tokenConnections.forEach { runCatching { it.disconnect() } }
             tokenConnections.clear()
         }
+    }
+
+    private fun isNetworkError(error: AuthorizationException) =
+        error.type == AuthorizationException.TYPE_GENERAL_ERROR && error.code == AuthorizationException.GeneralErrors.NETWORK_ERROR.code
+
+    override fun onResume() {
+        super.onResume()
+        gate.setForeground(true)?.let(::startExchange)
+    }
+
+    override fun onPause() {
+        gate.setForeground(false)
+        super.onPause()
     }
 
     override fun onDestroy() {
