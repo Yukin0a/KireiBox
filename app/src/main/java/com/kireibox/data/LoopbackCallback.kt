@@ -67,8 +67,7 @@ internal object LoopbackCallback {
 
     /**
      * Where to send the browser once a valid [callback] was received: `scheme://oauth/nextmoe` carrying only
-     * the code and state (or the refusal). The app registers the scheme for AppAuth already, so the system
-     * browser hands straight back to KireiBox and closes its tab — no one has to leave the browser by hand.
+     * the code and state (or the refusal). Each package registers its own scheme for AppAuth.
      */
     fun returnLink(
         callback: String,
@@ -86,20 +85,37 @@ internal object LoopbackCallback {
         }.getOrNull()
 
     /**
-     * The reply to one loopback connection: a redirect into the app for a valid callback ([returnLink]), a 400
-     * for anything else. A redirect, not a page that navigates by script: browsers only open another app from
-     * a redirect that follows the user's own tap, and the tap on 授权 is exactly what led here.
+     * Keeps a return link visible when Android blocks the app from coming to the front on its own.
+     * A user tap gives the browser permission to launch the app.
      */
     fun reply(returnLink: String?): ByteArray {
-        val ok = returnLink != null
-        val body =
-            (if (ok) "授权结果已收到，正在返回 KireiBox…\n如果没有自动返回，请点左上角 × 关闭此页，登录会自动完成。" else "无效的授权回调。").toByteArray(Charsets.UTF_8)
+        val body = if (returnLink != null) {
+            val href = returnLink.replace("&", "&amp;")
+            """
+            <!doctype html><html lang="zh-CN">
+            <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>返回 KireiBox</title>
+            <style>
+            :root{color-scheme:light dark}
+            body{font:1rem system-ui,sans-serif;max-width:28rem;margin:12vh auto;padding:1.5rem}
+            a{display:inline-block;padding:.75rem 1rem;border:1px solid;border-radius:.6rem}
+            </style>
+            <h1>已收到 NextMoe 授权结果</h1>
+            <p>如果页面没有自动返回，请点下面的按钮继续。</p>
+            <p><a href="$href">返回 KireiBox</a></p>
+            <p>如果按钮无法打开应用，请关闭此浏览器页并回到 KireiBox。</p>
+            </html>
+            """.trimIndent()
+        } else {
+            "无效的授权回调。"
+        }.toByteArray(Charsets.UTF_8)
         val head =
             buildString {
-                append(if (ok) "HTTP/1.1 302 Found\r\n" else "HTTP/1.1 400 Bad Request\r\n")
-                if (returnLink != null) append("Location: ").append(returnLink).append("\r\n")
-                append("Content-Type: text/plain; charset=utf-8\r\n")
+                append(if (returnLink != null) "HTTP/1.1 200 OK\r\n" else "HTTP/1.1 400 Bad Request\r\n")
+                append(if (returnLink != null) "Content-Type: text/html; charset=utf-8\r\n" else "Content-Type: text/plain; charset=utf-8\r\n")
                 append("Cache-Control: no-store\r\n")
+                append("Referrer-Policy: no-referrer\r\n")
+                append("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'\r\n")
                 append("Content-Length: ").append(body.size).append("\r\n")
                 append("Connection: close\r\n\r\n")
             }

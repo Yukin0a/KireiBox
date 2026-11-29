@@ -72,12 +72,6 @@ class CoverLoginActivity : ComponentActivity() {
         /** Browsers may open several loopback connections at once (preconnects); queue them instead of refusing. */
         const val LOOPBACK_BACKLOG = 8
 
-        /** The scheme AppAuth already registers for this app (Hikarinagi's redirect uses it too). */
-        const val RETURN_SCHEME = "kireibox"
-
-        /** How long the browser gets to hand back through the app link before the app pops the tab itself. */
-        const val RETURN_GRACE_MS = 1_500L
-
         const val LOGIN_TIMEOUT_SECONDS = 300L
 
         /** A token request that failed before reaching the server is retried this many times, a second apart. */
@@ -234,19 +228,10 @@ class CoverLoginActivity : ComponentActivity() {
     ) {
         val uri = withContext(Dispatchers.IO) { awaitLoopback(listener, redirect) }
         if (finished.get()) return
-        // The reply sent the browser back through the app link, which closes its tab and returns here. Where
-        // that did not happen (a browser that blocks the redirect, a phone that keeps the tab on top), pop the
-        // tab ourselves. The exchange below never waits for either.
-        lifecycleScope.launch {
-            kotlinx.coroutines.delay(RETURN_GRACE_MS)
-            if (!finished.get() && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                runCatching { startActivity(AuthorizationManagementActivity.createResponseHandlingIntent(this@CoverLoginActivity, uri)) }
-            }
-        }
-        if (uri.getQueryParameter("error") != null) {
-            complete(false, "授权未完成，请重试")
-        } else {
-            exchange(AuthorizationResponse.Builder(request).fromUri(uri).build())
+        exchange(AuthorizationResponse.Builder(request).fromUri(uri).build())
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            // The browser also displays a return button when Android blocks this background launch.
+            runCatching { startActivity(AuthorizationManagementActivity.createResponseHandlingIntent(this, uri)) }
         }
     }
 
@@ -303,7 +288,7 @@ class CoverLoginActivity : ComponentActivity() {
                 return null
             }
         if (callback != null) callbackAccepted.set(true)
-        val reply = LoopbackCallback.reply(callback?.let { LoopbackCallback.returnLink(it, RETURN_SCHEME) })
+        val reply = LoopbackCallback.reply(callback?.let { LoopbackCallback.returnLink(it, packageName) })
         runCatching {
             connection.getOutputStream().apply {
                 write(reply)
@@ -320,11 +305,19 @@ class CoverLoginActivity : ComponentActivity() {
      */
     private fun exchange(response: AuthorizationResponse) {
         if (finished.get() || exchanging.get()) return
-        if (response.state != request.state || response.authorizationCode.isNullOrBlank()) {
+        if (response.state != request.state) {
             complete(false, "授权校验失败，请重新登录")
             return
         }
-        gate.offer(response)?.let(::startExchange)
+        gate.offer(response)?.let(::finishAuthorization)
+    }
+
+    private fun finishAuthorization(response: AuthorizationResponse) {
+        if (response.authorizationCode.isNullOrBlank()) {
+            complete(false, "授权未完成，请重试")
+        } else {
+            startExchange(response)
+        }
     }
 
     private fun startExchange(response: AuthorizationResponse) {
@@ -337,7 +330,7 @@ class CoverLoginActivity : ComponentActivity() {
                 exchanging.set(false)
                 lifecycleScope.launch {
                     kotlinx.coroutines.delay(NETWORK_RETRY_MS)
-                    gate.offer(response)?.let(::startExchange)
+                    gate.offer(response)?.let(::finishAuthorization)
                 }
                 return@performTokenRequest
             }
@@ -394,7 +387,7 @@ class CoverLoginActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        gate.setForeground(true)?.let(::startExchange)
+        gate.setForeground(true)?.let(::finishAuthorization)
     }
 
     override fun onPause() {

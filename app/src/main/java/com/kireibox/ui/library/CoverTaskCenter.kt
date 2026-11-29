@@ -241,7 +241,7 @@ internal fun CoverTaskPopup(
                 .border(KireiElevation.strokeWidth, colors.strokeStrong, KireiShapes.xl),
         ) {
             CoverTaskCenterContent(
-                model = CoverTaskCenterModel(queue, games, (metrics.maxHeightDp.dp - CoverTaskChromeHeight).coerceAtLeast(0.dp)),
+                model = CoverTaskCenterModel(queue, games),
                 listState = listState,
                 colors = colors,
                 actions =
@@ -278,11 +278,10 @@ internal fun CoverTaskBottomSheet(
     games: List<Game> = emptyList(),
 ) {
     // Shared KireiSheet look (handle, xl top corners, scrim token); the task list scrolls itself.
-    KireiSheet(colors, onClose, KireiSheetSpec(scrollable = false)) {
+    KireiSheet(colors, onClose, KireiSheetSpec(title = "封面任务", expanded = true, scrollable = false)) {
         ModalSystemBarVisibilityEffect(isDark = colors.isDark)
         CoverTaskCenterContent(
-            // No cap of its own: the list takes the room the sheet has (its peek, or the whole page it is pulled into).
-            model = CoverTaskCenterModel(queue, games, Dp.Infinity),
+            model = CoverTaskCenterModel(queue, games, inSheet = true),
             listState = listState,
             colors = colors,
             // The sheet closes by its handle, scrim and back: no close button of its own.
@@ -291,17 +290,10 @@ internal fun CoverTaskBottomSheet(
     }
 }
 
-/** Vertical room of the header row and the panel padding around the list, for the popover's list cap. */
-private val CoverTaskChromeHeight = 88.dp
-
-/**
- * What the task center shows: the queue, the games whose covers lead the rows, and how tall the list may
- * grow — [Dp.Infinity] for a sheet, whose list takes whatever room the peek or the full page gives it.
- */
 internal data class CoverTaskCenterModel(
     val queue: CoverQueueUiState,
     val games: List<Game>,
-    val listMaxHeight: Dp,
+    val inSheet: Boolean = false,
 )
 
 /** Everything a task row or the header can trigger; [onClose] is null where the container closes itself. */
@@ -330,8 +322,15 @@ internal fun CoverTaskCenterContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(KireiSpacing.xs),
         ) {
-            Text("封面任务", color = colors.text, style = AppleTypography.headlineMedium, modifier = Modifier.weight(1f).semantics { heading() })
-            Text("${(queue.aggregateProgress * 100).toInt()}%", color = colors.secondary, style = AppleTypography.numericMedium)
+            if (!model.inSheet) {
+                Text("封面任务", color = colors.text, style = AppleTypography.headlineMedium, modifier = Modifier.weight(1f).semantics { heading() })
+            }
+            Text(
+                "${(queue.aggregateProgress * 100).toInt()}%",
+                color = colors.secondary,
+                style = AppleTypography.numericMedium,
+                modifier = if (model.inSheet) Modifier.weight(1f) else Modifier,
+            )
             KireiButton(
                 if (running) "暂停" else "继续",
                 colors,
@@ -343,9 +342,7 @@ internal fun CoverTaskCenterContent(
             }
         }
         LazyColumn(
-            Modifier.fillMaxWidth().then(
-                if (model.listMaxHeight == Dp.Infinity) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = model.listMaxHeight),
-            ),
+            Modifier.fillMaxWidth().weight(1f, fill = model.inSheet),
             state = listState,
             contentPadding = PaddingValues(horizontal = KireiSpacing.md),
         ) {

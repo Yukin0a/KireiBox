@@ -480,6 +480,7 @@ final class KireiGuideSheet extends FrameLayout {
             if (i % 2 == 0) {
                 row = new LinearLayout(getContext());
                 row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setBaselineAligned(false);
                 content.addView(row, wrapRow(i == 0 ? 0 : 10, 0));
             }
             GuideModel.Route route = routes.get(i);
@@ -490,15 +491,13 @@ final class KireiGuideSheet extends FrameLayout {
             });
             pressable(card);
             stagger(card);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i % 2 == 1) lp.leftMargin = px(10);
             row.addView(card, lp);
         }
         if (routes.size() % 2 == 1 && row != null) {
-            // Fills the row's height like the cards beside it. A spacer of fixed height made the row "not all
-            // match-parent", and a wrap-content row then ignores its match-parent cards when it measures itself:
-            // with an odd number of endings the last row collapsed to the spacer's 1 px and the card vanished.
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            // Reserve the second column's width. The actual card determines the row's height.
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 0, 1f);
             lp.leftMargin = px(10);
             row.addView(new View(getContext()), lp);
         }
@@ -530,7 +529,7 @@ final class KireiGuideSheet extends FrameLayout {
         card.addView(name, nameLp);
         List<GuideFlow.Block> blocks = GuideFlow.build(w, route);
         TextView count = label(12f, palette.subText, false);
-        count.setText(choiceLine(choiceCount(blocks)));
+        count.setText(choiceLine(route, choiceCount(blocks)));
         LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         countLp.topMargin = px(6);
         card.addView(count, countLp);
@@ -565,8 +564,12 @@ final class KireiGuideSheet extends FrameLayout {
         return "结局";
     }
 
-    private static String choiceLine(int choices) {
-        return choices == 0 ? "不用选选项，照常推进就到" : "照着选 " + choices + " 个选项";
+    private static String choiceLine(GuideModel.Route route, int choices) {
+        if (choices > 0) return "照着选 " + choices + " 个选项";
+        for (GuideModel.Step step : route.steps) {
+            if (step.kind == GuideModel.Kind.REQ) return "达成前置条件后进入，无需选择";
+        }
+        return "不用选选项，照常推进就到";
     }
 
     /** Every page under the search bar says the same thing on top: 攻略 and the matched work. */
@@ -603,7 +606,7 @@ final class KireiGuideSheet extends FrameLayout {
         TextView endingChip = label(12f, palette.text, true);
         endingChip.setText(route.name.primary());
         endingChip.setPadding(px(10), px(4), px(10), px(4));
-        content.addView(hero(w, key, 60, choiceLine(choices), endingChip), wrapRow(0, 14));
+        content.addView(hero(w, key, 60, choiceLine(route, choices), endingChip), wrapRow(0, 14));
 
         KireiGuideFlowView flow = new KireiGuideFlowView(getContext(), palette);
         flow.setBlocks(blocks);

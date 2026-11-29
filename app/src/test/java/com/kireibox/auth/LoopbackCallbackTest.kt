@@ -56,11 +56,12 @@ class LoopbackCallbackTest {
         assertNull(LoopbackCallback.returnLink("not a uri", "kireibox"))
     }
 
-    @Test fun theReplyIsARedirectIntoTheAppForAValidCallbackAndA400ForAnythingElse() {
-        val link = "kireibox://oauth/nextmoe?code=c&state=s"
+    @Test fun theReplyProvidesAnAppLinkForAValidCallbackAndA400ForAnythingElse() {
+        val link = "com.kireibox.app.debug://oauth/nextmoe?code=c&state=s"
         val ok = LoopbackCallback.reply(link).decodeToString()
-        assertEquals("HTTP/1.1 302 Found", ok.lineSequence().first())
-        assertTrue(ok.contains("\r\nLocation: $link\r\n"))
+        assertEquals("HTTP/1.1 200 OK", ok.lineSequence().first())
+        assertTrue(ok.contains("""href="${link.replace("&", "&amp;")}">返回 KireiBox</a>"""))
+        assertTrue(ok.contains("Referrer-Policy: no-referrer"))
         assertTrue(ok.contains("Connection: close"))
         val head = ok.substringBefore("\r\n\r\n")
         val body = ok.substringAfter("\r\n\r\n")

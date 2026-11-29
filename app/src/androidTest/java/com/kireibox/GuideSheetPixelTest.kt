@@ -32,6 +32,31 @@ class GuideSheetPixelTest {
 
     @Test fun senren() = walk("15", "千恋＊万花", "鞍马小春", "朝武芳乃", tag = "senren")
 
+    @Test fun atriShowsTheOddEndingAndItsUnlockCondition() {
+        ActivityScenario.launch(LauncherActivity::class.java).use { scenario ->
+            lateinit var overlay: KireiOverlay
+            scenario.onActivity { activity ->
+                activity.intent = Intent(activity.intent).putExtra(KireiOverlay.EXTRA_GUIDE_NEXTMOE, "12")
+                overlay = KireiOverlay.attach(activity, null, FakeHost("ATRI -My Dear Moments-"), true)
+                overlay.show()
+                call(overlay, "open")
+                call(overlay, "openGuide")
+            }
+            val sheet = field(overlay, "guide") as ViewGroup
+            assertTrue(waitFor { findCell(sheet, "亚托莉") != null })
+            scenario.onActivity { findCell(sheet, "亚托莉")!!.performClick() }
+            assertTrue("all three endings must have a measurable card", waitFor {
+                listOf("END1", "BADEND", "TRUE END").all { (findText(sheet, it)?.height ?: 0) > 1 }
+            })
+            assertTrue("TRUE END must explain the prior clears", waitFor {
+                findText(sheet, "END1和BADEND后从标题画面") != null
+            })
+            scenario.onActivity { scrollOf(sheet)?.fullScroll(View.FOCUS_DOWN) }
+            shot("atri-three-endings")
+            scenario.onActivity { overlay.detach() }
+        }
+    }
+
     private fun walk(
         nextmoeId: String,
         title: String,
