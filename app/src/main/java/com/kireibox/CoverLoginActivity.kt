@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -22,7 +23,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kireibox.data.AppearanceSettings
 import com.kireibox.data.CoverAccounts
@@ -33,6 +33,7 @@ import com.kireibox.data.ForegroundGate
 import com.kireibox.data.LoopbackCallback
 import com.kireibox.data.YukiSettingsStore
 import com.kireibox.ui.common.AppleDesignTheme
+import com.yuki.yukihub.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,11 +45,14 @@ import net.openid.appauth.AuthorizationService
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.ResponseTypeValues
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetAddress
+import java.net.NoRouteToHostException
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -93,9 +97,10 @@ class CoverLoginActivity : ComponentActivity() {
     /** The one authorization code is exchanged once, whichever way it reaches the app first. */
     private val exchanging = AtomicBoolean(false)
 
-    /** Holds the code until this screen is in front, the only time the system lets the app use the network. */
-    private val gate = ForegroundGate<AuthorizationResponse>()
+    /** Holds the result or a network retry until the browser hands back to this screen. */
+    private val gate = ForegroundGate<() -> Unit>()
     private var networkRetries = 0
+    private var authorizationSettled = false
 
     /** Validated NextMoe callback, also used to render the manual return page for this session. */
     private val loopbackResult = AtomicReference<String?>(null)
@@ -117,8 +122,8 @@ class CoverLoginActivity : ComponentActivity() {
     private var message by mutableStateOf("正在打开官方授权页面…")
     private val browserResult =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val data = result.data
-            val response = data?.let(AuthorizationResponse::fromIntent)
+            if (finished.get() || !::source.isInitialized) return@registerForActivityResult
+            val response = if (source == CoverSourceMode.NEXTMOE) null else result.data?.let(AuthorizationResponse::fromIntent)
             when {
                 // Hikarinagi returns the code through AppAuth. NextMoe's code stays in the loopback listener.
                 response != null -> exchange(response)
@@ -188,9 +193,7 @@ class CoverLoginActivity : ComponentActivity() {
                         ?: Uri.parse("kireibox://oauth/hikarinagi")
                 request = authorizationRequest(id, redirect)
                 message = "请在系统浏览器完成登录和授权，完成后会自动返回 KireiBox。取消不会影响游戏库。"
-                // Both sources open in a Custom Tab inside this task (AppAuth falls back to the default
-                // browser): still the system browser, never a WebView, and closing it cancels.
-                browserResult.launch(service.getAuthorizationRequestIntent(request))
+                browserResult.launch(browserIntent())
                 if (listener != null) finishLoopback(listener, redirect)
             } catch (_: kotlinx.coroutines.CancellationException) {
                 socket?.close()
@@ -202,7 +205,19 @@ class CoverLoginActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             kotlinx.coroutines.delay(300_000)
-            complete(false, "授权已超时，请重新登录")
+            if (!authorizationSettled) complete(false, "授权已超时，请重新登录")
+        }
+    }
+
+    private fun browserIntent(): Intent {
+        val browser = service.browserDescriptor
+        if (source != CoverSourceMode.NEXTMOE || browser?.useCustomTab != true) {
+            return service.getAuthorizationRequestIntent(request)
+        }
+        // The loopback listener owns this result, so the Custom Tab can sit directly above this activity.
+        return service.createCustomTabsIntentBuilder().build().intent.apply {
+            data = request.toUri()
+            setPackage(browser.packageName)
         }
     }
 
@@ -244,7 +259,7 @@ class CoverLoginActivity : ComponentActivity() {
     }
 
     private fun requestNativeReturn() {
-        if (!finished.get() && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        if (!finished.get() && !gate.isForeground() &&
             nativeReturnRequested.compareAndSet(false, true)
         ) {
             val resume = Intent(this, CoverLoginActivity::class.java)
@@ -332,44 +347,42 @@ class CoverLoginActivity : ComponentActivity() {
         return firstCallback
     }
 
-    /**
-     * Takes the code from whichever path delivered it first. The exchange itself waits for the foreground
-     * ([gate]): while the browser tab covers this screen Android blocks the app's network, so exchanging
-     * at once made every NextMoe login fail instantly and left the tab stranded on top.
-     */
+    /** NextMoe can exchange while the browser hands back. The foreground gate still handles restricted networks. */
     private fun exchange(response: AuthorizationResponse) {
         if (finished.get() || exchanging.get()) return
         if (response.state != request.state) {
             complete(false, "授权校验失败，请重新登录")
             return
         }
-        gate.offer(response)?.let(::finishAuthorization)
-    }
-
-    private fun finishAuthorization(response: AuthorizationResponse) {
-        if (response.authorizationCode.isNullOrBlank()) {
-            complete(false, "授权未完成，请重试")
-        } else {
-            startExchange(response)
+        when {
+            response.authorizationCode.isNullOrBlank() -> deliverResult(false, "授权未完成，请重试")
+            source == CoverSourceMode.NEXTMOE -> startExchange(response)
+            else -> whenForeground { startExchange(response) }
         }
     }
 
     private fun startExchange(response: AuthorizationResponse) {
         if (finished.get() || !exchanging.compareAndSet(false, true)) return
-        message = "正在安全保存授权…"
+        val inForeground = gate.isForeground()
+        debugNextMoe("交换令牌，foreground=$inForeground")
+        message = "正在完成授权…"
         service.performTokenRequest(response.createTokenExchangeRequest()) { token, error ->
             if (finished.get()) return@performTokenRequest
-            if (error != null && isNetworkError(error) && networkRetries++ < MAX_NETWORK_RETRIES) {
-                // The request never got through (the app went to the background mid-way): try again once it is in front.
+            if (error != null && canRetryExchange(error) && networkRetries++ < MAX_NETWORK_RETRIES) {
                 exchanging.set(false)
-                lifecycleScope.launch {
-                    kotlinx.coroutines.delay(NETWORK_RETRY_MS)
-                    gate.offer(response)?.let(::finishAuthorization)
+                if (!inForeground && source == CoverSourceMode.NEXTMOE) {
+                    debugNextMoe("连接未建立，等待回到前台重试")
+                    whenForeground { startExchange(response) }
+                } else {
+                    lifecycleScope.launch {
+                        kotlinx.coroutines.delay(NETWORK_RETRY_MS)
+                        whenForeground { startExchange(response) }
+                    }
                 }
                 return@performTokenRequest
             }
             if (error != null || token == null) {
-                complete(false, "授权换码失败，请重新登录")
+                deliverResult(false, "授权换码失败，请重新登录")
                 return@performTokenRequest
             }
             // AppAuth delivers on the main thread. Keep the short encrypted commit in this
@@ -387,11 +400,26 @@ class CoverLoginActivity : ComponentActivity() {
                     profile.accountId,
                     profile.avatarUrl,
                 )
-                complete(true, "${source.label} 已连接")
+                deliverResult(true, "${source.label} 已连接")
             } catch (_: Exception) {
-                complete(false, "无法安全保存授权，请重试")
+                deliverResult(false, "无法安全保存授权，请重试")
             }
         }
+    }
+
+    private fun deliverResult(success: Boolean, text: String) {
+        authorizationSettled = true
+        debugNextMoe("授权结果已就绪，success=$success")
+        // Keep the return page available until the user is back, including when the result is already saved.
+        whenForeground { complete(success, text) }
+    }
+
+    private fun whenForeground(action: () -> Unit) {
+        gate.offer(action)?.invoke()
+    }
+
+    private fun debugNextMoe(message: String) {
+        if (BuildConfig.DEBUG && source == CoverSourceMode.NEXTMOE) Log.d("KireiCoverLogin", message)
     }
 
     private fun complete(
@@ -416,12 +444,20 @@ class CoverLoginActivity : ComponentActivity() {
         }
     }
 
-    private fun isNetworkError(error: AuthorizationException) =
-        error.type == AuthorizationException.TYPE_GENERAL_ERROR && error.code == AuthorizationException.GeneralErrors.NETWORK_ERROR.code
+    private fun canRetryExchange(error: AuthorizationException): Boolean {
+        if (error.type != AuthorizationException.TYPE_GENERAL_ERROR || error.code != AuthorizationException.GeneralErrors.NETWORK_ERROR.code) {
+            return false
+        }
+        // A failed read could follow a successful redemption. NextMoe's code is single-use.
+        return source != CoverSourceMode.NEXTMOE || when (error.cause) {
+            is UnknownHostException, is NoRouteToHostException, is ConnectException -> true
+            else -> false
+        }
+    }
 
     override fun onResume() {
         super.onResume()
-        gate.setForeground(true)?.let(::finishAuthorization)
+        gate.setForeground(true)?.invoke()
     }
 
     override fun onPause() {

@@ -2,7 +2,9 @@ package com.kireibox.auth
 
 import com.kireibox.data.ForegroundGate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ForegroundGateTest {
@@ -29,9 +31,12 @@ class ForegroundGateTest {
 
     @Test fun aRetryIsHeldUntilTheNextForeground() {
         val gate = ForegroundGate<String>()
+        assertFalse(gate.isForeground())
         gate.setForeground(true)
+        assertTrue(gate.isForeground())
         assertEquals("code", gate.offer("code"))
         gate.setForeground(false)
+        assertFalse(gate.isForeground())
         assertNull(gate.offer("code"))
         assertEquals("code", gate.setForeground(true))
     }

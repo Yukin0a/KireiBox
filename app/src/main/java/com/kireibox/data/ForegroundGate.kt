@@ -3,13 +3,15 @@ package com.kireibox.data
 /**
  * Holds one value until the screen is in the foreground, then hands it over exactly once.
  *
- * The OAuth code exchange needs the network, and Android blocks the network of a backgrounded app (the
- * DNS lookup fails at once, `blocked=APP_BACKGROUND`). While the browser tab covers the login screen the
- * app *is* backgrounded, so a code that arrives then must wait until the tab hands back.
+ * OAuth uses this for returning an activity result and for retrying a connection if Android
+ * restricts networking while the browser covers the app.
  */
 internal class ForegroundGate<T : Any> {
     private var pending: T? = null
     private var foreground = false
+
+    @Synchronized
+    fun isForeground(): Boolean = foreground
 
     /** Offers [value]; returns it right away when in the foreground, otherwise keeps it for [setForeground]. */
     @Synchronized
