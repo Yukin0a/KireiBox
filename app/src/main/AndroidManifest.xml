@@ -42,9 +42,11 @@
 
         <activity android:name="com.kireibox.CoverLoginActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
 
-        <activity android:name="net.openid.appauth.RedirectUriReceiverActivity"
+        <activity-alias android:name="com.kireibox.auth.NextMoeBrowserReturn"
+            android:targetActivity="com.kireibox.CoverLoginActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -52,7 +54,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${applicationId}" android:host="oauth" android:path="/nextmoe" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

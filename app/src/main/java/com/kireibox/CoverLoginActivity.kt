@@ -38,7 +38,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.openid.appauth.AppAuthConfiguration
 import net.openid.appauth.AuthorizationException
-import net.openid.appauth.AuthorizationManagementActivity
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
@@ -49,10 +48,12 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /** A foreground-owned login session. A killed process starts again instead of replaying a code. */
@@ -73,6 +74,8 @@ class CoverLoginActivity : ComponentActivity() {
         const val LOOPBACK_BACKLOG = 8
 
         const val LOGIN_TIMEOUT_SECONDS = 300L
+        val CHROME_PACKAGES = setOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary")
+        val LOGIN_COMPONENTS = setOf(CoverLoginActivity::class.java.name, "com.kireibox.auth.CoverLoginActivity")
 
         /** A token request that failed before reaching the server is retried this many times, a second apart. */
         const val MAX_NETWORK_RETRIES = 3
@@ -94,8 +97,9 @@ class CoverLoginActivity : ComponentActivity() {
     private val gate = ForegroundGate<AuthorizationResponse>()
     private var networkRetries = 0
 
-    /** NextMoe: set once the loopback listener holds a valid callback; from then on the tab's own result is moot. */
-    private val callbackAccepted = AtomicBoolean(false)
+    /** Validated NextMoe callback, also used to render the manual return page for this session. */
+    private val loopbackResult = AtomicReference<String?>(null)
+    private val nativeReturnRequested = AtomicBoolean(false)
     private val tokenConnections = mutableSetOf<java.net.HttpURLConnection>()
     private val connectionBuilder =
         net.openid.appauth.connectivity.ConnectionBuilder { uri ->
@@ -116,16 +120,21 @@ class CoverLoginActivity : ComponentActivity() {
             val data = result.data
             val response = data?.let(AuthorizationResponse::fromIntent)
             when {
-                // The app link brought the code back (and exchange() ignores it if the loopback already did).
+                // Hikarinagi returns the code through AppAuth. NextMoe's code stays in the loopback listener.
                 response != null -> exchange(response)
-                // A NextMoe tab closes as "cancelled" when the user returns by hand after the callback arrived.
-                callbackAccepted.get() -> Unit
+                // Clearing the NextMoe tab returns "cancelled" after its loopback callback has arrived.
+                loopbackResult.get() != null -> Unit
                 else -> complete(false, "授权已取消，请返回重试")
             }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The public browser alias can only resume the existing session. A cold return cannot start one.
+        if (intent.component?.className !in LOGIN_COMPONENTS) {
+            finish()
+            return
+        }
         source = CoverSourceMode.selected(intent.getStringExtra("source"))
         service = AuthorizationService(this, AppAuthConfiguration.Builder().setConnectionBuilder(connectionBuilder).build())
         onBackPressedDispatcher.addCallback(
@@ -226,12 +235,21 @@ class CoverLoginActivity : ComponentActivity() {
         listener: ServerSocket,
         redirect: Uri
     ) {
-        val uri = withContext(Dispatchers.IO) { awaitLoopback(listener, redirect) }
+        val preferBrowserReturn = service.browserDescriptor?.packageName in CHROME_PACKAGES
+        val uri = withContext(Dispatchers.IO) { awaitLoopback(listener, redirect, preferBrowserReturn) }
         if (finished.get()) return
         exchange(AuthorizationResponse.Builder(request).fromUri(uri).build())
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            // The browser also displays a return button when Android blocks this background launch.
-            runCatching { startActivity(AuthorizationManagementActivity.createResponseHandlingIntent(this, uri)) }
+        // On Chrome, only a request for the fallback page signals that the browser did not open the app.
+        if (!preferBrowserReturn) requestNativeReturn()
+    }
+
+    private fun requestNativeReturn() {
+        if (!finished.get() && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            nativeReturnRequested.compareAndSet(false, true)
+        ) {
+            val resume = Intent(this, CoverLoginActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            runCatching { startActivity(resume) }
         }
     }
 
@@ -242,17 +260,23 @@ class CoverLoginActivity : ComponentActivity() {
      */
     private fun awaitLoopback(
         listener: ServerSocket,
-        redirect: Uri
+        redirect: Uri,
+        preferBrowserReturn: Boolean,
     ): Uri {
         val callback = CompletableFuture<Uri>()
+        val returnPage = LoopbackCallback.returnPageUrl(redirect.toString(), checkNotNull(request.state))
         thread(isDaemon = true, name = "kirei-loopback-accept") {
             try {
-                while (!finished.get() && !callback.isDone) {
+                // Keep the page available for Chrome's fallback until the login activity is done.
+                while (!finished.get()) {
                     val connection = listener.accept()
                     thread(isDaemon = true, name = "kirei-loopback-conn") {
                         connections += connection
-                        connection.use { answer(it, redirect)?.let { line -> callback.complete(Uri.parse(line)) } }
-                        connections -= connection
+                        try {
+                            connection.use { answer(it, redirect, returnPage, preferBrowserReturn)?.let { uri -> callback.complete(Uri.parse(uri)) } }
+                        } finally {
+                            connections -= connection
+                        }
                     }
                 }
             } catch (error: IOException) {
@@ -260,8 +284,8 @@ class CoverLoginActivity : ComponentActivity() {
             }
         }
         val outcome = runCatching { callback.get(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
-        runCatching { listener.close() }
         return outcome.getOrElse { error ->
+            runCatching { listener.close() }
             throw when {
                 finished.get() -> java.util.concurrent.CancellationException()
                 error is java.util.concurrent.TimeoutException -> SocketTimeoutException()
@@ -277,25 +301,35 @@ class CoverLoginActivity : ComponentActivity() {
      */
     private fun answer(
         connection: Socket,
-        redirect: Uri
+        redirect: Uri,
+        returnPage: URI,
+        preferBrowserReturn: Boolean,
     ): String? {
-        val callback =
+        val line =
             try {
                 connection.soTimeout = 3000
-                LoopbackCallback.readRequestLine(connection.getInputStream().buffered())
-                    ?.let { LoopbackCallback.parse(it, redirect.toString(), request.state) }
+                LoopbackCallback.readRequestLine(connection.getInputStream().buffered()) ?: return null
             } catch (_: IOException) {
                 return null
             }
-        if (callback != null) callbackAccepted.set(true)
-        val reply = LoopbackCallback.reply(callback?.let { LoopbackCallback.returnLink(it, packageName) })
+        val callback = LoopbackCallback.parse(line, redirect.toString(), request.state)
+        val firstCallback = callback?.takeIf { loopbackResult.compareAndSet(null, it) }
+        val fallback = if (LoopbackCallback.isReturnPageRequest(line, returnPage)) loopbackResult.get() else null
+        val validReturn = (callback != null && callback == loopbackResult.get()) || fallback != null
+        val returnLink = LoopbackCallback.returnLink(packageName).takeIf { validReturn }
+        val reply = if (preferBrowserReturn && firstCallback != null && returnLink != null) {
+            LoopbackCallback.redirectReply(packageName, returnPage)
+        } else {
+            LoopbackCallback.reply(returnLink)
+        }
         runCatching {
             connection.getOutputStream().apply {
                 write(reply)
                 flush()
             }
         }
-        return callback
+        if (fallback != null) lifecycleScope.launch { requestNativeReturn() }
+        return firstCallback
     }
 
     /**
@@ -398,7 +432,7 @@ class CoverLoginActivity : ComponentActivity() {
     override fun onDestroy() {
         finished.set(true)
         closeConnections()
-        service.dispose()
+        if (::service.isInitialized) service.dispose()
         super.onDestroy()
     }
 }

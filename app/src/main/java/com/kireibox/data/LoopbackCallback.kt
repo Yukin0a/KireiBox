@@ -62,27 +62,30 @@ internal object LoopbackCallback {
             target.toString()
         }.getOrNull()
 
-    /** The only parameters a callback hands on: the code and state to exchange, or the refusal. */
-    private val forwarded = listOf("code", "state", "error", "error_description")
+    private const val RETURN_TARGET = "oauth/nextmoe"
+
+    /** The app keeps the authorization code in the listener. The link only brings it to the foreground. */
+    fun returnLink(packageName: String): String = "$packageName://$RETURN_TARGET"
+
+    fun returnPageUrl(redirect: String, state: String): URI =
+        URI(redirect).resolve("/return?state=${URLEncoder.encode(state, "UTF-8")}")
+
+    fun isReturnPageRequest(line: String, page: URI): Boolean =
+        line == "GET ${page.rawPath}?${page.rawQuery} HTTP/1.1" ||
+            line == "GET ${page.rawPath}?${page.rawQuery} HTTP/1.0"
 
     /**
-     * Where to send the browser once a valid [callback] was received: `scheme://oauth/nextmoe` carrying only
-     * the code and state (or the refusal). Each package registers its own scheme for AppAuth.
+     * Chrome can close its tab from the provider's redirect chain, even when Android restricts
+     * the app's own background launch. If Chrome declines the launch, it opens our return page.
      */
-    fun returnLink(
-        callback: String,
-        scheme: String,
-    ): String? =
-        runCatching {
-            val fields =
-                URI(callback).rawQuery.split('&').associate {
-                    val pair = it.split('=', limit = 2)
-                    URLDecoder.decode(pair[0], "UTF-8") to URLDecoder.decode(pair.getOrElse(1) { "" }, "UTF-8")
-                }
-            val kept = forwarded.mapNotNull { key -> fields[key]?.let { "$key=${URLEncoder.encode(it, "UTF-8")}" } }
-            require(kept.isNotEmpty())
-            "$scheme://oauth/nextmoe?${kept.joinToString("&")}"
-        }.getOrNull()
+    fun redirectReply(packageName: String, returnPage: URI): ByteArray {
+        val fallback = URLEncoder.encode(returnPage.toString(), "UTF-8")
+        val location = "intent://$RETURN_TARGET#Intent;scheme=$packageName;package=$packageName;S.browser_fallback_url=$fallback;end"
+        return (
+            "HTTP/1.1 302 Found\r\nLocation: $location\r\n" +
+                "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ).toByteArray(Charsets.UTF_8)
+    }
 
     /**
      * Keeps a return link visible when Android blocks the app from coming to the front on its own.

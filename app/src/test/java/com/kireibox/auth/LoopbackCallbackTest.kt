@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.net.URLDecoder
 
 class LoopbackCallbackTest {
     private val redirect = "http://127.0.0.1:54321/callback"
@@ -44,23 +45,12 @@ class LoopbackCallbackTest {
         assertEquals("GET / HTTP/1.1", LoopbackCallback.readRequestLine(ByteArrayInputStream("GET / HTTP/1.1\nHost: x\n".toByteArray())))
     }
 
-    @Test fun aValidCallbackSendsTheBrowserBackIntoTheAppWithOnlyTheCodeAndState() {
-        val callback = "$redirect?state=expected&code=a%2Bb%3D&iss=https%3A%2F%2Fevil.example&extra=1"
-        val link = LoopbackCallback.returnLink(callback, "kireibox")
-        assertEquals("kireibox://oauth/nextmoe?code=a%2Bb%3D&state=expected", link)
-        assertEquals(
-            "kireibox://oauth/nextmoe?state=expected&error=access_denied".split('?')[0],
-            LoopbackCallback.returnLink("$redirect?state=expected&error=access_denied", "kireibox")!!.split('?')[0],
-        )
-        assertNull("nothing to hand on", LoopbackCallback.returnLink("$redirect?iss=x", "kireibox"))
-        assertNull(LoopbackCallback.returnLink("not a uri", "kireibox"))
-    }
-
     @Test fun theReplyProvidesAnAppLinkForAValidCallbackAndA400ForAnythingElse() {
-        val link = "com.kireibox.app.debug://oauth/nextmoe?code=c&state=s"
+        val link = LoopbackCallback.returnLink("com.kireibox.app.debug")
+        assertEquals("com.kireibox.app.debug://oauth/nextmoe", link)
         val ok = LoopbackCallback.reply(link).decodeToString()
         assertEquals("HTTP/1.1 200 OK", ok.lineSequence().first())
-        assertTrue(ok.contains("""href="${link.replace("&", "&amp;")}">返回 KireiBox</a>"""))
+        assertTrue(ok.contains("""href="$link">返回 KireiBox</a>"""))
         assertTrue(ok.contains("Referrer-Policy: no-referrer"))
         assertTrue(ok.contains("Connection: close"))
         val head = ok.substringBefore("\r\n\r\n")
@@ -69,5 +59,20 @@ class LoopbackCallbackTest {
         val bad = LoopbackCallback.reply(null).decodeToString()
         assertEquals("HTTP/1.1 400 Bad Request", bad.lineSequence().first())
         assertFalse(bad.contains("Location:"))
+    }
+
+    @Test fun chromeReturnsDirectlyToTheCorrectPackageWithAStateBoundFallback() {
+        val app = "com.kireibox.app.debug"
+        val page = LoopbackCallback.returnPageUrl(redirect, "s")
+        val reply = LoopbackCallback.redirectReply(app, page).decodeToString()
+        assertEquals("HTTP/1.1 302 Found", reply.lineSequence().first())
+        val location = reply.lineSequence().first { it.startsWith("Location: ") }
+        assertTrue(location.startsWith("Location: intent://oauth/nextmoe#Intent;scheme=$app;package=$app;"))
+        val fallback = location.substringAfter("S.browser_fallback_url=").substringBefore(";end")
+        assertEquals("http://127.0.0.1:54321/return?state=s", URLDecoder.decode(fallback, "UTF-8"))
+        assertTrue(LoopbackCallback.isReturnPageRequest("GET /return?state=s HTTP/1.1", page))
+        assertFalse(LoopbackCallback.isReturnPageRequest("GET /return?state=other HTTP/1.1", page))
+        assertFalse(LoopbackCallback.isReturnPageRequest("POST /return?state=s HTTP/1.1", page))
+        assertFalse(LoopbackCallback.isReturnPageRequest("GET /return HTTP/1.1", page))
     }
 }
