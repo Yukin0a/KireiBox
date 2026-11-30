@@ -71,12 +71,15 @@ object CoverWorkEvidence {
             val representative =
                 group.minByOrNull { CoverSourcePriority.rank(it.first) }?.second?.metadata
                     ?: group.first().second.metadata
+            val title = group.map { TitleMatchScorer.coverTitleScore(query, it.second.metadata) }
+                .maxWith(compareBy<TitleMatchScorer.EpisodeAdjustment> { !it.conflict }.thenBy { it.score })
             WorkMatch(
                 metadata = representative,
                 sources = group.map { it.first }.distinct(),
                 bestRank = group.mapNotNull { it.second.sourceRank.takeIf { rank -> rank > 0 } }.minOrNull() ?: 0,
-                lexicalScore = group.maxOf { lexicalScore(query, it.second.metadata) },
+                lexicalScore = title.score,
                 linkedById = members.any { anchorLinked[it] },
+                episodeConflict = title.conflict,
             )
         }
     }
@@ -96,15 +99,6 @@ object CoverWorkEvidence {
         strict: Boolean = false,
     ): Boolean = evaluate(candidates, query, strict).autoBind
 
-    /** Best score of [query] across a work's primary titles and aliases. */
-    @JvmStatic
-    fun lexicalScore(
-        query: String,
-        metadata: VnMetadata,
-    ): Double =
-        (listOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle) + metadata.titleAliases)
-            .maxOfOrNull { TitleMatchScorer.score(query, it) } ?: 0.0
-
     private fun anchors(
         source: CoverSourceMode,
         metadata: VnMetadata,
@@ -121,8 +115,7 @@ object CoverWorkEvidence {
 
     private fun titleKeys(metadata: VnMetadata): List<String> =
         sequenceOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle)
-            .map { TitleMatchScorer.normalize(it) }
-            .filter { it.length >= 2 }
+            .mapNotNull(TitleMatchScorer::coverIdentityKey)
             .distinct()
             .toList()
 

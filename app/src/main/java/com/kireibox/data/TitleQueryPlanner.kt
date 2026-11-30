@@ -48,13 +48,15 @@ object TitleQueryPlanner {
             """(?ix)(?:AI\s*翻译|机翻|汉化(?:版|补丁)?|中文(?:版|补丁)?|日文版|体验版|备份|副本|原版|原始版|FHD|HD版|(?<![\p{L}\p{N}])(?:trial|demo|patch|complete)(?![\p{L}\p{N}]))""",
         )
     private val leadingReleaseTags = Regex("""^(?:\s*[\[【〔][^\[\]【】〔〕]{1,48}[\]】〕]\s*)+(?=[^\s\[\]【】〔〕])""")
+    private val leadingParenthesizedReleaseTags =
+        Regex("""(?i)^(?:\s*\(\s*(?:v(?:er\.?)?\s*\d+(?:\.\d+)*|rj\d+|cn|zh|jp|ja|en|$ENGINE_TAG)\s*\)\s*)+(?=\S)""")
     private val leadingWrappers = Regex("""^[\[\]【】（()）\s+_-]+""")
     private val whitespace = Regex("""\s+""")
     private val emptyBracketBlock = Regex("""[\[【（(〔「]\s*[\]】）)〕」]""")
     private val cjkRun = Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]{2,}""")
     private val cjkSentencePunctuation = Regex("""[？?！!。，,、；;：:]""")
     private val latinRun = Regex("""[A-Za-z0-9]+(?:[\s._'!+\-]+[A-Za-z0-9]+)*""")
-    private val nineEpisode = Regex("""(?i)\b9\s*[-_]?\s*nine\s*[-_]?\s*(\d{1,2})(?=$|[^A-Za-z0-9])""")
+    private val nineEpisode = Regex("""(?i)\b9\s*[-_.]?\s*nine\s*[-_.]?\s*(\d{1,2})(?=$|[^A-Za-z0-9])""")
     private val nineBrand = Regex("""(?i)(?:^|[^a-z0-9])9\s*[-_.]?\s*nine(?:[^a-z0-9]|$)""")
     private val bracketBlock = Regex("""[\[【（(〔「][^\]】）)〕」]{0,48}[\]】）)〕」]""")
 
@@ -63,7 +65,19 @@ object TitleQueryPlanner {
      * `9nine`/`9-nine` and return the whole series, which is the only way to reach an entry whose
      * CJK subtitle the fan translation spells differently (之 vs 籁).
      */
-    private fun nineBrandQuery(raw: String): String? = BRAND_STEM.takeIf { nineBrand.containsMatchIn(raw) }
+    private fun nineBrandQuery(raw: String): String? =
+        BRAND_STEM.takeIf { isNineSeriesTitle(raw) }
+
+    internal fun isNineSeriesTitle(value: String): Boolean =
+        nineBrand.containsMatchIn(value) || nineEpisode.containsMatchIn(value)
+
+    internal fun nineEpisodeNumber(value: String?): Int? =
+        value?.let { nineEpisode.find(Normalizer.normalize(it, Normalizer.Form.NFKC)) }
+            ?.groupValues?.get(1)?.toIntOrNull()
+
+    internal fun nineSubtitle(value: String): String? =
+        cjkRun.findAll(value).map { it.value }
+            .filter { it.length >= 4 }.maxByOrNull(String::length)
 
     /**
      * What a fetched candidate is judged against. The franchise stem ([BRAND_STEM]) only *retrieves*
@@ -130,6 +144,9 @@ object TitleQueryPlanner {
         // picks the right entry despite the subtitle variant (which no API can search by).
         add(nineBrandQuery(normalized))
         val engineStripped = clean(normalized)
+        nineEpisodeNumber(engineStripped)?.let { episode ->
+            add(nineSubtitle(engineStripped) ?: "9-nine Episode $episode")
+        }
         add(engineStripped)
         add(clean(normalized.replace(bracketBlock, " ")))
         // Sentence punctuation inside a title must not split one CJK phrase into two runs.
@@ -185,6 +202,7 @@ object TitleQueryPlanner {
                 .replace(noise, " ")
                 .replace(emptyBracketBlock, " ")
                 .replace(leadingReleaseTags, "")
+                .replace(leadingParenthesizedReleaseTags, "")
                 .replace(leadingWrappers, "")
                 .replace(whitespace, " ")
                 .trim(' ', '-', '_', '.', '+', '!', '！')

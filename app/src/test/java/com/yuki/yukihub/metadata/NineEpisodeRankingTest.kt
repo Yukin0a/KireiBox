@@ -1,6 +1,12 @@
 package com.yuki.yukihub.metadata
 
+import com.kireibox.data.CoverCandidateAggregator
+import com.kireibox.data.CoverCandidateEvidence
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverWorkEvidence
+import com.kireibox.data.RankedCoverCandidate
 import com.kireibox.data.TitleMatchScorer
+import com.kireibox.data.toCandidate
 import com.kireibox.data.TitleQueryPlanner
 import com.kireibox.data.VnMetadata
 import com.kireibox.data.YukiMetadataService
@@ -59,6 +65,45 @@ class NineEpisodeRankingTest {
         assertEquals("256657", ranked.first().metadata.id)
         assertTrue(ranked.first().score >= 96.0)
         assertTrue(TitleMatchScorer.isAutomaticMatch(ranked.map { TitleMatchScorer.Match(it.metadata, it.score) }))
+    }
+
+    @Test
+    fun filenameSpellingKeepsEpisodeEvidenceAcrossSources() {
+        val name = "9nine-3-春色春恋春熙风"
+        assertEquals(listOf("9nine", "春色春恋春熙风"), TitleQueryPlanner.networkQueries(name, 2))
+        assertEquals(listOf("9nine", "春色春恋春熙风"), TitleQueryPlanner.networkQueries("９ｎｉｎｅ３ 春色春恋春熙风", 2))
+
+        val wrong = bangumiSeries[1]
+        val right = nextmoe("japanese3", "9-nine-はるいろはるこいはるのかぜ")
+        val bare = nextmoeSeries.first()
+        val wrongFromTwoSources =
+            listOf(
+                CoverSourceMode.BANGUMI to RankedCoverCandidate(wrong, 50.0, sourceRank = 1),
+                CoverSourceMode.NEXTMOE to RankedCoverCandidate(wrong, 50.0, sourceRank = 1),
+            )
+        assertFalse(CoverWorkEvidence.hasAutoBind(wrongFromTwoSources, name))
+        val found = wrongFromTwoSources + listOf(
+            CoverSourceMode.VNDB to RankedCoverCandidate(right, 50.0, sourceRank = 3),
+            CoverSourceMode.NEXTMOE to RankedCoverCandidate(bare, 50.0, sourceRank = 1),
+        )
+        assertTrue(CoverWorkEvidence.hasAutoBind(found, name, strict = true))
+        val merged = CoverCandidateAggregator.aggregate(found.map { (source, candidate) -> candidate.toCandidate(source) })
+        val decorated = CoverCandidateEvidence.decorate(name, merged)
+        assertEquals(right.id, decorated.first().metadata.id)
+        assertEquals(100.0, decorated.first().score, 0.0)
+        assertTrue(decorated.drop(1).all { it.score < 88.0 })
+    }
+
+    @Test
+    fun aGenericSeriesTitleCannotMergeTwoDifferentEpisodes() {
+        val first = bangumi("ep1", "9-nine- Episode.1", "9-nine-")
+        val third = bangumi("ep3", "9-nine- Episode.3", "9-nine-")
+        val found = listOf(
+            CoverSourceMode.BANGUMI to RankedCoverCandidate(first, 0.0),
+            CoverSourceMode.NEXTMOE to RankedCoverCandidate(third, 0.0),
+        )
+        assertEquals(2, CoverWorkEvidence.merge(found, folder).size)
+        assertEquals(2, CoverCandidateAggregator.aggregate(found.map { (source, candidate) -> candidate.toCandidate(source) }).size)
     }
 
     @Test

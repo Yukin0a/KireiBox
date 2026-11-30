@@ -98,8 +98,7 @@ internal object CoverCandidateAggregator {
     private fun titleKeys(candidate: CoverCandidate): List<String> {
         val metadata = candidate.metadata
         return sequenceOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle)
-            .map { TitleMatchScorer.normalize(it) }
-            .filter { it.length >= 2 }
+            .mapNotNull(TitleMatchScorer::coverIdentityKey)
             .distinct()
             .toList()
     }
@@ -201,7 +200,12 @@ internal object CoverCandidateAggregator {
         }
         merged.externalRefs = refs.joinToString(",")
         merged.titleAliases.clear()
-        merged.titleAliases.addAll(ordered.flatMap { it.metadata.titleAliases }.distinct())
+        val primaryTitles = setOf(merged.chineseTitle, merged.originalTitle, merged.romanTitle)
+        merged.titleAliases.addAll(
+            ordered.flatMap { candidate ->
+                with(candidate.metadata) { titleAliases + listOf(chineseTitle, originalTitle, romanTitle) }
+            }.filter { it.isNotBlank() && it !in primaryTitles }.distinct(),
+        )
 
         val badges = ordered.map { it.source }.distinctBy { it.key }.sortedBy { sourceRank(it, order) }
         val bestRank = group.asSequence().map { it.bestRank }.filter { it > 0 }.minOrNull() ?: 0

@@ -13,6 +13,7 @@ data class WorkMatch(
     val lexicalScore: Double,
     /** True when the work was linked by an id/anchor (NextMoe `refs` bridge) rather than by title. */
     val linkedById: Boolean,
+    val episodeConflict: Boolean = false,
 )
 
 data class CoverMatchDecision(
@@ -77,8 +78,8 @@ object CoverMatchConfidence {
         val lead = score - runnerUp
 
         val reasons = LinkedHashSet<CoverMatchDecision.Reason>()
-        if (best.lexicalScore >= LEXICAL_EXACT) reasons += CoverMatchDecision.Reason.LEXICAL
-        if (best.sources.size >= 2 && best.bestRank == 1) {
+        if (!best.episodeConflict && best.lexicalScore >= LEXICAL_EXACT) reasons += CoverMatchDecision.Reason.LEXICAL
+        if (!best.episodeConflict && best.sources.size >= 2 && best.bestRank == 1) {
             reasons += CoverMatchDecision.Reason.CROSS_SOURCE
             if (best.linkedById) reasons += CoverMatchDecision.Reason.ID_LINK
         }
@@ -86,7 +87,7 @@ object CoverMatchConfidence {
 
         val generic = isGenericQuery(query, best)
         val autoBind =
-            isLexicalAutoBind(best, lead) || isCrossSourceAutoBind(best, lead, generic, strict)
+            !best.episodeConflict && (isLexicalAutoBind(best, lead) || isCrossSourceAutoBind(best, lead, generic, strict))
 
         return CoverMatchDecision(score, autoBind, reasons.toList())
     }
@@ -112,14 +113,18 @@ object CoverMatchConfidence {
 
     @JvmStatic
     fun displayScore(match: WorkMatch): Double =
-        maxOf(
-            match.lexicalScore,
-            if (match.sources.size >= 2 && match.bestRank == 1) CROSS_SOURCE_SCORE else 0.0,
-            if (isSoleResult(match)) SOLE_RESULT_SCORE else 0.0,
-        )
+        if (match.episodeConflict) {
+            match.lexicalScore
+        } else {
+            maxOf(
+                match.lexicalScore,
+                if (match.sources.size >= 2 && match.bestRank == 1) CROSS_SOURCE_SCORE else 0.0,
+                if (isSoleResult(match)) SOLE_RESULT_SCORE else 0.0,
+            )
+        }
 
     /** A sole result across all contributing sources; used as a hint, never to auto-bind. */
-    private fun isSoleResult(match: WorkMatch): Boolean = match.sources.size == 1 && match.bestRank == 1
+    private fun isSoleResult(match: WorkMatch): Boolean = !match.episodeConflict && match.sources.size == 1 && match.bestRank == 1
 
     /**
      * Whether the query is too short/generic to trust a source ranking on. It must inspect the

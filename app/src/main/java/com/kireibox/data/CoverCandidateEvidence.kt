@@ -8,13 +8,6 @@ package com.kireibox.data
  * order and badge reasons. An exact lexical hit scores 100 and therefore always ranks first.
  */
 internal object CoverCandidateEvidence {
-    fun lexicalScore(
-        query: String,
-        metadata: VnMetadata
-    ): Double =
-        (listOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle) + metadata.titleAliases)
-            .maxOfOrNull { TitleMatchScorer.score(query, it) } ?: 0.0
-
     /** True when the query matches an alias better than any primary title (an alias-only hit). */
     fun aliasHit(
         query: String,
@@ -29,15 +22,18 @@ internal object CoverCandidateEvidence {
 
     fun workMatch(
         query: String,
-        candidate: CoverCandidate
-    ): WorkMatch =
-        WorkMatch(
+        candidate: CoverCandidate,
+    ): WorkMatch {
+        val title = TitleMatchScorer.coverTitleScore(query, candidate.metadata)
+        return WorkMatch(
             metadata = candidate.metadata,
             sources = candidate.sourceBadges,
             bestRank = candidate.bestRank,
-            lexicalScore = lexicalScore(query, candidate.metadata),
+            lexicalScore = title.score,
             linkedById = candidate.linkedById,
+            episodeConflict = title.conflict,
         )
+    }
 
     fun decision(
         query: String,

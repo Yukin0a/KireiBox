@@ -85,7 +85,7 @@ object GameScanner {
             engine = verdict.engine,
             confidence = verdict.confidence,
             launchTarget = verdict.launchTarget,
-            coverUri = findCover(context, files)?.uri?.toString().orEmpty(),
+            coverUri = findCover(context, files, title)?.uri?.toString().orEmpty(),
             xp3Candidates = if (matched) detected.xp3Candidates else null,
             exeCandidates = exes,
         )
@@ -174,7 +174,7 @@ object GameScanner {
                         engine = detected.engine,
                         confidence = detected.confidence,
                         launchTarget = detected.launchTarget,
-                        coverUri = findCover(context, files)?.uri?.toString().orEmpty(),
+                        coverUri = findCover(context, files, name)?.uri?.toString().orEmpty(),
                         xp3Candidates = detected.xp3Candidates,
                     ),
                 )
@@ -194,14 +194,17 @@ object GameScanner {
     private fun findCover(
         context: Context,
         files: List<StorageNode>,
-    ): StorageNode? =
-        files.asSequence()
+        title: String,
+    ): StorageNode? {
+        val titleKeys = GameFolderCoverNames.titleKeys(title)
+        return files.asSequence()
             .mapNotNull { file ->
-                val score = coverScore(safeName(file))
-                if (score > 0 && file.isFile) file to score else null
+                val name = safeName(file)
+                val score = GameFolderCoverNames.score(name, titleKeys)
+                if (score > 0 && file.isFile) CoverFile(file, name, score) else null
             }
-            .sortedByDescending { it.second }
-            .map { it.first }
+            .sortedWith(compareByDescending<CoverFile> { it.score }.thenBy { it.name })
+            .map { it.file }
             .firstOrNull { candidate ->
                 runCatching {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -209,22 +212,9 @@ object GameScanner {
                     LocalCoverImportPolicy.acceptsDimensions(bounds.outWidth, bounds.outHeight)
                 }.getOrDefault(false)
             }
-
-    private fun coverScore(name: String): Int {
-        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        if (extension !in COVER_EXTENSIONS) return 0
-        val stem = name.substringBeforeLast('.').lowercase(Locale.ROOT)
-        return when {
-            stem == "cover" || stem == "封面" -> 100
-            stem == "folder" -> 95
-            stem.split(COVER_NAME_SEPARATOR).any { it in COVER_NAMES } || "封面" in stem -> 80
-            else -> 0
-        }
     }
 
-    private val COVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "bmp")
-    private val COVER_NAMES = setOf("cover", "folder", "poster", "jacket", "package")
-    private val COVER_NAME_SEPARATOR = Regex("""[\s._-]+""")
+    private data class CoverFile(val file: StorageNode, val name: String, val score: Int)
 
     private fun safeName(file: StorageNode): String =
         runCatching { file.name }

@@ -69,6 +69,32 @@ class ScanCoverImportTest {
         }
     }
 
+    @Test
+    fun prefersTheNamedEpisodeCoverAndSkipsTheOtherEpisode() {
+        val parent = File(context.cacheDir, "episode-cover-${System.nanoTime()}").apply { mkdirs() }
+        val root = parent.resolve("9nine-3-春色春恋春熙风").apply { mkdirs() }
+        val rootUri = Uri.fromFile(root)
+        val core = YukiCoreFacade(context)
+        try {
+            root.resolve("index.html").writeText("<title>Fixture</title>")
+            writePng(root.resolve("9-nine-4-雪色雪花雪之痕-cover.png"))
+            writePng(root.resolve("9-nine-3-春色春恋春熙风-screenshot.png"))
+            assertEquals("", core.detectDirectory(rootUri)?.coverUri)
+            val generic = root.resolve("cover.png")
+            writePng(generic)
+            val named = root.resolve("【KR】９－ｎｉｎｅ－３ 春色春恋春熙风（封面）.PNG")
+            writePng(named)
+            val expected = Uri.fromFile(named).toString()
+            assertEquals(expected, core.detectDirectory(rootUri)?.coverUri)
+            val scan = core.scanUntilMatch(rootUri)
+            assertEquals(expected, scan.results.single().coverUri)
+            assertEquals(expected, core.importScan(scan).addedGames.single().coverUri)
+        } finally {
+            core.games.findByIdentity(rootUri.toString(), "")?.let { core.games.delete(it.id) }
+            parent.deleteRecursively()
+        }
+    }
+
     private fun writePng(file: File) {
         Bitmap.createBitmap(10, 15, Bitmap.Config.ARGB_8888).let { bitmap ->
             try {

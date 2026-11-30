@@ -158,7 +158,8 @@ class YukiMetadataService(private val context: Context) {
                     if (refs.isNotBlank()) {
                         val matches = catalog.searchNextmoe(keyword, 8, refs)
                         val ranked = rankCandidates(keyword, matches)
-                        if (ranked.isNotEmpty()) {
+                        val numberedNine = TitleQueryPlanner.nineEpisodeNumber(keyword) != null
+                        if (ranked.isNotEmpty() && (!numberedNine || ranked.any { !TitleMatchScorer.coverTitleScore(keyword, it.metadata).conflict })) {
                             return@run RankedCoverSearchResult(
                                 ranked,
                                 listOf(keyword),
@@ -413,7 +414,9 @@ class YukiMetadataService(private val context: Context) {
         limit: Int = 8,
         maxQueries: Int = 3,
     ): RankedCoverSearchResult {
-        val queries = TitleQueryPlanner.networkQueries(keyword, maxQueries)
+        val numberedNine = TitleQueryPlanner.nineEpisodeNumber(keyword) != null
+        val budget = if (numberedNine) maxQueries.coerceAtLeast(2) else maxQueries
+        val queries = TitleQueryPlanner.networkQueries(keyword, budget)
         if (queries.isEmpty()) return RankedCoverSearchResult(emptyList(), emptyList(), false)
         val attempted = ArrayList<String>()
         // Preserve each work's *source* rank: `search()` returns the provider's own ordering, and

@@ -241,13 +241,25 @@ object TitleMatchScorer {
         return episodeAdjustment(base, queries, metadata).score
     }
 
-    private data class EpisodeAdjustment(val score: Double, val conflict: Boolean)
+    internal data class EpisodeAdjustment(val score: Double, val conflict: Boolean)
+
+    internal fun coverIdentityKey(title: String): String? =
+        normalize(title).takeIf { it.length >= 2 && it != BRAND_KEY }
+
+    internal fun coverTitleScore(query: String, metadata: VnMetadata): EpisodeAdjustment {
+        val queries =
+            if (TitleQueryPlanner.nineEpisodeNumber(query) != null) {
+                TitleQueryPlanner.variants(query).ifEmpty { listOf(query) }
+            } else {
+                listOf(query)
+            }
+        return episodeAdjustment(queries.maxOf { titleScore(it, metadata) }, queries, metadata)
+    }
 
     private val partMarker = Regex("""(?<!\d)(\d{1,2})\s*[部章話话]""")
     private val cjkPartMarker = Regex("""第?\s*([一二两三四五六七八九十]{1,2})\s*[部章話话]""")
     private val episodeWord = Regex("""(?i)\b(?:episode|ep)\s*[-_.]?\s*(\d{1,2})\b""")
     private val chapterMarker = Regex("""第\s*(\d{1,2})\s*[部章話话]?""")
-    private val nineFranchise = Regex("""(?i)9\s*[-_.]?\s*nine\s*[-_.]?\s*(\d{1,2})(?!\d)""")
     private val ordinalMarker = Regex("""(?i)(\d{1,2})\s*(?:st|nd|rd|th)\b""")
     private val trailingNumber = Regex("""(?i)(?<![a-z0-9])(\d{1,2})\s*$""")
 
@@ -272,33 +284,44 @@ object TitleMatchScorer {
         queries: List<String>,
         metadata: VnMetadata,
     ): EpisodeAdjustment {
-        val requested =
-            queries.mapNotNull(::episodeNumber).firstOrNull()
-                ?: return EpisodeAdjustment(base, false)
+        val numberedNine = queries.firstNotNullOfOrNull(TitleQueryPlanner::nineEpisodeNumber)
+        val requested = numberedNine ?: queries.firstNotNullOfOrNull(::episodeNumber)
+            ?: return EpisodeAdjustment(base, false)
+        val titles = listOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle) + metadata.titleAliases
         val candidateValues =
-            listOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle)
-                .plus(metadata.titleAliases)
-                .mapNotNull(::episodeNumber)
+            if (numberedNine != null) titles.mapNotNull(::nineCatalogEpisode).toSet()
+            else titles.mapNotNull(::episodeNumber).toSet()
         if (candidateValues.isEmpty()) {
-            // A bare franchise entry ("9-nine-") is the series, not the episode that was asked for: it may
-            // be shown for review, but never outranks or auto-binds over the real episode.
-            return EpisodeAdjustment(if (isBareFranchise(metadata)) base.coerceAtMost(FRANCHISE_ONLY_CAP) else base, false)
+            // A series or an unrecognised entry can still be shown for review.
+            if (numberedNine != null && base < CoverMatchConfidence.LEXICAL_LEAD_SCORE) {
+                return EpisodeAdjustment(base.coerceAtMost(FRANCHISE_ONLY_CAP), true)
+            }
+            return EpisodeAdjustment(base, false)
         }
-        return if (requested in candidateValues) {
-            EpisodeAdjustment((base + 5.0).coerceAtMost(100.0), false)
-        } else {
-            EpisodeAdjustment((base - 30.0).coerceAtMost(59.0).coerceAtLeast(0.0), true)
+        return when {
+            numberedNine != null && candidateValues == setOf(requested) -> EpisodeAdjustment(100.0, false)
+            numberedNine == null && requested in candidateValues -> EpisodeAdjustment((base + 5.0).coerceAtMost(100.0), false)
+            else -> EpisodeAdjustment((base - 30.0).coerceAtMost(59.0).coerceAtLeast(0.0), true)
         }
     }
 
     private const val FRANCHISE_ONLY_CAP = 70.0
 
-    /** Every title the work carries is just a known franchise name, with no episode or subtitle. */
-    private fun isBareFranchise(metadata: VnMetadata): Boolean =
-        listOf(metadata.chineseTitle, metadata.originalTitle, metadata.romanTitle)
-            .plus(metadata.titleAliases)
-            .filter(String::isNotBlank)
-            .let { titles -> titles.isNotEmpty() && titles.all { normalize(it) == BRAND_KEY } }
+    private val nineCatalogSubtitles = listOf(
+        listOf("九次九日九重", "ここのつここのかここのいろ", "kokonotsukokonokakokonoiro"),
+        listOf("天色天歌天", "そらいろそらうたそらのおと", "sorairosorautasoranooto"),
+        listOf("春色春恋春", "はるいろはるこいはるのかぜ", "haruiroharukoiharunokaze"),
+        listOf("雪色雪花雪", "ゆきいろゆきはなゆきのあと", "yukiiroyukihanayukinoato"),
+    )
+
+    private fun nineCatalogEpisode(value: String): Int? {
+        if (value.isBlank()) return null
+        val cleaned = TitleQueryPlanner.clean(value)
+        if (TitleQueryPlanner.isNineSeriesTitle(cleaned)) episodeNumber(cleaned)?.let { return it }
+        val subtitle = normalize(cleaned).removePrefix("9nine")
+        val index = nineCatalogSubtitles.indexOfFirst { aliases -> aliases.any(subtitle::startsWith) }
+        return (index + 1).takeIf { it > 0 }
+    }
 
     /**
      * The work's own chapter/part number, not just any digit. The old version returned the first
@@ -309,11 +332,11 @@ object TitleMatchScorer {
     private fun episodeNumber(value: String?): Int? {
         if (value.isNullOrBlank()) return null
         val normalized = Normalizer.normalize(value, Normalizer.Form.NFKC)
-        return partMarker.find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return TitleQueryPlanner.nineEpisodeNumber(normalized)
+            ?: partMarker.find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: cjkPartMarker.find(normalized)?.groupValues?.getOrNull(1)?.let(::cjkNumber)
             ?: episodeWord.find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: chapterMarker.find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            ?: nineFranchise.find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: ordinalMarker.find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: trailingNumber.find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
