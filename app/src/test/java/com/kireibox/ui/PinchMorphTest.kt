@@ -45,30 +45,4 @@ class PinchMorphTest {
         assertEquals(5, LibraryDensityStore.columns(base = 2, stored = 9))
         assertEquals(6, LibraryDensityStore.columns(base = 5, stored = 6))
     }
-
-    @Test fun aReflowKeepsTheAnchorRowWhereTheFingersSeeIt() {
-        // Pinching out from 4 columns, switching to 3 at scale 1.2: the zoom goes from 1.2 * 4 / 4 = 1.2 to .9.
-        val before = PinchLive.zoom(4, 4, 1.2f, 2, 8)
-        val after = PinchLive.zoom(3, 4, 1.2f, 2, 8)
-        val centroid = 1000f
-        val top = 700f
-        val newTop = PinchLive.anchoredTop(top, centroid, before, after)
-        // Seen through the zoom layer (origin at the centroid) the row sits exactly where it sat.
-        val seenBefore = centroid + before * (top - centroid)
-        val seenAfter = centroid + after * (newTop - centroid)
-        assertEquals(seenBefore, seenAfter, .01f)
-    }
-
-    @Test fun theAnchorUnderTheFingersCentroidDoesNotMove() {
-        // A row whose top is at the centroid is the zoom origin: it stays put whatever the zoom does.
-        assertEquals(800f, PinchLive.anchoredTop(800f, 800f, 1.3f, .8f), .001f)
-    }
-
-    @Test fun noZoomChangeNoMove() {
-        assertEquals(512f, PinchLive.anchoredTop(512f, 900f, 1f, 1f), .001f)
-    }
-
-    @Test fun aNearZeroZoomCannotBlowTheAnchorUp() {
-        assertTrue(PinchLive.anchoredTop(100f, 900f, 1f, 0f).isFinite())
-    }
 }

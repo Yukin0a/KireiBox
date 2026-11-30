@@ -192,7 +192,7 @@ private fun LazyGridItemScope.LibraryGridCard(
         game = game,
         colors = appearance.colors,
         modifier =
-            libraryCardAnimation(appearance.polishedMotion, appearance.pinching),
+            libraryCardAnimation(appearance.polishedMotion),
         editMode = appearance.editMode,
         removing = appearance.removingGameId == game.id,
         reducedMotion = appearance.reducedMotion,
@@ -207,17 +207,8 @@ private fun LazyGridItemScope.LibraryGridCard(
     )
 }
 
-// While two fingers are down the whole grid is zoomed as one layer and the columns reflow under it. A
-// card that springs from its old cell to the new one would carry its new width along its way and run
-// over its neighbours, and every further step of the pinch would restart those springs. So the cards
-// take their new cell at once; the zoom layer and the final settle spring make the motion.
-private fun LazyGridItemScope.libraryCardAnimation(
-    polishedMotion: Boolean,
-    pinching: Boolean,
-): Modifier =
-    if (pinching) {
-        Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
-    } else if (polishedMotion) {
+private fun LazyGridItemScope.libraryCardAnimation(polishedMotion: Boolean): Modifier =
+    if (polishedMotion) {
         Modifier.animateItem(
             fadeInSpec = tween(180),
             placementSpec =
