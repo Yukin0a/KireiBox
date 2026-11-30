@@ -146,7 +146,7 @@ internal object CoverCandidateAggregator {
         ordered.forEach { candidate ->
             candidate.metadata.covers.forEach { cover ->
                 if (cover.url.isNotBlank()) {
-                    covers.putIfAbsent(cover.url, cover)
+                    covers[cover.url] = covers[cover.url]?.let { AutomaticCoverArtwork.withDimensions(it, cover) } ?: cover
                     coverSources.putIfAbsent(cover.url, candidate.source)
                 }
             }

@@ -422,7 +422,11 @@ class AccountCatalogClient(private val accounts: CoverAccounts) {
                                 it.optInt("height") > it.optInt("width") && it.optInt("width") > 0
                             }.thenByDescending { it.optInt("width").toLong() * it.optInt("height") }
                         ) + listOfNotNull(row.optJSONObject("banner"))
-                covers += images.mapNotNull(MetadataCover::fromJson).distinctBy { it.url }
+                val byUrl = LinkedHashMap<String, MetadataCover>()
+                images.mapNotNull(MetadataCover::fromJson).forEach { image ->
+                    byUrl[image.url] = byUrl[image.url]?.let { AutomaticCoverArtwork.withDimensions(it, image) } ?: image
+                }
+                covers += byUrl.values
                 covers.firstOrNull()?.let { cover ->
                     coverUrl = cover.url
                     fullCoverUrl = cover.url

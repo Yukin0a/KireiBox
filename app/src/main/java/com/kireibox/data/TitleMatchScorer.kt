@@ -284,6 +284,10 @@ object TitleMatchScorer {
         queries: List<String>,
         metadata: VnMetadata,
     ): EpisodeAdjustment {
+        queries.firstNotNullOfOrNull(CoverTitleAliases::fromQuery)?.let { known ->
+            if (known.matches(metadata)) return EpisodeAdjustment(100.0, false)
+            return EpisodeAdjustment(base.coerceAtMost(70.0), true)
+        }
         val numberedNine = queries.firstNotNullOfOrNull(TitleQueryPlanner::nineEpisodeNumber)
         val requested = numberedNine ?: queries.firstNotNullOfOrNull(::episodeNumber)
             ?: return EpisodeAdjustment(base, false)

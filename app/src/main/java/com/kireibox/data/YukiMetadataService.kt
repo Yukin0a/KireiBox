@@ -158,8 +158,8 @@ class YukiMetadataService(private val context: Context) {
                     if (refs.isNotBlank()) {
                         val matches = catalog.searchNextmoe(keyword, 8, refs)
                         val ranked = rankCandidates(keyword, matches)
-                        val numberedNine = TitleQueryPlanner.nineEpisodeNumber(keyword) != null
-                        if (ranked.isNotEmpty() && (!numberedNine || ranked.any { !TitleMatchScorer.coverTitleScore(keyword, it.metadata).conflict })) {
+                        val requiresTitleMatch = TitleQueryPlanner.nineEpisodeNumber(keyword) != null || CoverTitleAliases.fromQuery(keyword) != null
+                        if (ranked.isNotEmpty() && (!requiresTitleMatch || !TitleMatchScorer.coverTitleScore(keyword, ranked.first().metadata).conflict)) {
                             return@run RankedCoverSearchResult(
                                 ranked,
                                 listOf(keyword),
@@ -191,6 +191,7 @@ class YukiMetadataService(private val context: Context) {
         gameId: Long = 0,
         sources: List<CoverSourceMode> = CoverSourceMode.active,
         connected: (CoverSourceMode) -> Boolean = { accounts.canSearch(it) },
+        strict: Boolean = false,
     ): RankedCoverSearchResult {
         val query = keyword.trim()
         if (query.isEmpty()) return RankedCoverSearchResult(emptyList(), emptyList(), false)
@@ -222,7 +223,7 @@ class YukiMetadataService(private val context: Context) {
             }
             CoverSourceHealth.recordSuccess(source)
             collected += hits.candidates.map { source to it.copy(source = source) }
-            if (CoverWorkEvidence.hasAutoBind(collected, query)) break
+            if (CoverWorkEvidence.hasAutoBindWithPortrait(collected, query, strict)) break
         }
         if (collected.isEmpty()) {
             // Nothing answered. Distinguish "no usable source could even be tried" (all cooling
@@ -239,7 +240,7 @@ class YukiMetadataService(private val context: Context) {
             if (failure != null) throw failure
             return RankedCoverSearchResult(emptyList(), listOf(query), false)
         }
-        val decision = CoverWorkEvidence.evaluate(collected, query)
+        val decision = CoverWorkEvidence.evaluate(collected, query, strict)
         return RankedCoverSearchResult(
             candidates = collected.map { it.second },
             attemptedQueries = listOf(query),

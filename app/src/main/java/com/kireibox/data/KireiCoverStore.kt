@@ -33,6 +33,7 @@ class KireiCoverStore(context: Context) {
         candidate: VnMetadata,
         bindingMode: String = "MANUAL",
         matchScore: Double = 0.0,
+        metadataSource: CoverSourceMode = source,
         onProgress: (CoverDownloadProgress) -> Unit = {},
     ): Result<String> =
         gameLock(gameId).withLock {
@@ -71,7 +72,7 @@ class KireiCoverStore(context: Context) {
                     game.updatedAt = System.currentTimeMillis()
                     try {
                         check(repository.update(game) == 1) { "Cover record commit failed" }
-                        metadata.save(gameId, source, candidate)
+                        metadata.save(gameId, metadataSource, candidate)
                     } catch (error: Throwable) {
                         repository.update(previous)
                         final.delete()

@@ -142,6 +142,7 @@ object TitleQueryPlanner {
         // fan-translated CJK subtitle ("9 nine 天色天歌天之音" vs the catalog's "9-nine-天色天歌天籁音").
         // Querying the stem returns the whole series; the local scorer plus the episode number then
         // picks the right entry despite the subtitle variant (which no API can search by).
+        CoverTitleAliases.fromQuery(normalized)?.queries?.forEach(::add)
         add(nineBrandQuery(normalized))
         val engineStripped = clean(normalized)
         nineEpisodeNumber(engineStripped)?.let { episode ->

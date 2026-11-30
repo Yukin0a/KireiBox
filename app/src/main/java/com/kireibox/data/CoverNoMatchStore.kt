@@ -81,6 +81,6 @@ internal class CoverNoMatchStore(
         fun key(
             gameId: Long,
             title: String
-        ): String = "$gameId:3:${TitleMatchScorer.normalize(title).hashCode()}"
+        ): String = "$gameId:4:${TitleMatchScorer.normalize(title).hashCode()}"
     }
 }

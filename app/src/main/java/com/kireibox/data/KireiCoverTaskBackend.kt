@@ -1,5 +1,6 @@
 package com.kireibox.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,7 +41,7 @@ internal class KireiCoverTaskBackend(
         request: CoverTaskRequest,
         strict: Boolean,
     ): RankedCoverSearchResult {
-        val hybrid = metadata.searchHybridCancellable(request.title, request.gameId)
+        val hybrid = metadata.searchHybridCancellable(request.title, request.gameId, strict = strict)
         if (hybrid.candidates.isEmpty()) return hybrid
         val order = CoverSourcePriority.searchOrder()
         val tagged = hybrid.candidates.mapNotNull { candidate -> candidate.source?.let { it to candidate } }
@@ -80,18 +81,23 @@ internal class KireiCoverTaskBackend(
         onProgress: (CoverDownloadProgress) -> Unit,
     ): Result<String> =
         withContext(Dispatchers.IO) {
-            // A merged hybrid card may show covers from several catalogs; download the chosen one with
-            // the headers of the catalog it actually came from.
-            val downloadSource: CoverSourceMode =
-                candidate.coverSources[candidate.metadata.coverUrl] ?: candidate.source ?: request.source
-            coverStore.confirm(
-                gameId = request.gameId,
-                source = downloadSource,
-                candidate = candidate.metadata,
-                bindingMode = "AUTO",
-                matchScore = candidate.score,
-                onProgress = onProgress,
-            )
+            var failure: Throwable? = null
+            for (artwork in AutomaticCoverArtwork.choices(candidate)) {
+                val source = candidate.coverSources[artwork.coverUrl] ?: candidate.source ?: request.source
+                val result = coverStore.confirm(
+                    gameId = request.gameId,
+                    source = source,
+                    candidate = artwork,
+                    bindingMode = "AUTO",
+                    matchScore = candidate.score,
+                    metadataSource = candidate.source ?: request.source,
+                    onProgress = onProgress,
+                )
+                if (result.isSuccess) return@withContext result
+                failure = result.exceptionOrNull()
+                if (failure is CancellationException) throw failure
+            }
+            Result.failure(failure ?: IllegalStateException("封面候选没有图片"))
         }
 
     override suspend fun markBinding(

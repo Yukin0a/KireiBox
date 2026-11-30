@@ -95,8 +95,26 @@ class ScanCoverImportTest {
         }
     }
 
-    private fun writePng(file: File) {
-        Bitmap.createBitmap(10, 15, Bitmap.Config.ARGB_8888).let { bitmap ->
+    @Test
+    fun portraitCoverWinsAndLandscapeRemainsAFallback() {
+        val root = File(context.cacheDir, "portrait-cover-${System.nanoTime()}").apply { mkdirs() }
+        val rootUri = Uri.fromFile(root)
+        val core = YukiCoreFacade(context)
+        try {
+            root.resolve("index.html").writeText("<title>Fixture</title>")
+            val landscape = root.resolve("cover.png")
+            val portrait = root.resolve("folder.png")
+            writePng(landscape, width = 20, height = 10)
+            assertEquals(Uri.fromFile(landscape).toString(), core.detectDirectory(rootUri)?.coverUri)
+            writePng(portrait)
+            assertEquals(Uri.fromFile(portrait).toString(), core.detectDirectory(rootUri)?.coverUri)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun writePng(file: File, width: Int = 10, height: Int = 15) {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).let { bitmap ->
             try {
                 file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             } finally {

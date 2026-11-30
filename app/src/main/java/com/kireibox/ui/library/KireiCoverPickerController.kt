@@ -261,7 +261,14 @@ internal class KireiCoverPickerController(
         mutableState.value = mutableState.value.copy(coverSearch = search.copy(saving = true, error = null))
         coverSaveJob =
             scope.launch(Dispatchers.IO) {
-                val result = coverStore.confirm(game.id, downloadSource, candidate.metadata, "MANUAL", candidate.score)
+                val result = coverStore.confirm(
+                    game.id,
+                    downloadSource,
+                    candidate.metadata,
+                    "MANUAL",
+                    candidate.score,
+                    metadataSource = candidate.source,
+                )
                 val persistedGame = if (result.isSuccess) repository.findById(game.id) else null
                 withContext(Dispatchers.Main) {
                     mutableState.value =

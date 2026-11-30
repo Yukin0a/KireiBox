@@ -80,6 +80,7 @@ object CoverWorkEvidence {
                 lexicalScore = title.score,
                 linkedById = members.any { anchorLinked[it] },
                 episodeConflict = title.conflict,
+                portraitAvailable = group.any { AutomaticCoverArtwork.hasPortrait(it.second.metadata) },
             )
         }
     }
@@ -98,6 +99,16 @@ object CoverWorkEvidence {
         query: String,
         strict: Boolean = false,
     ): Boolean = evaluate(candidates, query, strict).autoBind
+
+    internal fun hasAutoBindWithPortrait(
+        candidates: List<Pair<CoverSourceMode, RankedCoverCandidate>>,
+        query: String,
+        strict: Boolean,
+    ): Boolean {
+        val matches = merge(candidates, query)
+        return CoverMatchConfidence.bestWork(matches)?.portraitAvailable == true &&
+            CoverMatchConfidence.evaluate(matches, strict, query).autoBind
+    }
 
     private fun anchors(
         source: CoverSourceMode,

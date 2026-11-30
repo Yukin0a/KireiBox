@@ -25,8 +25,8 @@ import java.util.Locale
 object VndbClient {
     private const val ENDPOINT = "https://api.vndb.org/kana/vn"
     private const val FIELDS =
-        "title,alttitle,titles.lang,titles.title,titles.latin,titles.official,titles.main,olang," +
-            "released,image.url,image.thumbnail,image.sexual,image.violence,description,rating," +
+        "title,alttitle,aliases,titles.lang,titles.title,titles.latin,titles.official,titles.main,olang," +
+            "released,image.url,image.thumbnail,image.dims,image.sexual,image.violence,description,rating," +
             "length,length_minutes,length_votes,developers.name,developers.original,tags.name," +
             "tags.rating,tags.spoiler,screenshots.url,screenshots.thumbnail,screenshots.sexual," +
             "screenshots.violence"
@@ -232,6 +232,12 @@ object VndbClient {
                 if (main && m.originalTitle.isEmpty()) m.originalTitle = titleStr
             }
         }
+        o.optJSONArray("aliases")?.let { aliases ->
+            for (index in 0 until aliases.length()) {
+                val alias = aliases.optString(index)
+                if (alias.isNotBlank() && alias !in m.titleAliases) m.titleAliases.add(alias)
+            }
+        }
         if (m.chineseTitle.isEmpty()) {
             m.chineseTitle = MetadataUtils.firstNonEmpty(m.originalTitle, m.romanTitle)
         }
@@ -245,8 +251,12 @@ object VndbClient {
             m.coverViolence = image.optDouble("violence", 0.0)
             if (m.coverUrl.isNotBlank()) {
                 m.covers +=
-                    com.kireibox.data.MetadataCover(
-                        m.coverUrl, source = "vndb", sexual = if (image.has("sexual") && !image.isNull("sexual")) m.coverSexual.toString() else "unknown"
+                    MetadataCover(
+                        url = m.coverUrl,
+                        width = image.optJSONArray("dims")?.optInt(0) ?: 0,
+                        height = image.optJSONArray("dims")?.optInt(1) ?: 0,
+                        source = "vndb",
+                        sexual = if (image.has("sexual") && !image.isNull("sexual")) m.coverSexual.toString() else "unknown",
                     )
             }
         }

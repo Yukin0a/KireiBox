@@ -197,21 +197,27 @@ object GameScanner {
         title: String,
     ): StorageNode? {
         val titleKeys = GameFolderCoverNames.titleKeys(title)
-        return files.asSequence()
+        val candidates = files.asSequence()
             .mapNotNull { file ->
                 val name = safeName(file)
                 val score = GameFolderCoverNames.score(name, titleKeys)
                 if (score > 0 && file.isFile) CoverFile(file, name, score) else null
             }
             .sortedWith(compareByDescending<CoverFile> { it.score }.thenBy { it.name })
-            .map { it.file }
-            .firstOrNull { candidate ->
-                runCatching {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    candidate.openInputStream(context)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                    LocalCoverImportPolicy.acceptsDimensions(bounds.outWidth, bounds.outHeight)
-                }.getOrDefault(false)
-            }
+        var fallback: StorageNode? = null
+        for (candidate in candidates) {
+            val file = candidate.file
+            val bounds = runCatching {
+                BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                    file.openInputStream(context)?.use { BitmapFactory.decodeStream(it, null, this) }
+                }
+            }.getOrNull() ?: continue
+            if (!LocalCoverImportPolicy.acceptsDimensions(bounds.outWidth, bounds.outHeight)) continue
+            if (AutomaticCoverArtwork.isPortrait(bounds.outWidth, bounds.outHeight)) return file
+            if (fallback == null) fallback = file
+        }
+        return fallback
     }
 
     private data class CoverFile(val file: StorageNode, val name: String, val score: Int)

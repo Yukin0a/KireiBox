@@ -14,6 +14,7 @@ data class WorkMatch(
     /** True when the work was linked by an id/anchor (NextMoe `refs` bridge) rather than by title. */
     val linkedById: Boolean,
     val episodeConflict: Boolean = false,
+    val portraitAvailable: Boolean = false,
 )
 
 data class CoverMatchDecision(
@@ -60,6 +61,12 @@ object CoverMatchConfidence {
     private const val GENERIC_CJK_LENGTH = 2
     private const val GENERIC_ASCII_LENGTH = 3
 
+    private val workOrder =
+        compareByDescending<WorkMatch> { displayScore(it) }
+            .thenBy { if (it.bestRank <= 0) Int.MAX_VALUE else it.bestRank }
+
+    internal fun bestWork(matches: List<WorkMatch>): WorkMatch? = matches.minWithOrNull(workOrder)
+
     @JvmStatic
     fun evaluate(
         matches: List<WorkMatch>,
@@ -67,11 +74,7 @@ object CoverMatchConfidence {
         query: String? = null,
     ): CoverMatchDecision {
         if (matches.isEmpty()) return CoverMatchDecision(0.0, false, emptyList())
-        val ranked =
-            matches.sortedWith(
-                compareByDescending<WorkMatch> { displayScore(it) }
-                    .thenBy { if (it.bestRank <= 0) Int.MAX_VALUE else it.bestRank },
-            )
+        val ranked = matches.sortedWith(workOrder)
         val best = ranked.first()
         val runnerUp = ranked.getOrNull(1)?.let(::displayScore) ?: 0.0
         val score = displayScore(best)
