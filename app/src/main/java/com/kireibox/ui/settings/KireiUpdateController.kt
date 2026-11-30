@@ -1,6 +1,6 @@
 package com.kireibox.ui.settings
 
-import com.kireibox.data.GitHubUpdateRepository
+import com.kireibox.data.UpdateRepository
 import com.kireibox.data.UpdateCheckResponse
 import com.kireibox.data.UpdateCheckResult
 import com.kireibox.data.UpdateDownloadProgress
@@ -42,9 +42,9 @@ internal interface UpdateService {
     ): UpdatePackageValidation
 }
 
-/** GitHub releases, the cache-dir downloader and the signature/manifest check of the installer. */
-internal class GitHubUpdateService(
-    private val repository: GitHubUpdateRepository,
+/** Release feeds, the cache-dir downloader and the signature/manifest check of the installer. */
+internal class ReleaseUpdateService(
+    private val repository: UpdateRepository,
     private val downloader: UpdateDownloader,
     private val installer: UpdateInstaller,
 ) : UpdateService {
@@ -88,7 +88,7 @@ internal class KireiUpdateController(
     private var lastUpdateAttemptAt = 0L
 
     fun checkForUpdates(manual: Boolean = false) {
-        if (updateCheckJob?.isActive == true) return
+        if (updateCheckJob?.isActive == true || updateDownloadJob?.isActive == true) return
         updateCheckJob =
             scope.launch {
                 val snapshot = mutableState.value.settings ?: withContext(Dispatchers.IO) { runCatching { settings.snapshot() }.getOrNull() }
@@ -105,36 +105,39 @@ internal class KireiUpdateController(
                         etag = snapshot?.updateEtag?.takeIf(String::isNotBlank),
                         persistedRelease = UpdateReleaseCacheCodec.decode(snapshot?.updateReleaseCache),
                     )
-                writeUpdatePreferences(
-                    etag = response.etag,
-                    checkedAt = System.currentTimeMillis(),
-                    releaseCache =
-                        when {
-                            response.cachedRelease != null -> UpdateReleaseCacheCodec.encode(response.cachedRelease)
-                            response.result == UpdateCheckResult.NoPublishedRelease -> ""
-                            else -> null
-                        },
+                val checkedAt = System.currentTimeMillis()
+                val releaseCache = response.etag?.let { UpdateReleaseCacheCodec.encode(response.cachedRelease) }
+                writeUpdatePreferences(etag = response.etag, checkedAt = checkedAt, releaseCache = releaseCache)
+                val current = mutableState.value
+                val withCheckTime = current.copy(
+                    settings = current.settings?.let {
+                        it.copy(
+                            updateEtag = response.etag ?: it.updateEtag,
+                            lastUpdateCheckAt = checkedAt,
+                            updateReleaseCache = releaseCache ?: it.updateReleaseCache,
+                        )
+                    },
                 )
                 mutableState.value =
                     when (val result = response.result) {
                         is UpdateCheckResult.Available ->
-                            mutableState.value.copy(
+                            withCheckTime.copy(
                                 updateState = UpdateUiState.Available(result.release),
                             )
                         UpdateCheckResult.UpToDate,
                         UpdateCheckResult.NotModified,
                         ->
-                            mutableState.value.copy(
+                            withCheckTime.copy(
                                 updateState = UpdateUiState.Idle,
-                                notice = if (manual) "已是最新版" else mutableState.value.notice,
+                                notice = if (manual) "已是最新版" else current.notice,
                             )
                         UpdateCheckResult.NoPublishedRelease ->
-                            mutableState.value.copy(
+                            withCheckTime.copy(
                                 updateState = UpdateUiState.Idle,
-                                notice = if (manual) "GitHub 暂无公开版本" else mutableState.value.notice,
+                                notice = if (manual) "暂无公开版本" else current.notice,
                             )
                         is UpdateCheckResult.Failed ->
-                            mutableState.value.copy(
+                            withCheckTime.copy(
                                 updateState = if (manual) UpdateUiState.Error(result.message) else UpdateUiState.Idle,
                             )
                     }
@@ -192,7 +195,6 @@ internal class KireiUpdateController(
                             }
                         }
                 } catch (cancelled: CancellationException) {
-                    mutableState.value = mutableState.value.copy(updateState = UpdateUiState.Available(release))
                     throw cancelled
                 } catch (error: Throwable) {
                     mutableState.value =

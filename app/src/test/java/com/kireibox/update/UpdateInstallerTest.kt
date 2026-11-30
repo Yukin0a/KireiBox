@@ -77,7 +77,7 @@ class UpdateInstallerTest {
             )
 
         assertEquals(UpdatePackageValidation.Valid, valid)
-        assertTrue((wrongTag as UpdatePackageValidation.Invalid).message.contains("GitHub Release"))
+        assertTrue((wrongTag as UpdatePackageValidation.Invalid).message.contains("发布版本不匹配"))
     }
 
     private fun validate(

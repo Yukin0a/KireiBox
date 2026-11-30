@@ -75,6 +75,46 @@ class UpdateDownloadTest {
         }
 
     @Test
+    fun corruptPrimaryDownloadFallsBackToMirrorAndUsesTheSameDigest() =
+        runTest {
+            server.enqueue(MockResponse().setBody("tampered"))
+            server.enqueue(MockResponse().setBody("hello update"))
+            val directory = temporaryFolder.newFolder("mirror")
+            val downloader = UpdateDownloader(OkHttpClient(), directory)
+            val progress = mutableListOf<UpdateDownloadProgress>()
+            val primary = release()
+            val release = primary.copy(
+                manifest = null,
+                releaseAssetSha256 = primary.apkSha256,
+                mirrorApkUrl = server.url("/mirror.apk").toString(),
+            )
+
+            val apk = downloader.download(release, progress::add)
+
+            assertEquals("hello update", apk.readText())
+            assertEquals(listOf(apk), directory.listFiles()?.toList())
+            assertEquals("/KireiBox-alpha14.apk", server.takeRequest().path)
+            assertEquals("/mirror.apk", server.takeRequest().path)
+            assertTrue(progress.any { it.bytesRead == 0L })
+        }
+
+    @Test
+    fun mirrorDownloadIsAlsoRejectedWhenItsBytesDoNotMatch() =
+        runTest {
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody("tampered mirror"))
+            val directory = temporaryFolder.newFolder("bad-mirror")
+            val downloader = UpdateDownloader(OkHttpClient(), directory)
+            val release = release().copy(mirrorApkUrl = server.url("/mirror.apk").toString())
+
+            val result = runCatching { downloader.download(release) {} }
+
+            assertTrue(result.isFailure)
+            assertEquals(2, server.requestCount)
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        }
+
+    @Test
     fun oversizedResponseIsRejectedBeforeWriting() =
         runTest {
             server.enqueue(

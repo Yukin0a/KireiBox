@@ -27,10 +27,13 @@ data class UpdateRelease(
     val manifest: UpdateManifest? = null,
     val apkAssetName: String = manifest?.apkAsset.orEmpty(),
     val fallbackVersionName: String = "",
+    val releaseAssetSha256: String? = null,
+    val mirrorApkUrl: String? = null,
 ) {
     val versionName: String get() = manifest?.versionName ?: fallbackVersionName
     val versionCode: Int? get() = manifest?.versionCode
     val apkAsset: String get() = manifest?.apkAsset ?: apkAssetName
+    val apkSha256: String? get() = manifest?.sha256 ?: releaseAssetSha256
     val hasStrictManifest: Boolean get() = manifest != null
 }
 
@@ -113,6 +116,8 @@ internal object UpdateManifestCodec {
             .removePrefix("sha256:")
             .replace(":", "")
             .lowercase()
+
+    fun parseDigest(value: String): String? = normalizeDigest(value).takeIf(sha256Pattern::matches)
 }
 
 internal data class KireiVersion(
@@ -185,6 +190,7 @@ internal object UpdateReleaseCacheCodec {
             put("apkSize", release.apkSize)
             put("apkAssetName", release.apkAssetName)
             put("fallbackVersionName", release.fallbackVersionName)
+            release.releaseAssetSha256?.let { put("releaseAssetSha256", it) }
             release.manifest?.let { manifest ->
                 put(
                     "manifest",
@@ -222,9 +228,13 @@ internal object UpdateReleaseCacheCodec {
                 manifest = manifest,
                 apkAssetName = json.optString("apkAssetName"),
                 fallbackVersionName = fallbackVersion,
+                releaseAssetSha256 = UpdateManifestCodec.parseDigest(json.optString("releaseAssetSha256")),
             ).also { require(it.apkAsset.endsWith(".apk", ignoreCase = true)) }
         }.getOrNull()
 }
+
+internal val updateReleaseOrder =
+    compareBy<UpdateRelease> { KireiVersion.parse(it.versionName) }.thenBy { it.versionCode ?: Int.MIN_VALUE }
 
 internal object UpdateSelectionPolicy {
     fun select(
@@ -236,12 +246,7 @@ internal object UpdateSelectionPolicy {
     ): UpdateCheckResult {
         if (releases.isEmpty()) return UpdateCheckResult.NoPublishedRelease
         val installedSemantic = KireiVersion.parse(installedVersionName)
-        val latest =
-            releases.maxWithOrNull(
-                compareBy<UpdateRelease> { KireiVersion.parse(it.versionName) }
-                    .thenBy { it.versionCode ?: Int.MIN_VALUE },
-            )
-                ?: return UpdateCheckResult.NoPublishedRelease
+        val latest = releases.maxWithOrNull(updateReleaseOrder) ?: return UpdateCheckResult.NoPublishedRelease
         // Releases without a signed manifest carry no version *code*, so the "skip this version"
         // choice is matched by name instead — otherwise the prompt would come back every day.
         if (ignoredVersionName.isNotBlank() && latest.versionName == ignoredVersionName) {

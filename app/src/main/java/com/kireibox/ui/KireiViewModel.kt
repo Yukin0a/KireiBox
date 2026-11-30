@@ -7,7 +7,6 @@ import com.kireibox.data.CoverAccounts
 import com.kireibox.data.CoverNoMatchStore
 import com.kireibox.data.CoverTaskQueue
 import com.kireibox.data.DevLogger
-import com.kireibox.data.GitHubUpdateRepository
 import com.kireibox.data.KireiCoverStore
 import com.kireibox.data.KireiCoverTaskBackend
 import com.kireibox.data.KrkrGameSettingsStore
@@ -16,6 +15,7 @@ import com.kireibox.data.NextmoePlaytimeSync
 import com.kireibox.data.NsfwCoverBackfill
 import com.kireibox.data.SingleCoreMigration
 import com.kireibox.data.UpdateDownloader
+import com.kireibox.data.UpdateRepository
 import com.kireibox.data.YukiCoreFacade
 import com.kireibox.data.YukiMetadataService
 import com.kireibox.launch.ShizukuShortcutGateway
@@ -29,11 +29,11 @@ import com.kireibox.ui.library.KireiLibraryReloadController
 import com.kireibox.ui.library.KireiScanRootController
 import com.kireibox.ui.library.KireiWinlatorController
 import com.kireibox.ui.library.loadLibraryPayload
-import com.kireibox.ui.settings.GitHubUpdateService
 import com.kireibox.ui.settings.KireiCoverAccountController
 import com.kireibox.ui.settings.KireiPlaytimeSyncController
 import com.kireibox.ui.settings.KireiSettingsController
 import com.kireibox.ui.settings.KireiUpdateController
+import com.kireibox.ui.settings.ReleaseUpdateService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,16 +83,21 @@ class KireiViewModel(
      * they use separate clients: a bounded one for the API, an unbounded-call one for the transfer.
      */
     private val updateService by lazy {
-        GitHubUpdateService(
-            GitHubUpdateRepository(
+        ReleaseUpdateService(
+            UpdateRepository(
                 OkHttpClient.Builder()
                     .connectTimeout(8, TimeUnit.SECONDS)
                     .readTimeout(15, TimeUnit.SECONDS)
                     .callTimeout(25, TimeUnit.SECONDS)
+                    .followSslRedirects(false)
                     .build(),
             ),
             UpdateDownloader(
-                OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build(),
+                OkHttpClient.Builder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .followSslRedirects(false)
+                    .build(),
                 File(application.cacheDir, "updates"),
             ),
             UpdateInstaller(application),

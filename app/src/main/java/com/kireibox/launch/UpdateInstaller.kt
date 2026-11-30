@@ -80,7 +80,7 @@ internal object UpdatePackagePolicy {
         if (archive.packageName != KIREIBOX_PACKAGE_NAME) return invalid("更新 APK 包名不匹配")
         if (archive.versionCode <= installedVersionCode) return invalid("更新 APK 版本无效")
         if (KireiVersion.normalize(archive.versionName) != KireiVersion.normalize(expectedVersionName)) {
-            return invalid("更新 APK 版本名称与 GitHub Release 不匹配")
+            return invalid("更新 APK 版本名称与发布版本不匹配")
         }
         if (archive.minSdk > deviceSdk) return invalid("更新 APK 不支持当前 Android 版本")
         if (archive.abis.toSet().intersect(deviceAbis.toSet()).isEmpty()) {

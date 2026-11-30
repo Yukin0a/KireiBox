@@ -1,6 +1,6 @@
 package com.kireibox.update
 
-import com.kireibox.data.GitHubUpdateRepository
+import com.kireibox.data.UpdateRepository
 import com.kireibox.data.UpdateCheckResult
 import com.kireibox.data.UpdateRelease
 import kotlinx.coroutines.test.runTest
@@ -9,22 +9,24 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-class GitHubUpdateRepositoryTest {
+class UpdateRepositoryTest {
     private lateinit var server: MockWebServer
-    private lateinit var repository: GitHubUpdateRepository
+    private lateinit var repository: UpdateRepository
 
     @Before
     fun setUp() {
         server = MockWebServer()
         server.start()
         repository =
-            GitHubUpdateRepository(
+            UpdateRepository(
                 client = OkHttpClient(),
                 releasesUrl = server.url("/repos/Yukin0a/KireiBox/releases?per_page=20"),
+                mirrorReleasesUrl = null,
             )
     }
 
@@ -252,6 +254,104 @@ class GitHubUpdateRepositoryTest {
 
             assertTrue(response.result is UpdateCheckResult.Failed)
         }
+
+    @Test
+    fun matchingPublishedDigestsEnableMirrorAndRefreshItAfterGitHubReturns304() =
+        runTest {
+            MockWebServer().use { mirror ->
+                val primary = server.url("/github.apk")
+                val mirrorApk = mirror.url("/mirror.apk")
+                server.enqueue(MockResponse().setHeader("ETag", "github-etag").setBody(bareRelease(primary.toString())))
+                mirror.enqueue(MockResponse().setBody(bareRelease(mirrorApk.toString())))
+                val first = dualSource(mirror).check(19, 0, null, "0.5.0-alpha.13")
+                val release = (first.result as UpdateCheckResult.Available).release
+                assertEquals(primary.toString(), release.apkUrl)
+                assertEquals(mirrorApk.toString(), release.mirrorApkUrl)
+                assertNull(first.cachedRelease?.mirrorApkUrl)
+
+                server.enqueue(MockResponse().setResponseCode(304))
+                mirror.enqueue(MockResponse().setBody(bareRelease(mirrorApk.toString(), sha256 = "b".repeat(64))))
+                val second = dualSource(mirror).check(19, 0, first.etag, "0.5.0-alpha.13", first.cachedRelease)
+                val refreshed = (second.result as UpdateCheckResult.Available).release
+                assertEquals(primary.toString(), refreshed.apkUrl)
+                assertNull(refreshed.mirrorApkUrl)
+                server.takeRequest()
+                mirror.takeRequest()
+                assertEquals("github-etag", server.takeRequest().getHeader("If-None-Match"))
+                assertNull(mirror.takeRequest().getHeader("If-None-Match"))
+            }
+        }
+
+    @Test
+    fun mirrorStillFindsUpdateWhenGitHubFails() =
+        runTest {
+            MockWebServer().use { mirror ->
+                val apk = mirror.url("/mirror.apk").toString()
+                server.enqueue(MockResponse().setResponseCode(403))
+                mirror.enqueue(MockResponse().setBody(bareRelease(apk)))
+
+                val response = dualSource(mirror).check(19, 0, "old-etag", "0.5.0-alpha.13")
+
+                val release = (response.result as UpdateCheckResult.Available).release
+                assertEquals(apk, release.apkUrl)
+                assertEquals("https://gitcode.com/Yukin0a/KireiBox/releases/tag/v0.5.0-alpha.14", release.pageUrl)
+                assertNull(response.etag)
+                assertNull(response.cachedRelease)
+            }
+        }
+
+    @Test
+    fun mirrorCannotReplaceKnownGitHubApkWithDifferentBytesDuringGitHubOutage() =
+        runTest {
+            MockWebServer().use { mirror ->
+                val primary = server.url("/github.apk")
+                server.enqueue(MockResponse().setHeader("ETag", "github-etag").setBody(bareRelease(primary.toString())))
+                val first = repository.check(19, 0, null, "0.5.0-alpha.13")
+                server.enqueue(MockResponse().setResponseCode(503))
+                mirror.enqueue(MockResponse().setBody(bareRelease(mirror.url("/mirror.apk").toString(), sha256 = "b".repeat(64))))
+
+                val response = dualSource(mirror).check(19, 0, first.etag, "0.5.0-alpha.13", first.cachedRelease)
+
+                assertEquals(UpdateCheckResult.NoPublishedRelease, response.result)
+            }
+        }
+
+    @Test
+    fun newerGitHubReleaseWinsWhileMirrorStillListsOldVersion() =
+        runTest {
+            MockWebServer().use { mirror ->
+                val primary = server.url("/new.apk").toString()
+                server.enqueue(MockResponse().setBody(bareRelease(primary, tag = "v0.5.0-alpha.15")))
+                mirror.enqueue(MockResponse().setBody(bareRelease(mirror.url("/old.apk").toString())))
+
+                val response = dualSource(mirror).check(19, 0, null, "0.5.0-alpha.13")
+
+                val release = (response.result as UpdateCheckResult.Available).release
+                assertEquals(primary, release.apkUrl)
+                assertNull(release.mirrorApkUrl)
+            }
+        }
+
+    @Test
+    fun updatedMirrorIsCheckedEvenWhenGitHubReturnsAnOlderRelease() =
+        runTest {
+            MockWebServer().use { mirror ->
+                val apk = mirror.url("/new.apk").toString()
+                server.enqueue(MockResponse().setBody(bareRelease(server.url("/older.apk").toString())))
+                mirror.enqueue(MockResponse().setBody(bareRelease(apk, tag = "v0.5.0-alpha.15")))
+
+                val response = dualSource(mirror).check(20, 0, null, "0.5.0-alpha.14")
+
+                assertEquals(apk, (response.result as UpdateCheckResult.Available).release.apkUrl)
+            }
+        }
+
+    private fun dualSource(mirror: MockWebServer) =
+        UpdateRepository(OkHttpClient(), server.url("/releases"), mirror.url("/releases"))
+
+    private fun bareRelease(apkUrl: String, tag: String = "v0.5.0-alpha.14", sha256: String = "a".repeat(64)) =
+        """[{"tag_name":"$tag","assets":[{"name":"app-release.apk","type":"attach",
+            "browser_download_url":"$apkUrl","size":12,"digest":"sha256:$sha256"}]}]"""
 
     private fun manifestJson(versionCode: Int) =
         """{

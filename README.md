@@ -89,7 +89,11 @@ PC 游戏不内置运行环境，需要自行安装含外置启动功能的 [win
 
 ## 下载与安装
 
-请前往 [GitHub Releases](https://github.com/Yukin0a/KireiBox/releases) 下载最新测试版本。
+请前往主仓库的 [GitHub Releases](https://github.com/Yukin0a/KireiBox/releases)，或通过国内的 [GitCode 发布镜像](https://gitcode.com/Yukin0a/KireiBox/releases) 下载最新测试版本。
+
+应用内「检查更新」会同时查询两个发布源。同一版本的 APK 在两边具有相同的 SHA-256 时，GitHub 下载失败会自动切换到 GitCode。安装前会校验 APK 与当前应用的签名。
+
+发布时只构建和签名一次，然后把同一个 APK 原件及已有的 `kireibox-update.json` 和 `.sha256` 附件上传到两个仓库的同名标签 Release，确保两边的 APK 字节一致。
 
 ### 系统要求
 

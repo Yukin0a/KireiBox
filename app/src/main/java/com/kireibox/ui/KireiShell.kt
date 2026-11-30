@@ -228,7 +228,7 @@ internal fun UpdatePromptHost(
                         // genuinely newer release appears.
                         UpdatePromptButtons("稍后更新", onIgnore, "更新", onDownload, colors)
                         KireiButton(
-                            "在 GitHub 上查看",
+                            "查看发布页",
                             colors,
                             Modifier.align(Alignment.CenterHorizontally),
                             KireiButtonOptions(style = KireiButtonStyle.TEXT, size = KireiButtonSize.SMALL),
