@@ -60,8 +60,9 @@ internal class KireiCoverTaskController(
         ) {
             return
         }
+        val previousMisses = coverNoMatchStore.snapshot()
         CoverTaskSchedulingPolicy.requests(games, source)
-            .filterNot { request -> coverNoMatchStore.contains(CoverNoMatchStore.key(request.gameId, request.title)) }
+            .filterNot { request -> CoverNoMatchStore.key(request.gameId, request.title) in previousMisses }
             .forEach(coverQueue::enqueue)
     }
 

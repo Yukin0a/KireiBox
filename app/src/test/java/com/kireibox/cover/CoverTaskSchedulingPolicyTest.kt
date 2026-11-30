@@ -25,6 +25,7 @@ class CoverTaskSchedulingPolicyTest {
                         game(id = 60, title = "Disabled", engine = EngineType.ONS, bindingMode = "DISABLED"),
                         game(id = 0, title = "Unsaved", engine = EngineType.TYRANO),
                         game(id = -1, title = "Invalid", engine = EngineType.ARTEMIS),
+                        game(id = 65, title = "Winlator game", engine = EngineType.WINDOWS),
                         game(id = 70, title = "Android", engine = EngineType.ANDROID_APP),
                         game(
                             id = 75,
@@ -51,6 +52,7 @@ class CoverTaskSchedulingPolicyTest {
                 CoverTaskRequest(gameId = 10, title = "First", source = source, automaticSearch = true),
                 CoverTaskRequest(gameId = 40, title = "Review", source = source, automaticSearch = true),
                 CoverTaskRequest(gameId = 50, title = "Retry", source = source, automaticSearch = true),
+                CoverTaskRequest(gameId = 65, title = "Winlator game", source = source, automaticSearch = true),
                 CoverTaskRequest(gameId = 75, title = "External shortcut", source = source, automaticSearch = true),
                 CoverTaskRequest(gameId = 76, title = "Second external shortcut", source = source, automaticSearch = true),
                 CoverTaskRequest(gameId = 90, title = "Blank binding", source = source, automaticSearch = true),

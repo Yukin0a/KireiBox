@@ -3,14 +3,13 @@ package com.kireibox.data
 internal object CoverTaskSchedulingPolicy {
     fun requests(
         games: List<Game>,
-        source: CoverSourceMode
+        source: CoverSourceMode,
     ): List<CoverTaskRequest> =
         games.mapNotNull { game ->
             if (
                 game.id <= 0 ||
-                !game.coverUri.isNullOrBlank() ||
                 !supportsAutomaticCover(game) ||
-                game.vndbBindingMode !in ELIGIBLE_BINDING_MODES
+                !AutomaticCoverCommitPolicy.canCommit(game)
             ) {
                 null
             } else {
@@ -23,20 +22,10 @@ internal object CoverTaskSchedulingPolicy {
             }
         }
 
-    private val SUPPORTED_ENGINES =
-        setOf(
-            EngineType.KIRIKIRI,
-            EngineType.ONS,
-            EngineType.TYRANO,
-            EngineType.ARTEMIS,
-            EngineType.SIGLUS,
-            EngineType.FVP,
-            EngineType.REALLIVE,
-            EngineType.AVG32,
-            EngineType.UK2,
-        )
-
-    private fun supportsAutomaticCover(game: Game): Boolean = game.engine in SUPPORTED_ENGINES || ExternalShortcutIdentity.isExternalShortcut(game)
-
-    private val ELIGIBLE_BINDING_MODES = setOf("", "NONE", "RETRY", "REVIEW")
+    private fun supportsAutomaticCover(game: Game): Boolean =
+        if (game.engine == EngineType.ANDROID_APP) {
+            ExternalShortcutIdentity.isExternalShortcut(game)
+        } else {
+            SupportedEngines.contains(game.engine)
+        }
 }

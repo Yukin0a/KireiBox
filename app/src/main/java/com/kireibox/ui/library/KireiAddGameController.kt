@@ -59,17 +59,19 @@ internal class KireiAddGameController(
     }
 
     fun close() {
+        val ui = mutableState.value.addGame ?: return
+        if (ui.saving) return
         detectJob?.cancel()
         detectJob = null
-        val ui = mutableState.value.addGame ?: return
         mutableState.value =
             mutableState.value.copy(addGame = null, notice = if (ui.addedCount > 0) AddGamePolicy.summary(ui) else mutableState.value.notice)
-        if (ui.addedCount > 0) scope.launch(Dispatchers.IO) { library.reloadInternal() }
+        if (ui.addedCount > 0) library.reload()
     }
 
     /** Back from detection or review returns to the page the flow started from. */
     fun backToStart() {
         val ui = mutableState.value.addGame ?: return
+        if (ui.saving) return
         if (ui.stage == AddGameStage.DETECTING || ui.stage == AddGameStage.REVIEW) {
             detectJob?.cancel()
             if (ui.addedCount > 0 || ui.folders.isEmpty()) close() else update { it.copy(stage = AddGameStage.BATCH, queue = emptyList(), selected = emptySet(), editing = null, error = null) }
@@ -160,7 +162,7 @@ internal class KireiAddGameController(
                 if (summary == null) {
                     update { it.copy(saving = false, error = result.exceptionOrNull()?.message ?: "添加失败") }
                 } else {
-                    val added = (items.size - summary.skippedCount).coerceAtLeast(0)
+                    val added = summary.addedCount + summary.updatedCount
                     update { it.copy(addedCount = added, skippedCount = it.queue.size - added, saving = false, error = null) }
                     close()
                     if (items.any { it.engine == EngineType.WINDOWS }) winlator.onGameAdded(EngineType.WINDOWS)

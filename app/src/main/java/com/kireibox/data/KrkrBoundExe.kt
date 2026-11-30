@@ -41,17 +41,41 @@ object KrkrBoundExe {
 
     /** Where the bound XP3 archive starts in the exe read from [input], or null when it has none. */
     fun archiveOffset(input: InputStream): Long? {
-        val header = readUpTo(input, HEADER_BYTES)
-        if (header.size < 2 || header[0] != 'M'.code.toByte() || header[1] != 'Z'.code.toByte()) return null
-        val overlay = overlayStart(header)
+        val buffer = ByteArray(HEADER_BYTES)
+        var length = readBlock(input, buffer)
+        if (length < 2 || buffer[0] != 'M'.code.toByte() || buffer[1] != 'Z'.code.toByte()) return null
+        val overlay = overlayStart(buffer, length)
         val start = if (overlay == null) PARAGRAPH.toLong() else maxOf(PARAGRAPH.toLong(), overlay - overlay % PARAGRAPH)
-        return search(header, input, start, start + if (overlay == null) FALLBACK_WINDOW else OVERLAY_WINDOW)
+        val end = start + if (overlay == null) FALLBACK_WINDOW else OVERLAY_WINDOW
+
+        var blockStart = 0L
+        if (start >= length) {
+            if (length < buffer.size || !skipFully(input, start - length)) return null
+            blockStart = start
+            length = readBlock(input, buffer)
+        }
+        // A full block and its start are both paragraph-aligned, and the mark fits in one paragraph.
+        // A short block is EOF, so no aligned mark can straddle two blocks.
+        var offset = (start - blockStart).toInt()
+        while (length > 0) {
+            while (offset + XP3_MARK.size <= length && blockStart + offset < end) {
+                if (matchesMark(buffer, offset)) return blockStart + offset
+                offset += PARAGRAPH
+            }
+            blockStart += length
+            if (length < buffer.size || blockStart >= end) break
+            length = readBlock(input, buffer)
+            offset = 0
+        }
+        return null
     }
 
     /** End of the last section's raw data, where appended data begins; null when the PE headers are unreadable. */
-    fun overlayStart(header: ByteArray): Long? =
+    fun overlayStart(header: ByteArray): Long? = overlayStart(header, header.size)
+
+    private fun overlayStart(header: ByteArray, length: Int): Long? =
         runCatching {
-            val bytes = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            val bytes = ByteBuffer.wrap(header, 0, length).order(ByteOrder.LITTLE_ENDIAN)
             val pe = bytes.getInt(0x3c)
             require(pe >= 0x40 && bytes.getInt(pe) == PE_SIGNATURE)
             val sections = bytes.getShort(pe + 6).toInt() and 0xffff
@@ -63,52 +87,22 @@ object KrkrBoundExe {
             }
         }.getOrNull()?.takeIf { it > 0 }
 
-    /** Checks every 16-byte boundary in [start, end) and returns the first holding the mark; blocks are joined so a mark across two reads is still seen. */
-    private fun search(
-        header: ByteArray,
-        input: InputStream,
-        start: Long,
-        end: Long,
-    ): Long? {
-        var buffer = header
-        var bufferStart = 0L
-        if (start >= header.size) {
-            buffer = if (skipFully(input, start - header.size)) readUpTo(input, HEADER_BYTES) else ByteArray(0)
-            bufferStart = start
-        }
-        var position = start
-        while (position < end) {
-            val offset = (position - bufferStart).toInt()
-            if (offset + XP3_MARK.size <= buffer.size) {
-                if (matchesMark(buffer, offset)) return position
-                position += PARAGRAPH
-            } else {
-                val next = readUpTo(input, HEADER_BYTES)
-                if (next.isEmpty()) break
-                buffer = buffer.copyOfRange(offset.coerceAtMost(buffer.size), buffer.size) + next
-                bufferStart = position
-            }
-        }
-        return null
-    }
-
     private fun matchesMark(
         buffer: ByteArray,
         offset: Int,
     ): Boolean = XP3_MARK.indices.all { buffer[offset + it] == XP3_MARK[it] }
 
-    private fun readUpTo(
+    private fun readBlock(
         input: InputStream,
-        count: Int,
-    ): ByteArray {
-        val buffer = ByteArray(count)
+        buffer: ByteArray,
+    ): Int {
         var filled = 0
-        while (filled < count) {
-            val read = input.read(buffer, filled, count - filled)
+        while (filled < buffer.size) {
+            val read = input.read(buffer, filled, buffer.size - filled)
             if (read < 0) break
             filled += read
         }
-        return if (filled == count) buffer else buffer.copyOf(filled)
+        return filled
     }
 
     private fun skipFully(

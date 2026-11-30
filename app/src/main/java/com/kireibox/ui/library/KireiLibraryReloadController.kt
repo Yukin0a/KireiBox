@@ -1,11 +1,11 @@
 package com.kireibox.ui.library
 
 import com.kireibox.data.CoverSourceMode
-import com.kireibox.data.EngineType
 import com.kireibox.data.Game
 import com.kireibox.data.GameSearchIndex
 import com.kireibox.data.ImmersiveGallerySettingsPolicy
 import com.kireibox.data.MetadataRepository
+import com.kireibox.data.SupportedEngines
 import com.kireibox.data.YukiCoreFacade
 import com.kireibox.data.YukiSettingsStore
 import com.kireibox.ui.HomeLoadState
@@ -33,13 +33,7 @@ internal interface LibraryRefresh {
     fun reloadOrderedGames()
 }
 
-private val LIBRARY_ENGINES =
-    setOf(
-        EngineType.KIRIKIRI, EngineType.ONS, EngineType.TYRANO, EngineType.ARTEMIS, EngineType.SIGLUS, EngineType.FVP,
-        EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2, EngineType.ANDROID_APP, EngineType.WINDOWS,
-    )
-
-private fun isLibraryGame(game: Game): Boolean = !game.hidden && game.engine in LIBRARY_ENGINES
+private fun isLibraryGame(game: Game): Boolean = !game.hidden && SupportedEngines.contains(game.engine)
 
 /** Reads everything the library shows: visible games with their search index, hidden games and the settings snapshot. */
 internal fun loadLibraryPayload(

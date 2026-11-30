@@ -226,6 +226,50 @@ class GameRepository internal constructor(
         return update(existing)
     }
 
+    /** A directory scan only owns the scanned fields. The cover is filled if the row still allows it. */
+    internal fun updateScannedGame(
+        game: Game,
+        folderCover: String?,
+    ): Int {
+        val db = helper.writableDatabase
+        val id = game.id.toString()
+        val fields = ContentValues().apply {
+            put("title", game.title)
+            put("original_title", game.originalTitle)
+            put("engine", (game.engine ?: EngineType.UNKNOWN).name)
+            put("root_uri", game.rootUri)
+            put("root_uri_key", normalizeRootUriKey(game.rootUri))
+            put("launch_target", game.launchTarget)
+            put("emulator_package", game.emulatorPackage)
+            put("hidden", if (game.hidden) 1 else 0)
+            put("updated_at", System.currentTimeMillis())
+        }
+        if (folderCover == null || !AutomaticCoverCommitPolicy.canCommit(game)) {
+            return db.update("games", fields, "id=?", arrayOf(id))
+        }
+        db.beginTransactionNonExclusive()
+        try {
+            val updated = db.update("games", fields, "id=?", arrayOf(id))
+            if (updated == 1) {
+                val cover = ContentValues().apply {
+                    put("cover_uri", folderCover)
+                    put("cover_persist_uri", folderCover)
+                    put("cover_source_type", 1)
+                }
+                db.update(
+                    "games",
+                    cover,
+                    "id=? AND TRIM(COALESCE(cover_uri, ''))='' AND vndb_binding_mode=?",
+                    arrayOf(id, game.vndbBindingMode),
+                )
+            }
+            db.setTransactionSuccessful()
+            return updated
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun update(game: Game): Int {
         val db = helper.writableDatabase
         game.updatedAt = System.currentTimeMillis()

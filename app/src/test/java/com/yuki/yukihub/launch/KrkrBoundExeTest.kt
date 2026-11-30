@@ -30,6 +30,24 @@ class KrkrBoundExeTest {
         assertTrue("mark past the first read block", bound(pe(imageSize = 0x800, overlay = ByteArray(100_000 / 16 * 16) + archive())))
     }
 
+    @Test
+    fun findsMarksOnBothSidesOfAReadBoundary() {
+        val boundary = 64 * 1024
+        for (offset in listOf(boundary - 16, boundary, boundary + 16)) {
+            val bytes = pe(imageSize = 0x1000, overlay = ByteArray(offset - 0x1000) + archive())
+            val buffers = mutableSetOf<ByteArray>()
+            val input =
+                object : ByteArrayInputStream(bytes) {
+                    override fun read(buffer: ByteArray, off: Int, len: Int): Int {
+                        buffers += buffer
+                        return super.read(buffer, off, len)
+                    }
+                }
+            assertEquals(offset.toLong(), KrkrBoundExe.archiveOffset(input))
+            assertEquals(1, buffers.size)
+        }
+    }
+
     @Test fun plainWindowsProgramsAndOtherFilesAreRejected() {
         assertFalse(bound(pe(imageSize = 0x30000, overlay = ByteArray(0))))
         assertFalse("an xp3 inside a section is not a bound archive", bound(pe(imageSize = 0x30000, overlay = ByteArray(0), inImage = archive())))

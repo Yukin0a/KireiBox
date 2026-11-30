@@ -20,6 +20,9 @@ internal class CoverNoMatchStore(
     fun contains(key: String): Boolean = read().contains(key)
 
     @Synchronized
+    fun snapshot(): Set<String> = read().toSet()
+
+    @Synchronized
     fun add(key: String) {
         if (key.isBlank()) return
         val keys = read().toMutableList()
@@ -74,10 +77,10 @@ internal class CoverNoMatchStore(
         /** Keeps the preferences blob bounded while still covering realistic libraries. */
         const val MAX_ENTRIES: Int = 500
 
-        /** Stable dedup key: game id plus the hash of the normalized search title. */
+        /** The matching revision lets results from older query rules be tried once again. */
         fun key(
             gameId: Long,
             title: String
-        ): String = "$gameId:${TitleMatchScorer.normalize(title).hashCode()}"
+        ): String = "$gameId:2:${TitleMatchScorer.normalize(title).hashCode()}"
     }
 }

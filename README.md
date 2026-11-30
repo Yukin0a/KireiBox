@@ -123,13 +123,21 @@ KireiBox/
 │       │   └── common/         # 共享控件、主题、颜色、动效
 │       ├── data/               # 模型、数据库、扫描、封面、账号/同步、更新
 │       └── launch/             # 权限、启动、会话、外部应用接入
-├── engine/                     # 四种引擎的 Activity、JNI、原生库与资源
-├── gradle/                     # Wrapper、版本配置、发布 APK 检查
+├── engine/                     # 内置引擎的 Activity、JNI、原生库与资源
+├── gradle/                     # Wrapper、版本目录、源码与发布 APK 检查
 ├── build.gradle
 └── settings.gradle
 ```
 
 KireiBox 使用 Kotlin、Jetpack Compose、Coroutines / Flow。页面调用具体数据对象，`data` 不依赖 UI，`engine` 不依赖应用页面。来源缓存仍按来源键分区，数据库、偏好文件和账号加密标识保持兼容。
+
+封面导入链路
+
+```text
+选择目录 → GameScanner 检测引擎与目录封面
+         → YukiCoreFacade 导入 → GameRepository 写入游戏库
+         → 游戏库刷新 → CoverTaskQueue 为缺少封面的游戏查找在线来源
+```
 
 Gradle namespace 保留 `com.yuki.yukihub` 以稳定资源和构建配置访问；引擎类名、AIDL Binder 描述符与桌面入口 alias 保留系统兼容标识，自有源码实现集中在上述三个目录。`verifyFileSize` 对超过 600 行的源码提示职责检查，超过 800 行需说明原因；`./gradlew :app:verifyReleaseApk` 检查正式包的引擎文件与 arm64 ELF/ABI。
 
@@ -145,7 +153,13 @@ Gradle namespace 保留 `com.yuki.yukihub` 以稳定资源和构建配置访问�
 - Compile SDK：`36`
 - 主要发布 ABI：`arm64-v8a`
 
-如需自行构建，请使用 Android Studio 打开项目，并准备 Java 17、Android SDK 和 Gradle 环境。
+使用 JDK 17 或 21，并安装 Android SDK Platform 36、Build Tools 36.0.0、NDK 27.0.12077973 和 CMake 3.22.1。以仓库的 Gradle Wrapper 执行构建。
+
+```sh
+./gradlew test :app:lintDebug :app:assembleDebug
+```
+
+`gradle/libs.versions.toml` 统一管理模块共用的 Compile SDK、Min SDK 和依赖版本。应用版本、Target SDK 与签名配置位于 `app/build.gradle`。
 
 账号功能使用用户自己的授权。Bangumi 可匿名搜索，也可在 App 内连接个人 Token；NextMoe 和 Hikarinagi 使用系统浏览器与 PKCE。构建时通过环境变量或不提交的 `local.properties` 提供公开的 `KIREIBOX_NEXTMOE_CLIENT_ID`、`KIREIBOX_HIKARINAGI_CLIENT_ID`，不要配置客户端密钥。
 

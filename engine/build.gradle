@@ -7,11 +7,11 @@ plugins {
 
 android {
     namespace 'com.yuki.engine'
-    compileSdk 36
+    compileSdk libs.versions.androidCompileSdk.get().toInteger()
     ndkVersion '27.0.12077973'
 
     defaultConfig {
-        minSdk 26
+        minSdk libs.versions.androidMinSdk.get().toInteger()
         consumerProguardFiles "consumer-rules.pro"
         externalNativeBuild {
             cmake {

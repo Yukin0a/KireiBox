@@ -45,8 +45,12 @@ object TitleQueryPlanner {
         )
     private val noise =
         Regex(
-            """(?ix)(?:AI\s*翻译|机翻|汉化(?:版|补丁)?|中文(?:版|补丁)?|日文版|体验版|trial|demo|patch|complete|备份|副本|原版|原始版|FHD|HD版)""",
+            """(?ix)(?:AI\s*翻译|机翻|汉化(?:版|补丁)?|中文(?:版|补丁)?|日文版|体验版|备份|副本|原版|原始版|FHD|HD版|(?<![\p{L}\p{N}])(?:trial|demo|patch|complete)(?![\p{L}\p{N}]))""",
         )
+    private val leadingReleaseTags = Regex("""^(?:\s*[\[【〔][^\[\]【】〔〕]{1,48}[\]】〕]\s*)+(?=[^\s\[\]【】〔〕])""")
+    private val leadingWrappers = Regex("""^[\[\]【】（()）\s+_-]+""")
+    private val whitespace = Regex("""\s+""")
+    private val emptyBracketBlock = Regex("""[\[【（(〔「]\s*[\]】）)〕」]""")
     private val cjkRun = Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]{2,}""")
     private val cjkSentencePunctuation = Regex("""[？?！!。，,、；;：:]""")
     private val latinRun = Regex("""[A-Za-z0-9]+(?:[\s._'!+\-]+[A-Za-z0-9]+)*""")
@@ -125,9 +129,9 @@ object TitleQueryPlanner {
         // Querying the stem returns the whole series; the local scorer plus the episode number then
         // picks the right entry despite the subtitle variant (which no API can search by).
         add(nineBrandQuery(normalized))
-        add(clean(normalized.replace(bracketBlock, " ")))
         val engineStripped = clean(normalized)
         add(engineStripped)
+        add(clean(normalized.replace(bracketBlock, " ")))
         // Sentence punctuation inside a title must not split one CJK phrase into two runs.
         val cjkSource = engineStripped.replace(cjkSentencePunctuation, "")
         val cjk =
@@ -175,17 +179,16 @@ object TitleQueryPlanner {
         return candidates.toList()
     }
 
-    private fun clean(value: String): String {
-        var result =
+    internal fun clean(value: String): String {
+        val cleaned =
             stripEngineDecorations(value)
                 .replace(noise, " ")
-                .replace(Regex("""^[\[\]【】（()）\s+_-]+"""), "")
-                .replace(Regex("""[\[\]【】（()）]\s*$"""), "")
-                .replace(Regex("""\s+"""), " ")
+                .replace(emptyBracketBlock, " ")
+                .replace(leadingReleaseTags, "")
+                .replace(leadingWrappers, "")
+                .replace(whitespace, " ")
                 .trim(' ', '-', '_', '.', '+', '!', '！')
-        // Mismatched brackets such as "[KRKR】" and "IPC+KR】" are common.
-        result = result.replace(Regex("""^[\[\]【】（()）]+"""), "").trim()
-        return stripEngineDecorations(result)
+        return stripEngineDecorations(cleaned)
     }
 
     private fun addVariants(

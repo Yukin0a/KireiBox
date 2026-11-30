@@ -12,7 +12,7 @@ def releaseSigningFile = rootProject.file("keystore.properties")
 def releaseSigningProperties = new Properties()
 def releaseSigningConfigured = releaseSigningFile.isFile()
 if (releaseSigningConfigured) {
-    releaseSigningProperties.load(new FileInputStream(releaseSigningFile))
+    releaseSigningFile.withInputStream { releaseSigningProperties.load(it) }
 }
 
 // Local (uncommitted) configuration. Used for the public OAuth client ids and the debug-only
@@ -43,12 +43,12 @@ android {
     // Keep the source namespace stable for JNI/reflection and imported engine bridges.
     // The installable identity is the independent com.kireibox.app applicationId above.
     namespace 'com.yuki.yukihub'
-    compileSdk 36
+    compileSdk libs.versions.androidCompileSdk.get().toInteger()
 
     defaultConfig {
         applicationId "com.kireibox.app"
         manifestPlaceholders = [appAuthRedirectScheme: "kireibox"]
-        minSdk 26
+        minSdk libs.versions.androidMinSdk.get().toInteger()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Android 10 (API 29) needs legacy external storage so the KRKR native
         // engine can write <game>/savedata. requestLegacyExternalStorage only
@@ -195,46 +195,6 @@ tasks.configureEach { task ->
     }
 }
 
-tasks.register("verifyLegacySqliteSyntax") {
-    doLast {
-        def modernUpsert = ~/(?is)\bON\s+CONFLICT\s*\([^)]*\)\s+DO\s+UPDATE\b/
-        def offenders = fileTree("src/main") {
-            include "**/*.kt", "**/*.java", "**/*.xml", "**/*.sql"
-        }.findAll { file -> modernUpsert.matcher(file.getText("UTF-8")).find() }
-        if (!offenders.isEmpty()) {
-            throw new GradleException(
-                "SQLite 3.24 UPSERT syntax is forbidden for legacy OEM compatibility: " +
-                    offenders.collect { it.path }.join(", ")
-            )
-        }
-    }
-}
-
-// Size prompts a responsibility review, rather than creating forwarding files to meet a limit.
-// Document cohesive files above 800 lines here; third-party engine sources are excluded.
-tasks.register("verifyFileSize") {
-    doLast {
-        def reviewedLargeFiles = [:]
-        def sources = fileTree("src/main") {
-            include "**/*.kt", "**/*.java"
-            exclude "**/._*"
-        }.files
-        sources.each { source ->
-            def lines = source.readLines().size()
-            def path = project.relativePath(source)
-            if (lines > 600) logger.warn("Review source responsibilities: ${path} (${lines} lines)")
-            if (lines > 800 && !reviewedLargeFiles[path]) {
-                throw new GradleException("Explain the cohesive responsibility of ${path} (${lines} lines) in reviewedLargeFiles; do not split solely to meet a line limit")
-            }
-        }
-    }
-}
-
-tasks.named("preBuild").configure {
-    dependsOn("verifyLegacySqliteSyntax")
-    dependsOn("verifyFileSize")
-}
-
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
@@ -278,4 +238,5 @@ dependencies {
     testImplementation 'org.json:json:20240303'
 }
 
+apply from: "$rootDir/gradle/verify-app-sources.gradle"
 apply from: "$rootDir/gradle/verify-release-apk.gradle"

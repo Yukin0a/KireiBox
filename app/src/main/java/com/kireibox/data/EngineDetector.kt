@@ -63,11 +63,7 @@ object EngineDetector {
         val firstXp3 = selectFirstXp3(features, dir.name)
         val krkrExes by lazy { boundExes(features, dir.name, boundExe) }
 
-        val tyranoRuntime =
-            features.hasTyranoDir || features.hasDataDir ||
-                "tyrano.css" in features.names || "tyrano.base.js" in features.names ||
-                "tyrano/tyrano.css" in features.relativeNames ||
-                "tyrano/tyrano.base.js" in features.relativeNames
+        val tyranoRuntime = features.hasTyranoDir || features.hasDataDir || features.hasTyranoScript
         val electronWrapper =
             features.hasResourcesDir &&
                 (features.hasAppAsar || features.hasPackageJson || features.hasElectronPak)
@@ -136,13 +132,12 @@ object EngineDetector {
 
     private class FeatureState {
         var empty = true
-        val names = HashSet<String>()
-        val relativeNames = HashSet<String>()
         val xp3Files = ArrayList<String>()
         val xp3Sizes = HashMap<String, Long>()
         var dataXp3: String? = null
         var hasIndex = false
         var hasTyranoDir = false
+        var hasTyranoScript = false
         var hasDataDir = false
         var hasResourcesDir = false
         var hasStartupTjs = false
@@ -176,7 +171,7 @@ object EngineDetector {
 
     private fun collectFeatures(
         dir: StorageNode?,
-        lowerPrefix: String,
+        parentName: String,
         originalPrefix: String,
         level: Int,
         maxLevel: Int,
@@ -195,11 +190,7 @@ object EngineDetector {
             val original = safeName(file)
             val lower = original.lowercase(Locale.ROOT)
             if (lower.isEmpty()) continue
-            val relative = if (lowerPrefix.isEmpty()) lower else "$lowerPrefix/$lower"
-            val originalRelative = if (originalPrefix.isEmpty()) original else "$originalPrefix/$original"
             state.empty = false
-            state.names += lower
-            state.relativeNames += relative
 
             if (file.isDirectory) {
                 if (lower == "tyrano") state.hasTyranoDir = true
@@ -210,18 +201,19 @@ object EngineDetector {
                 if (level == 1 && lower == "startdata") state.hasNestedSiglusData = true
                 if (level <= 2 && lower == "pdt") state.hasPdt = true
                 if (level < maxLevel && lower in FEATURE_DIRECTORIES) {
-                    collectFeatures(file, relative, originalRelative, level + 1, maxLevel, state, null)
+                    collectFeatures(file, lower, originalPrefix + original + "/", level + 1, maxLevel, state, null)
                 }
                 continue
             }
             if (!file.isFile) continue
 
+            if (lower == "tyrano.css" || lower == "tyrano.base.js") state.hasTyranoScript = true
             if (lower == "index.html" || lower == "index.htm") state.hasIndex = true
             if (lower == "startup.tjs") state.hasStartupTjs = true
             if (level == 1 && lower == "startup.tjs") state.hasRootStartupTjs = true
             if (lower == "config.tjs") state.hasConfigTjs = true
             if (lower == "system.ini") state.hasSystemIni = true
-            if (relative == "system/first.iet" || relative.endsWith("/system/first.iet")) state.hasFirstIet = true
+            if (parentName == "system" && lower == "first.iet") state.hasFirstIet = true
             if (lower == "root.pfs") state.hasRootPfs = true
             if (lower.endsWith(".pfs")) state.hasAnyPfsFile = true
             if (level == 1) {
@@ -242,11 +234,12 @@ object EngineDetector {
             if (lower.endsWith(".pdt")) state.hasPdt = true
             if (lower in ONS_SCRIPTS) state.hasOnsScript = true
             if (lower.endsWith(".nsa") || lower.endsWith(".sar") || lower.endsWith(".ns2")) state.hasOnsArchive = true
-            if (lower == "app.asar" || relative.endsWith("/app.asar")) state.hasAppAsar = true
-            if (lower == "package.json" || relative.endsWith("/package.json")) state.hasPackageJson = true
+            if (lower == "app.asar") state.hasAppAsar = true
+            if (lower == "package.json") state.hasPackageJson = true
             if (lower.startsWith("chrome_") && lower.endsWith(".pak")) state.hasElectronPak = true
             if (level == 1 && lower.endsWith(".exe")) state.rootExes += file
             if (lower.endsWith(".xp3")) {
+                val originalRelative = originalPrefix + original
                 state.xp3Files += originalRelative
                 state.xp3Sizes[originalRelative] = runCatching { file.size }.getOrDefault(0L)
                 state.xp3Nodes[originalRelative] = file

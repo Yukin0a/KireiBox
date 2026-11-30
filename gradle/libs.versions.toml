@@ -1,4 +1,6 @@
 [versions]
+androidCompileSdk = "36"
+androidMinSdk = "26"
 agp = "8.13.2"
 kotlin = "2.2.21"
 appcompat = "1.7.1"

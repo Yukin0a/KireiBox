@@ -7,21 +7,11 @@ import kotlin.math.max
 object TitleMatchScorer {
     data class Match(val metadata: VnMetadata, val score: Double)
 
-    private val editionNoise =
-        Regex(
-            """(?ix)(?:AI\s*翻译|机翻|汉化(?:版|补丁)?|中文(?:版|补丁)?|日文版|体验版|trial|demo|patch|complete|备份|副本|原版|原始版|FHD|HD版)""",
-        )
-
     @JvmStatic
     fun normalize(value: String?): String {
         if (value.isNullOrBlank()) return ""
-        val cleaned =
-            TitleQueryPlanner.stripEngineDecorations(
-                Normalizer.normalize(value, Normalizer.Form.NFKC),
-            )
-                .replace(editionNoise, " ")
         val compact =
-            MetadataUtils.cleanTitle(cleaned)
+            TitleQueryPlanner.clean(value)
                 .lowercase(Locale.ROOT)
                 .replace(Regex("""[\p{P}\p{S}\s]+"""), "")
         return canonicalKnownBrand(compact)
@@ -355,7 +345,7 @@ object TitleMatchScorer {
             ?.takeIf(String::isNotBlank)
             ?.let {
                 TitleQueryPlanner
-                    .stripEngineDecorations(Normalizer.normalize(it, Normalizer.Form.NFKC))
+                    .clean(it)
                     .lowercase(Locale.ROOT)
                     .split(Regex("""[^\p{L}\p{N}]+"""))
                     .filter(String::isNotBlank)

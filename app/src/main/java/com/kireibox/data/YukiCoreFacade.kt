@@ -85,22 +85,22 @@ class YukiCoreFacade(context: Context) {
             game.launchTarget = result.launchTarget?.takeIf(String::isNotBlank) ?: "[游戏目录]"
             game.emulatorPackage = defaultPackage(result.engine?.name)
             game.hidden = ScanImportVisibilityPolicy.hiddenAfterRefresh(wasHidden, keepRemovedHidden)
-            val id =
-                if (game.id > 0) {
-                    if (games.update(game) != 1) {
-                        skipped += 1
-                        continue
-                    }
+            val folderCover = result.coverUri?.takeIf(String::isNotBlank)
+            if (game.id > 0) {
+                if (games.updateScannedGame(game, folderCover) == 1) {
                     updated += 1
                     if (game.hidden) keptHidden += 1
-                    game.id
                 } else {
-                    val existingId = game.id
-                    val insertedId = games.insertIfNotExists(game)
-                    ScanImportClassification.addedIdFor(existingId = existingId, insertedId = insertedId)
-                        ?.let { newId -> games.findById(newId)?.let(added::add) }
-                    insertedId
+                    skipped += 1
                 }
+            } else {
+                if (folderCover != null) {
+                    game.coverUri = folderCover
+                    game.coverPersistUri = folderCover
+                    game.coverSourceType = 1
+                }
+                if (games.insertIfNotExists(game) > 0) added += game else skipped += 1
+            }
         }
         return ScanImportSummary(
             addedGames = added,

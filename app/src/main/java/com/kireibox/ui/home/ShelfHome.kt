@@ -1,6 +1,7 @@
 package com.kireibox.ui.home
 
 import android.graphics.Paint
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -636,7 +637,7 @@ internal fun ShelfHome(
                     val dimK = if (dark) .24f else .03f
                     val soft = if (dark) 1f else .45f
                     val bitmapPaint = frameBuf.bitmapPaint
-                    material?.begin(cam)
+                    if (Build.VERSION.SDK_INT >= 33) material?.begin(cam)
                     val obi = OBI_UV
                     for ((i, q) in drawn) {
                         val p = poses.getValue(i)
@@ -650,7 +651,7 @@ internal fun ShelfHome(
                             lightFace(nc, it, dim, ao, soft)
                         }
                         q.top?.let {
-                            if (material?.face(nc, pages, it, ShelfBookMaterial.ALL, ShelfBookMaterial.NONE, ShelfModel.BOOK_W / pages.width, dim, 0f, 255) != true) {
+                            if (Build.VERSION.SDK_INT < 33 || material?.face(nc, pages, it, ShelfBookMaterial.ALL, ShelfBookMaterial.NONE, ShelfModel.BOOK_W / pages.width, dim, 0f, 255) != true) {
                                 bitmapPaint.alpha = 255
                                 mapBitmap(nc, pages, it, bitmapPaint)
                                 lightFace(nc, it, dim, 0f, soft)
@@ -661,14 +662,14 @@ internal fun ShelfHome(
                         q.spine?.let {
                             if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
                             // The spine is printed jacket (laminate) down to the obi: no paper label.
-                            if (tex == null || material?.face(nc, tex.spine, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.spine.height, dim * 1.3f, ao, texAlpha) != true) {
+                            if (tex == null || Build.VERSION.SDK_INT < 33 || material?.face(nc, tex.spine, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.spine.height, dim * 1.3f, ao, texAlpha) != true) {
                                 if (tex != null) mapBitmap(nc, tex.spine, it, bitmapPaint)
                                 lightFace(nc, it, dim * 1.3f, ao, soft)
                             }
                         }
                         q.cover?.let {
                             if (tex == null || texAlpha < 255) fillQuad(nc, it, ink.placeholder)
-                            if (tex == null || material?.face(nc, tex.cover, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.cover.height, dim, ao, texAlpha) != true) {
+                            if (tex == null || Build.VERSION.SDK_INT < 33 || material?.face(nc, tex.cover, it, obi, ShelfBookMaterial.NONE, ShelfModel.BOOK_H / tex.cover.height, dim, ao, texAlpha) != true) {
                                 if (tex != null) mapBitmap(nc, tex.cover, it, bitmapPaint)
                                 lightFace(nc, it, dim, ao, soft)
                                 sheen(nc, it, 1f - ShelfModel.OBI_FRACTION, dark)

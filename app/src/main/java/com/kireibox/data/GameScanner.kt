@@ -1,6 +1,7 @@
 package com.kireibox.data
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import java.util.Locale
@@ -84,7 +85,7 @@ object GameScanner {
             engine = verdict.engine,
             confidence = verdict.confidence,
             launchTarget = verdict.launchTarget,
-            coverUri = findCover(files)?.uri?.toString().orEmpty(),
+            coverUri = findCover(context, files)?.uri?.toString().orEmpty(),
             xp3Candidates = if (matched) detected.xp3Candidates else null,
             exeCandidates = exes,
         )
@@ -173,7 +174,7 @@ object GameScanner {
                         engine = detected.engine,
                         confidence = detected.confidence,
                         launchTarget = detected.launchTarget,
-                        coverUri = findCover(files)?.uri?.toString().orEmpty(),
+                        coverUri = findCover(context, files)?.uri?.toString().orEmpty(),
                         xp3Candidates = detected.xp3Candidates,
                     ),
                 )
@@ -190,29 +191,40 @@ object GameScanner {
         }
     }
 
-    private fun findCover(files: List<StorageNode>): StorageNode? =
-        files
-            .asSequence()
-            .filter { it.isFile }
-            .filter { isImage(safeName(it)) }
-            .maxByOrNull { coverScore(safeName(it)) }
-
-    private fun isImage(name: String): Boolean {
-        val lower = name.lowercase(Locale.ROOT)
-        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
-            lower.endsWith(".webp") || lower.endsWith(".bmp")
-    }
+    private fun findCover(
+        context: Context,
+        files: List<StorageNode>,
+    ): StorageNode? =
+        files.asSequence()
+            .mapNotNull { file ->
+                val score = coverScore(safeName(file))
+                if (score > 0 && file.isFile) file to score else null
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .firstOrNull { candidate ->
+                runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    candidate.openInputStream(context)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    LocalCoverImportPolicy.acceptsDimensions(bounds.outWidth, bounds.outHeight)
+                }.getOrDefault(false)
+            }
 
     private fun coverScore(name: String): Int {
-        val lower = name.lowercase(Locale.ROOT)
+        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (extension !in COVER_EXTENSIONS) return 0
+        val stem = name.substringBeforeLast('.').lowercase(Locale.ROOT)
         return when {
-            lower == "cover.jpg" || lower == "cover.png" || lower == "cover.webp" -> 100
-            lower == "folder.jpg" || lower == "folder.png" || lower == "folder.webp" -> 95
-            "cover" in lower || "folder" in lower || "封面" in lower -> 80
-            "poster" in lower || "package" in lower || "main" in lower -> 60
-            else -> 10
+            stem == "cover" || stem == "封面" -> 100
+            stem == "folder" -> 95
+            stem.split(COVER_NAME_SEPARATOR).any { it in COVER_NAMES } || "封面" in stem -> 80
+            else -> 0
         }
     }
+
+    private val COVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "bmp")
+    private val COVER_NAMES = setOf("cover", "folder", "poster", "jacket", "package")
+    private val COVER_NAME_SEPARATOR = Regex("""[\s._-]+""")
 
     private fun safeName(file: StorageNode): String =
         runCatching { file.name }

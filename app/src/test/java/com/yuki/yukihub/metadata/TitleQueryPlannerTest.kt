@@ -1,4 +1,6 @@
 package com.yuki.yukihub.metadata
+import com.kireibox.data.MetadataUtils
+import com.kireibox.data.TitleMatchScorer
 import com.kireibox.data.TitleQueryPlanner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,6 +11,18 @@ class TitleQueryPlannerTest {
         assertEquals("ATRI", TitleQueryPlanner.networkQueries("【KRKR】ATRI").first())
         assertEquals("as9nine", TitleQueryPlanner.networkQueries("as9nine krkr").first())
         assertTrue(TitleQueryPlanner.networkQueries("anything").size <= 3)
+    }
+
+    @Test
+    fun preservesRealEnglishWordsAndEditionSubtitlesAcrossSources() {
+        val folder = "[KRKR] Demons Roots (After Story) [Demo]"
+        val title = "Demons Roots (After Story)"
+        assertEquals(title, TitleQueryPlanner.networkQueries(folder).first())
+        assertEquals(title, MetadataUtils.cleanTitle(folder))
+        assertEquals(title, TitleQueryPlanner.networkQueries("【汉化组】$folder").first())
+        assertEquals("dispatch", TitleMatchScorer.normalize("Dispatch"))
+        assertEquals(100.0, TitleMatchScorer.score(folder, title), 0.0)
+        assertTrue(TitleMatchScorer.score(folder, "Demons Roots (Before Story)") < 100.0)
     }
 
     @Test fun networkQueriesFallBackToLongestChineseRun() {
