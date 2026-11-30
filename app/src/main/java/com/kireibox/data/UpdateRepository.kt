@@ -3,14 +3,22 @@ package com.kireibox.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import kotlin.coroutines.resumeWithException
 
 private const val REPOSITORY_PATH = "Yukin0a/KireiBox"
 
@@ -40,6 +48,10 @@ internal enum class UpdateSource(val label: String, val releasesUrl: HttpUrl, pr
 internal fun HttpUrl.isUpdateLoopback(): Boolean = host == "localhost" || host == "127.0.0.1"
 
 internal const val UPDATE_USER_AGENT = "KireiBox-Android-Updater"
+private const val UPDATE_FEED_BUDGET_MS = 5_000L
+private const val UPDATE_MANIFEST_BUDGET_MS = 1_800L
+private const val UPDATE_ROUTE_GRACE_MS = 650L
+private const val UPDATE_ROUTE_NO_UPDATE_GRACE_MS = 2_000L
 
 internal data class UpdateCheckResponse(
     val result: UpdateCheckResult,
@@ -63,7 +75,9 @@ internal class UpdateRepository(
 
     private data class Asset(val url: HttpUrl, val size: Long, val sha256: String?)
 
-    private var githubCache: GitHubCache? = null
+    private data class HttpResult(val code: Int, val etag: String, val body: String)
+
+    @Volatile private var githubCache: GitHubCache? = null
 
     suspend fun check(
         installedVersionCode: Int,
@@ -73,45 +87,83 @@ internal class UpdateRepository(
         persistedRelease: UpdateRelease? = null,
         ignoredVersionName: String = "",
     ): UpdateCheckResponse =
-        coroutineScope {
+        withContext(Dispatchers.IO) {
             val installed = KireiVersion.parse(installedVersionName)
             val allowPrerelease = installed == null || installed.channel != null
             val storedPrimary = trustedCachedRelease(persistedRelease, allowPrerelease)
-            val github =
-                async(Dispatchers.IO) {
-                    val cache = githubCache?.takeIf { it.etag == etag && it.allowPrerelease == allowPrerelease }
-                    fetchFeed(UpdateSource.GITHUB, releasesUrl, allowPrerelease, etag, cache?.releases ?: storedPrimary?.let(::listOf))
-                }
-            val mirror =
-                mirrorReleasesUrl?.let { url ->
-                    async(Dispatchers.IO) { fetchFeed(UpdateSource.GITCODE, url, allowPrerelease) }
-                }
-            val primaryFeed = github.await()
-            val mirrorFeed = mirror?.await()
-            primaryFeed.etag?.let { newEtag ->
-                githubCache = primaryFeed.releases?.let { GitHubCache(newEtag, allowPrerelease, it) }
+            val github = async {
+                val cache = githubCache?.takeIf { it.etag == etag && it.allowPrerelease == allowPrerelease }
+                fetchFeed(UpdateSource.GITHUB, releasesUrl, allowPrerelease, etag, cache?.releases ?: storedPrimary?.let(::listOf))
+            }
+            val mirror = mirrorReleasesUrl?.let { url ->
+                async { fetchFeed(UpdateSource.GITCODE, url, allowPrerelease) }
             }
 
-            val primaryReleases = primaryFeed.releases.orEmpty()
-            // Keep a previously verified release digest when the primary feed is unavailable.
-            val knownDigest = storedPrimary?.apkSha256.takeIf { primaryFeed.releases == null }
-            val knownVersion = KireiVersion.parse(storedPrimary?.versionName)
-            val mirrorReleases = mirrorFeed?.releases.orEmpty().filter {
-                knownDigest == null || KireiVersion.parse(it.versionName) != knownVersion || it.apkSha256 == knownDigest
-            }
-            val candidates = mergeReleases(primaryReleases, mirrorReleases)
-            val errors = listOfNotNull(primaryFeed.error, mirrorFeed?.error)
-            val result =
-                when {
+            fun result(primary: FeedResponse?, secondary: FeedResponse?): UpdateCheckResult {
+                val candidates = eligibleReleases(primary, secondary, storedPrimary)
+                return when {
                     candidates.isNotEmpty() -> UpdateSelectionPolicy.select(
                         installedVersionCode, ignoredVersionCode, candidates, installedVersionName, ignoredVersionName,
                     )
-                    primaryFeed.releases != null || mirrorFeed?.releases != null -> UpdateCheckResult.NoPublishedRelease
-                    primaryFeed.error == null -> UpdateCheckResult.NotModified
-                    else -> UpdateCheckResult.Failed(errors.joinToString("；"))
+                    primary?.releases != null || secondary?.releases != null -> UpdateCheckResult.NoPublishedRelease
+                    primary != null && primary.error == null -> UpdateCheckResult.NotModified
+                    else -> UpdateCheckResult.Failed(listOfNotNull(primary?.error, secondary?.error).joinToString("；"))
                 }
-            UpdateCheckResponse(result, primaryFeed.etag, primaryReleases.maxWithOrNull(updateReleaseOrder))
+            }
+
+            val primaryFeed: FeedResponse?
+            val mirrorFeed: FeedResponse?
+            if (mirror == null) {
+                primaryFeed = github.await()
+                mirrorFeed = null
+            } else {
+                val (firstSource, firstFeed) = select {
+                    github.onAwait { UpdateSource.GITHUB to it }
+                    mirror.onAwait { UpdateSource.GITCODE to it }
+                }
+                val primaryFirst = firstSource == UpdateSource.GITHUB
+                val other = if (primaryFirst) mirror else github
+                val firstResult = if (primaryFirst) result(firstFeed, null) else result(null, firstFeed)
+                // The first lane to answer decides how long the other one is worth waiting for:
+                //  - it found an update: a short chance for a newer version or a same-digest mirror;
+                //  - it says there is nothing newer: a longer chance, because the slower route may be
+                //    the one that already has a newer release, but never the full feed budget — a
+                //    stalled route must not make "已是最新" take seconds;
+                //  - it failed: the other lane is the only source left, so wait for it.
+                val secondFeed =
+                    if (firstResult is UpdateCheckResult.Failed) {
+                        other.await()
+                    } else {
+                        val grace = if (firstResult is UpdateCheckResult.Available) UPDATE_ROUTE_GRACE_MS else UPDATE_ROUTE_NO_UPDATE_GRACE_MS
+                        withTimeoutOrNull(grace) { other.await() }.also {
+                            if (it == null) other.cancel()
+                        }
+                    }
+                primaryFeed = if (primaryFirst) firstFeed else secondFeed
+                mirrorFeed = if (primaryFirst) secondFeed else firstFeed
+            }
+            primaryFeed?.etag?.let { newEtag ->
+                githubCache = primaryFeed.releases?.let { GitHubCache(newEtag, allowPrerelease, it) }
+            }
+            UpdateCheckResponse(
+                result(primaryFeed, mirrorFeed),
+                primaryFeed?.etag,
+                primaryFeed?.releases?.maxWithOrNull(updateReleaseOrder),
+            )
         }
+
+    private fun eligibleReleases(
+        primary: FeedResponse?,
+        mirror: FeedResponse?,
+        storedPrimary: UpdateRelease?,
+    ): List<UpdateRelease> {
+        val knownDigest = storedPrimary?.apkSha256.takeIf { primary?.releases == null }
+        val knownVersion = KireiVersion.parse(storedPrimary?.versionName)
+        val eligibleMirror = mirror?.releases.orEmpty().filter {
+            knownDigest == null || KireiVersion.parse(it.versionName) != knownVersion || it.apkSha256 == knownDigest
+        }
+        return mergeReleases(primary?.releases.orEmpty(), eligibleMirror)
+    }
 
     private fun mergeReleases(primary: List<UpdateRelease>, mirror: List<UpdateRelease>): List<UpdateRelease> {
         val mirrorByVersion = mirror.groupBy { KireiVersion.parse(it.versionName) }
@@ -126,16 +178,16 @@ internal class UpdateRepository(
         } + mirror.filter { KireiVersion.parse(it.versionName) !in primaryVersions }
     }
 
-    private fun fetchFeed(
+    private suspend fun fetchFeed(
         source: UpdateSource,
         url: HttpUrl,
         allowPrerelease: Boolean,
         etag: String? = null,
         cached: List<UpdateRelease>? = null,
     ): FeedResponse =
-        try {
-            val request =
-                Request.Builder()
+        withTimeoutOrNull(UPDATE_FEED_BUDGET_MS) {
+            try {
+                val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", UPDATE_USER_AGENT)
                     .apply {
@@ -148,43 +200,67 @@ internal class UpdateRepository(
                         etag?.takeIf(String::isNotBlank)?.let { header("If-None-Match", it) }
                     }
                     .build()
-            client.newCall(request).execute().use { response ->
-                when {
-                    response.code == 304 -> FeedResponse(cached, etag)
-                    response.isSuccessful -> FeedResponse(
-                        parseReleases(response.body.string(), source, url, allowPrerelease),
-                        response.header("ETag").orEmpty(),
+                val response = fetch(request)
+                when (response.code) {
+                    304 -> FeedResponse(cached, etag)
+                    in 200..299 -> FeedResponse(
+                        parseReleases(response.body, source, url, allowPrerelease),
+                        response.etag,
                     )
                     else -> FeedResponse(error = "${source.label} 更新检查失败（HTTP ${response.code}）")
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                FeedResponse(error = "${source.label} 更新检查失败")
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            FeedResponse(error = "${source.label} 更新检查失败")
+        } ?: FeedResponse(error = "${source.label} 更新检查超时")
+
+    private suspend fun fetch(request: Request): HttpResult =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            HttpResult(it.code, it.header("ETag").orEmpty(), if (it.isSuccessful) it.body.string() else "")
+                        }
+                    }
+                    if (continuation.isActive) continuation.resumeWith(result)
+                }
+            })
         }
 
-    private fun parseReleases(
+    private suspend fun parseReleases(
         json: String,
         source: UpdateSource,
         feedUrl: HttpUrl,
         allowPrerelease: Boolean,
     ): List<UpdateRelease> {
         val array = JSONArray(json)
-        return buildList {
-            for (index in 0 until array.length()) {
-                val release = array.optJSONObject(index) ?: continue
-                if (release.optBoolean("draft")) continue
-                val version = KireiVersion.parse(release.optString("tag_name")) ?: continue
-                val prerelease =
-                    release.optBoolean("prerelease") || release.optString("release_status") == "pre" || version.channel != null
-                if (prerelease && !allowPrerelease) continue
-                parseRelease(release, source, feedUrl)?.let(::add)
-            }
+        val releases = (0 until array.length()).mapNotNull { index ->
+            val release = array.optJSONObject(index) ?: return@mapNotNull null
+            if (release.optBoolean("draft")) return@mapNotNull null
+            val version = KireiVersion.parse(release.optString("tag_name")) ?: return@mapNotNull null
+            val prerelease =
+                release.optBoolean("prerelease") || release.optString("release_status") == "pre" || version.channel != null
+            if (prerelease && !allowPrerelease) null else version to release
         }
+        // Selection only needs the highest valid release from each source. Inspect its
+        // declarations first so old releases do not queue extra manifest requests.
+        for (versions in releases.groupBy({ it.first }, { it.second }).toSortedMap(reverseOrder()).values) {
+            val usable = versions.mapNotNull { parseRelease(it, source, feedUrl) }
+            if (usable.isNotEmpty()) return usable
+        }
+        return emptyList()
     }
 
-    private fun parseRelease(release: JSONObject, source: UpdateSource, feedUrl: HttpUrl): UpdateRelease? {
+    private suspend fun parseRelease(release: JSONObject, source: UpdateSource, feedUrl: HttpUrl): UpdateRelease? {
         val assets = release.optJSONArray("assets") ?: return null
         val assetsByName = linkedMapOf<String, Asset>()
         for (index in 0 until assets.length()) {
@@ -201,7 +277,7 @@ internal class UpdateRepository(
 
         val tag = release.optString("tag_name")
         val fallbackVersion = KireiVersion.normalize(tag) ?: return null
-        val manifest = assetsByName[UPDATE_MANIFEST_ASSET_NAME]?.url?.let(::fetchManifest)
+        val manifest = assetsByName[UPDATE_MANIFEST_ASSET_NAME]?.url?.let { fetchManifest(it) }
         val apkAsset: String
         val apk: Asset
         if (manifest != null) {
@@ -243,18 +319,22 @@ internal class UpdateRepository(
             ?: candidates.singleOrNull { it.key.equals("app-release.apk", ignoreCase = true) }
     }
 
-    private fun fetchManifest(url: HttpUrl): UpdateManifest? =
-        runCatching {
-            val request =
-                Request.Builder()
+    private suspend fun fetchManifest(url: HttpUrl): UpdateManifest? =
+        withTimeoutOrNull(UPDATE_MANIFEST_BUDGET_MS) {
+            try {
+                val request = Request.Builder()
                     .url(url)
                     .header("Accept", "application/octet-stream")
                     .header("User-Agent", UPDATE_USER_AGENT)
                     .build()
-            client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) UpdateManifestCodec.parse(response.body.string()) else null
+                val response = fetch(request)
+                if (response.code in 200..299) UpdateManifestCodec.parse(response.body) else null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
-        }.getOrNull()
+        }
 
     private fun isTrustedAssetUrl(url: HttpUrl, source: UpdateSource, feedUrl: HttpUrl): Boolean =
         source.ownsAsset(url) || (feedUrl.isUpdateLoopback() && url.host == feedUrl.host && url.port == feedUrl.port)

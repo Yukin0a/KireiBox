@@ -4,15 +4,20 @@ import com.kireibox.data.UpdateRepository
 import com.kireibox.data.UpdateCheckResult
 import com.kireibox.data.UpdateRelease
 import kotlinx.coroutines.test.runTest
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class UpdateRepositoryTest {
     private lateinit var server: MockWebServer
@@ -345,6 +350,110 @@ class UpdateRepositoryTest {
                 assertEquals(apk, (response.result as UpdateCheckResult.Available).release.apkUrl)
             }
         }
+
+    @Test
+    fun fastMirrorCancelsStalledGitHubAfterBothWereTried() = runTest {
+        MockWebServer().use { mirror ->
+            val apk = mirror.url("/mirror.apk").toString()
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            mirror.enqueue(MockResponse().setBody(bareRelease(apk)))
+            val cancelled = CountDownLatch(1)
+
+            val result = observingRoutes(mirror, server, cancelled).check(19, 0, null, "0.5.0-alpha.13")
+
+            assertEquals(apk, (result.result as UpdateCheckResult.Available).release.apkUrl)
+            assertTrue(cancelled.await(1, TimeUnit.SECONDS))
+            assertEquals(1, server.requestCount)
+            assertEquals(1, mirror.requestCount)
+        }
+    }
+
+    @Test
+    fun fastGitHubCancelsStalledMirrorAfterBothWereTried() = runTest {
+        MockWebServer().use { mirror ->
+            val apk = server.url("/github.apk").toString()
+            server.enqueue(MockResponse().setBody(bareRelease(apk)))
+            mirror.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val cancelled = CountDownLatch(1)
+
+            val result = observingRoutes(mirror, mirror, cancelled).check(19, 0, null, "0.5.0-alpha.13")
+
+            assertEquals(apk, (result.result as UpdateCheckResult.Available).release.apkUrl)
+            assertTrue(cancelled.await(1, TimeUnit.SECONDS))
+            assertEquals(1, server.requestCount)
+            assertEquals(1, mirror.requestCount)
+        }
+    }
+
+    @Test
+    fun sourceWithoutUpdateKeepsWaitingForANewerReleaseFromTheOtherSource() = runTest {
+        MockWebServer().use { mirror ->
+            val apk = mirror.url("/newer.apk").toString()
+            server.enqueue(MockResponse().setBody(bareRelease(server.url("/older.apk").toString())))
+            mirror.enqueue(
+                MockResponse().setHeadersDelay(1200, TimeUnit.MILLISECONDS)
+                    .setBody(bareRelease(apk, tag = "v0.5.0-alpha.15")),
+            )
+
+            val result = dualSource(mirror).check(20, 0, null, "0.5.0-alpha.14")
+
+            assertEquals(apk, (result.result as UpdateCheckResult.Available).release.apkUrl)
+        }
+    }
+
+    @Test
+    fun upToDateAnswerDoesNotWaitOutAStalledOtherRoute() = runTest {
+        MockWebServer().use { mirror ->
+            server.enqueue(MockResponse().setBody(bareRelease(server.url("/current.apk").toString())))
+            mirror.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val cancelled = CountDownLatch(1)
+
+            val started = System.nanoTime()
+            val result = observingRoutes(mirror, mirror, cancelled).check(20, 0, null, "0.5.0-alpha.14")
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+
+            assertEquals(UpdateCheckResult.UpToDate, result.result)
+            assertTrue("answered after $elapsedMs ms, the stalled route must not be waited out", elapsedMs < 3_500)
+            assertTrue(cancelled.await(1, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
+    fun failedFirstRouteStillWaitsForTheOtherOne() = runTest {
+        MockWebServer().use { mirror ->
+            val apk = mirror.url("/slow-but-working.apk").toString()
+            server.enqueue(MockResponse().setResponseCode(503))
+            mirror.enqueue(MockResponse().setHeadersDelay(1500, TimeUnit.MILLISECONDS).setBody(bareRelease(apk)))
+
+            val result = dualSource(mirror).check(19, 0, null, "0.5.0-alpha.13")
+
+            assertEquals(apk, (result.result as UpdateCheckResult.Available).release.apkUrl)
+        }
+    }
+
+    @Test
+    fun validNewestReleaseSkipsOlderManifestRequestsEvenInUnsortedFeed() = runTest {
+        val older = """{"tag_name":"v0.5.0-alpha.13","assets":[
+            {"name":"kireibox-update.json","browser_download_url":"${server.url("/older-manifest")}"}
+        ]}"""
+        val latest = bareRelease(server.url("/latest.apk").toString()).removePrefix("[").removeSuffix("]")
+        server.enqueue(MockResponse().setBody("[$older,$latest]"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        val result = repository.check(19, 0, null, "0.5.0-alpha.13")
+
+        assertEquals("0.5.0-alpha.14", (result.result as UpdateCheckResult.Available).release.versionName)
+        assertEquals(1, server.requestCount)
+    }
+
+    private fun observingRoutes(mirror: MockWebServer, slow: MockWebServer, cancelled: CountDownLatch): UpdateRepository {
+        val client = OkHttpClient.Builder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.port == slow.port) cancelled.countDown()
+            }
+        }).build()
+        return UpdateRepository(client, server.url("/releases"), mirror.url("/releases"))
+    }
 
     private fun dualSource(mirror: MockWebServer) =
         UpdateRepository(OkHttpClient(), server.url("/releases"), mirror.url("/releases"))
