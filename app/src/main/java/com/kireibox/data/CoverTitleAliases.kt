@@ -28,7 +28,8 @@ internal enum class CoverTitleAliases(val queries: List<String>) {
                 "shugaten", "shugatensugarfulltempering", "しゅがてん", "しゅがてんsugarfulltempering", "sugarsweettemptation")
         private val koikariRoots =
             setOf("恋爱我借走了", "恋爱我就借走了", "戀愛我借走了", "戀愛我就借走了", "恋爱我就借走咯",
-                "恋愛借りちゃいました", "renaikarichaimashita", "koikari", "借恋", "借戀")
+                "恋愛借りちゃいました", "renaikarichaimashita", "koikari", "借恋", "借戀",
+                "想谈个恋爱吗那就给钱吧", "想谈恋爱吗那就给钱吧", "想談個戀愛嗎那就給錢吧", "想談戀愛嗎那就給錢吧")
         private val combinedFdKeys = koikariRoots.flatMap { root ->
             listOf(root + "fd", root + "miniafterstory", root + "ミニアフターストーリー")
         }.toSet()

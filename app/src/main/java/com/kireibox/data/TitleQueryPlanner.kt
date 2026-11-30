@@ -142,24 +142,27 @@ object TitleQueryPlanner {
         // fan-translated CJK subtitle ("9 nine 天色天歌天之音" vs the catalog's "9-nine-天色天歌天籁音").
         // Querying the stem returns the whole series; the local scorer plus the episode number then
         // picks the right entry despite the subtitle variant (which no API can search by).
-        CoverTitleAliases.fromQuery(normalized)?.queries?.forEach(::add)
+        val knownTitle = CoverTitleAliases.fromQuery(normalized)
+        knownTitle?.queries?.forEach(::add)
         add(nineBrandQuery(normalized))
         val engineStripped = clean(normalized)
         nineEpisodeNumber(engineStripped)?.let { episode ->
             add(nineSubtitle(engineStripped) ?: "9-nine Episode $episode")
         }
-        add(engineStripped)
-        add(clean(normalized.replace(bracketBlock, " ")))
         // Sentence punctuation inside a title must not split one CJK phrase into two runs.
         val cjkSource = engineStripped.replace(cjkSentencePunctuation, "")
         val cjk =
             cjkRun.findAll(cjkSource).map { it.value.trim() }
                 .filter { it.length >= 4 }.maxByOrNull(String::length)
-        add(cjk)
         // A shorter CJK fragment survives fan-translation particle differences ("谈恋爱" vs the
         // catalog's "谈个恋爱"): the full run is not a substring of the catalog title, so it misses,
         // but dropping the leading verb exposes a searchable fragment.
-        add(cjk?.takeIf { it.length >= 6 }?.drop(2))
+        val shorterCjk = cjk?.takeIf { it.length >= 6 }?.drop(2)
+        if (knownTitle != null) add(shorterCjk)
+        add(engineStripped)
+        add(clean(normalized.replace(bracketBlock, " ")))
+        add(cjk)
+        add(shorterCjk)
         variants(engineStripped).forEach(::add)
         return out.take(bounded)
     }

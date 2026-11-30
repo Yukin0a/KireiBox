@@ -42,6 +42,19 @@ class ReportedCoverAliasesTest {
         assertEquals(100.0, ranked.first().score, 0.0)
     }
 
+    @Test
+    fun localizedEmiAndHasumiFolderBindsTheSecondFanDiskInStrictMode() {
+        val query = "想谈个恋爱吗？那就给钱吧 绘未&八纯_迷你小剧场"
+        assertEquals("借恋FD2", TitleQueryPlanner.networkQueries(query, 1).single())
+        assertTrue(CoverWorkEvidence.hasAutoBind(listOf(ranked(fd2)), query, strict = true))
+        assertFalse(CoverWorkEvidence.hasAutoBind(listOf(ranked(fd1)), query))
+        assertFalse(CoverWorkEvidence.hasAutoBind(listOf(ranked(original)), query))
+
+        val ranked = YukiMetadataService.rankCandidates(query, listOf(original, fd1, fd2))
+        assertEquals(fd2.id, ranked.first().metadata.id)
+        assertEquals(100.0, ranked.first().score, 0.0)
+    }
+
     private fun work(id: String, title: String) = VnMetadata(id = id, originalTitle = title, coverUrl = "https://example.test/$id.jpg")
 
     private fun ranked(metadata: VnMetadata) =
