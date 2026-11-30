@@ -50,8 +50,6 @@ internal fun HttpUrl.isUpdateLoopback(): Boolean = host == "localhost" || host =
 internal const val UPDATE_USER_AGENT = "KireiBox-Android-Updater"
 private const val UPDATE_FEED_BUDGET_MS = 5_000L
 private const val UPDATE_MANIFEST_BUDGET_MS = 1_800L
-private const val UPDATE_ROUTE_GRACE_MS = 650L
-private const val UPDATE_ROUTE_NO_UPDATE_GRACE_MS = 2_000L
 
 internal data class UpdateCheckResponse(
     val result: UpdateCheckResult,
@@ -63,6 +61,8 @@ internal class UpdateRepository(
     private val client: OkHttpClient,
     private val releasesUrl: HttpUrl = UpdateSource.GITHUB.releasesUrl,
     private val mirrorReleasesUrl: HttpUrl? = UpdateSource.GITCODE.releasesUrl,
+    /** How long the slower route may still add to the first answer; 0 (the app) reports the first answer at once. */
+    private val otherRouteGraceMs: Long = 0L,
 ) {
     private data class FeedResponse(
         // A 304 with no stored release has no list to re-evaluate.
@@ -124,20 +124,23 @@ internal class UpdateRepository(
                 val primaryFirst = firstSource == UpdateSource.GITHUB
                 val other = if (primaryFirst) mirror else github
                 val firstResult = if (primaryFirst) result(firstFeed, null) else result(null, firstFeed)
-                // The first lane to answer decides how long the other one is worth waiting for:
-                //  - it found an update: a short chance for a newer version or a same-digest mirror;
-                //  - it says there is nothing newer: a longer chance, because the slower route may be
-                //    the one that already has a newer release, but never the full feed budget — a
-                //    stalled route must not make "已是最新" take seconds;
-                //  - it failed: the other lane is the only source left, so wait for it.
+                // The first route to answer is reported at once and the other one is cancelled, so a slow
+                // or stalled route never delays the result. The other route is only merged in when it
+                // happens to be done already (or within [otherRouteGraceMs], 0 in the app). Two answers
+                // are not conclusive and wait for the other route: a failure, and "no release listed"
+                // (an unsynced mirror looks like that while the other route may have releases).
                 val secondFeed =
-                    if (firstResult is UpdateCheckResult.Failed) {
+                    if (firstResult is UpdateCheckResult.Failed || firstResult is UpdateCheckResult.NoPublishedRelease) {
                         other.await()
                     } else {
-                        val grace = if (firstResult is UpdateCheckResult.Available) UPDATE_ROUTE_GRACE_MS else UPDATE_ROUTE_NO_UPDATE_GRACE_MS
-                        withTimeoutOrNull(grace) { other.await() }.also {
-                            if (it == null) other.cancel()
-                        }
+                        val late =
+                            when {
+                                other.isCompleted -> other.await()
+                                otherRouteGraceMs > 0 -> withTimeoutOrNull(otherRouteGraceMs) { other.await() }
+                                else -> null
+                            }
+                        if (late == null) other.cancel()
+                        late
                     }
                 primaryFeed = if (primaryFirst) firstFeed else secondFeed
                 mirrorFeed = if (primaryFirst) secondFeed else firstFeed

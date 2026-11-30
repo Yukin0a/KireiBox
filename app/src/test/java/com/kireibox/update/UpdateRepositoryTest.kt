@@ -268,7 +268,7 @@ class UpdateRepositoryTest {
                 val mirrorApk = mirror.url("/mirror.apk")
                 server.enqueue(MockResponse().setHeader("ETag", "github-etag").setBody(bareRelease(primary.toString())))
                 mirror.enqueue(MockResponse().setBody(bareRelease(mirrorApk.toString())))
-                val first = dualSource(mirror).check(19, 0, null, "0.5.0-alpha.13")
+                val first = dualSource(mirror, graceMs = 2_000).check(19, 0, null, "0.5.0-alpha.13")
                 val release = (first.result as UpdateCheckResult.Available).release
                 assertEquals(primary.toString(), release.apkUrl)
                 assertEquals(mirrorApk.toString(), release.mirrorApkUrl)
@@ -276,7 +276,7 @@ class UpdateRepositoryTest {
 
                 server.enqueue(MockResponse().setResponseCode(304))
                 mirror.enqueue(MockResponse().setBody(bareRelease(mirrorApk.toString(), sha256 = "b".repeat(64))))
-                val second = dualSource(mirror).check(19, 0, first.etag, "0.5.0-alpha.13", first.cachedRelease)
+                val second = dualSource(mirror, graceMs = 2_000).check(19, 0, first.etag, "0.5.0-alpha.13", first.cachedRelease)
                 val refreshed = (second.result as UpdateCheckResult.Available).release
                 assertEquals(primary.toString(), refreshed.apkUrl)
                 assertNull(refreshed.mirrorApkUrl)
@@ -329,7 +329,7 @@ class UpdateRepositoryTest {
                 server.enqueue(MockResponse().setBody(bareRelease(primary, tag = "v0.5.0-alpha.15")))
                 mirror.enqueue(MockResponse().setBody(bareRelease(mirror.url("/old.apk").toString())))
 
-                val response = dualSource(mirror).check(19, 0, null, "0.5.0-alpha.13")
+                val response = dualSource(mirror, graceMs = 2_000).check(19, 0, null, "0.5.0-alpha.13")
 
                 val release = (response.result as UpdateCheckResult.Available).release
                 assertEquals(primary, release.apkUrl)
@@ -345,7 +345,7 @@ class UpdateRepositoryTest {
                 server.enqueue(MockResponse().setBody(bareRelease(server.url("/older.apk").toString())))
                 mirror.enqueue(MockResponse().setBody(bareRelease(apk, tag = "v0.5.0-alpha.15")))
 
-                val response = dualSource(mirror).check(20, 0, null, "0.5.0-alpha.14")
+                val response = dualSource(mirror, graceMs = 2_000).check(20, 0, null, "0.5.0-alpha.14")
 
                 assertEquals(apk, (response.result as UpdateCheckResult.Available).release.apkUrl)
             }
@@ -386,16 +386,33 @@ class UpdateRepositoryTest {
     }
 
     @Test
-    fun sourceWithoutUpdateKeepsWaitingForANewerReleaseFromTheOtherSource() = runTest {
+    fun firstAnswerIsReportedWithoutWaitingForANewerReleaseOnTheOtherRoute() = runTest {
         MockWebServer().use { mirror ->
-            val apk = mirror.url("/newer.apk").toString()
             server.enqueue(MockResponse().setBody(bareRelease(server.url("/older.apk").toString())))
             mirror.enqueue(
                 MockResponse().setHeadersDelay(1200, TimeUnit.MILLISECONDS)
-                    .setBody(bareRelease(apk, tag = "v0.5.0-alpha.15")),
+                    .setBody(bareRelease(mirror.url("/newer.apk").toString(), tag = "v0.5.0-alpha.15")),
             )
+            val cancelled = CountDownLatch(1)
 
-            val result = dualSource(mirror).check(20, 0, null, "0.5.0-alpha.14")
+            val started = System.nanoTime()
+            val result = observingRoutes(mirror, mirror, cancelled).check(20, 0, null, "0.5.0-alpha.14")
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+
+            assertEquals(UpdateCheckResult.UpToDate, result.result)
+            assertTrue("answered after $elapsedMs ms", elapsedMs < 1_000)
+            assertTrue(cancelled.await(1, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
+    fun anEmptyReleaseListIsNotConclusiveAndWaitsForTheOtherRoute() = runTest {
+        MockWebServer().use { mirror ->
+            val apk = mirror.url("/mirror.apk").toString()
+            server.enqueue(MockResponse().setBody("[]"))
+            mirror.enqueue(MockResponse().setHeadersDelay(500, TimeUnit.MILLISECONDS).setBody(bareRelease(apk)))
+
+            val result = dualSource(mirror).check(19, 0, null, "0.5.0-alpha.13")
 
             assertEquals(apk, (result.result as UpdateCheckResult.Available).release.apkUrl)
         }
@@ -413,7 +430,7 @@ class UpdateRepositoryTest {
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
 
             assertEquals(UpdateCheckResult.UpToDate, result.result)
-            assertTrue("answered after $elapsedMs ms, the stalled route must not be waited out", elapsedMs < 3_500)
+            assertTrue("answered after $elapsedMs ms, the stalled route must not be waited out", elapsedMs < 1_000)
             assertTrue(cancelled.await(1, TimeUnit.SECONDS))
         }
     }
@@ -455,8 +472,9 @@ class UpdateRepositoryTest {
         return UpdateRepository(client, server.url("/releases"), mirror.url("/releases"))
     }
 
-    private fun dualSource(mirror: MockWebServer) =
-        UpdateRepository(OkHttpClient(), server.url("/releases"), mirror.url("/releases"))
+    /** [graceMs] > 0 lets both routes answer before the result is built, so merging them is deterministic. */
+    private fun dualSource(mirror: MockWebServer, graceMs: Long = 0L) =
+        UpdateRepository(OkHttpClient(), server.url("/releases"), mirror.url("/releases"), graceMs)
 
     private fun bareRelease(apkUrl: String, tag: String = "v0.5.0-alpha.14", sha256: String = "a".repeat(64)) =
         """[{"tag_name":"$tag","assets":[{"name":"app-release.apk","type":"attach",
