@@ -134,6 +134,8 @@ internal data class LibraryGridAppearanceSpec(
     val compactCards: Boolean,
     /** Width of one card at the current column count; drives its corner radius and text density. */
     val cardWidthDp: Float = 0f,
+    /** Two fingers are down: cards jump to their new cell at once (the zoom layer carries the motion). */
+    val pinching: Boolean = false,
 )
 
 internal data class LibraryGridReorderSpec(

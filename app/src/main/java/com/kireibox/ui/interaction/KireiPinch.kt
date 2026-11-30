@@ -79,6 +79,7 @@ internal fun Modifier.kireiPinch(
 internal object PinchLive {
     const val HYSTERESIS = .12f
     private const val RUBBER = .18f
+    private const val MIN_ZOOM = .05f
 
     fun step(
         columns: Int,
@@ -93,6 +94,20 @@ internal object PinchLive {
         while (n < maxColumns && wanted > n + .5f + HYSTERESIS) n++
         return n
     }
+
+    /**
+     * Where the top of the anchor card's row goes in the new layout so the card keeps its apparent
+     * place under the fingers. The grid is drawn zoomed about the fingers' centroid ([centroidY]), so
+     * a layout position `y` shows at `centroid + zoom * (y - centroid)`. A reflow swaps [zoomBefore]
+     * for [zoomAfter] (the card keeps its apparent size, see [zoom]); placing the row at
+     * `centroid + (top - centroid) * zoomBefore / zoomAfter` keeps its apparent top where it was too.
+     */
+    fun anchoredTop(
+        top: Float,
+        centroidY: Float,
+        zoomBefore: Float,
+        zoomAfter: Float,
+    ): Float = centroidY + (top - centroidY) * zoomBefore / zoomAfter.coerceAtLeast(MIN_ZOOM)
 
     fun zoom(
         columns: Int,

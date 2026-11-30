@@ -3,7 +3,6 @@ package com.kireibox.ui.library
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,7 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -72,6 +70,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // Game library: grid, page, edit/sort menu, game card and the cover task center.
 
@@ -267,21 +266,24 @@ internal fun LibraryPage(
     val settle = remember { Animatable(1f) }
     val pinchScope = rememberCoroutineScope()
 
-    // Keeps the card under the fingers in place when the grid reflows to a new count.
-    fun anchorAfterReflow(centroid: Offset) {
+    // Keeps the card under the fingers in place when the grid reflows to a new count. Called just
+    // before the count changes: the scroll position is set by item (not by pixels), so the very next
+    // layout already puts the anchor's row where it should be. Fixing the scroll after the reflow
+    // would show one frame with the grid jumped.
+    fun anchorBeforeReflow(
+        centroid: Offset,
+        zoomBefore: Float,
+        zoomAfter: Float,
+    ) {
+        val info = gridState.layoutInfo
         val anchor =
-            gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-                info.key is Long &&
-                    centroid.y >= info.offset.y && centroid.y < info.offset.y + info.size.height &&
-                    centroid.x >= info.offset.x && centroid.x < info.offset.x + info.size.width
+            info.visibleItemsInfo.firstOrNull { item ->
+                item.key is Long &&
+                    centroid.y >= item.offset.y && centroid.y < item.offset.y + item.size.height &&
+                    centroid.x >= item.offset.x && centroid.x < item.offset.x + item.size.width
             } ?: return
-        val key = anchor.key
-        val before = anchor.offset.y
-        pinchScope.launch {
-            withFrameNanos { }
-            val after = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset?.y ?: return@launch
-            if (after != before) gridState.scrollBy((after - before).toFloat())
-        }
+        val top = PinchLive.anchoredTop(anchor.offset.y.toFloat(), centroid.y, zoomBefore, zoomAfter)
+        gridState.requestScrollToItem(anchor.index, (info.beforeContentPadding - top).roundToInt())
     }
     BoxWithConstraints(
         Modifier.fillMaxSize().kireiPinch(
@@ -296,9 +298,14 @@ internal fun LibraryPage(
                 }
                 pinchScale = scale
                 pinchCentroid = centroid
-                val next = PinchLive.step(current, pinchStart, scale, LibraryDensityStore.MIN_COLUMNS, LibraryDensityStore.maxColumns(base))
+                val maxBase = LibraryDensityStore.maxColumns(base)
+                val next = PinchLive.step(current, pinchStart, scale, LibraryDensityStore.MIN_COLUMNS, maxBase)
                 if (next != current) {
-                    anchorAfterReflow(centroid)
+                    anchorBeforeReflow(
+                        centroid,
+                        zoomBefore = PinchLive.zoom(current, pinchStart, scale, LibraryDensityStore.MIN_COLUMNS, maxBase),
+                        zoomAfter = PinchLive.zoom(next, pinchStart, scale, LibraryDensityStore.MIN_COLUMNS, maxBase),
+                    )
                     columnsByBase[base] = next
                     haptics.tick()
                 }
@@ -336,6 +343,7 @@ internal fun LibraryPage(
                         removingGameId = removingGameId,
                         reducedMotion = reducedMotion,
                         compactCards = compactLibraryCards,
+                        pinching = pinching,
                         cardWidthDp =
                             LibraryCardLayoutPolicy.cardWidthDp(
                                 windowWidthDp = libraryWindowWidth.value,
