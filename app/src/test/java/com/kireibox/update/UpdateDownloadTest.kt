@@ -1,5 +1,10 @@
 package com.kireibox.update
 
+import com.kireibox.data.KIREIBOX_PACKAGE_NAME
+import com.kireibox.data.UpdateDownloadProgress
+import com.kireibox.data.UpdateDownloader
+import com.kireibox.data.UpdateManifest
+import com.kireibox.data.UpdateRelease
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch

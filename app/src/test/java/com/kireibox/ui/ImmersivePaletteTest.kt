@@ -1,10 +1,13 @@
 package com.kireibox.ui
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import com.kireibox.designsystem.KireiTokens
-import com.kireibox.designsystem.darkKireiColors
-import com.kireibox.designsystem.kireiColorsFromTokens
-import com.yuki.yukihub.settings.AccentChoice
+import com.kireibox.data.AccentChoice
+import com.kireibox.ui.common.KireiTokens
+import com.kireibox.ui.common.darkKireiColors
+import com.kireibox.ui.common.kireiColorsFromTokens
+import com.kireibox.ui.home.ImmersivePaletteResolver
+import com.kireibox.ui.home.immersiveDarkBase
+import com.kireibox.ui.home.immersiveDockKireiColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

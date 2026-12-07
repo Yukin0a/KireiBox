@@ -1,5 +1,8 @@
 package com.kireibox.external.shortcut
 
+import com.kireibox.data.ExternalShortcutDirectLaunch
+import com.kireibox.data.ExternalShortcutMergePolicy
+import com.kireibox.launch.GameHubShortcutDumpParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,7 +36,7 @@ class GameHubShortcutDumpParserTest {
     }
 
     @Test fun hiddenCardsAreAvailableForReimport() {
-        val visible = com.yuki.yukihub.model.Game(hidden = false)
+        val visible = com.kireibox.data.Game(hidden = false)
         val hidden = visible.copy(hidden = true)
         assertTrue(ExternalShortcutMergePolicy.isImported(visible))
         assertFalse(ExternalShortcutMergePolicy.isImported(hidden))

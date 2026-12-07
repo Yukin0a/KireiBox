@@ -3,13 +3,32 @@ package com.kireibox.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.ui.unit.dp
-import com.kireibox.designsystem.components.KireiButtonStyle
-import com.kireibox.designsystem.components.KireiListRowDefaults
-import com.kireibox.designsystem.components.KireiListRowSpec
-import com.kireibox.designsystem.components.KireiSliderDefaults
-import com.kireibox.designsystem.components.KireiTopBarDefaults
-import com.yuki.yukihub.auth.CoverAccountStatus
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverAccountStatus
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.ui.common.KireiButtonStyle
+import com.kireibox.ui.common.KireiListRowDefaults
+import com.kireibox.ui.common.KireiListRowSpec
+import com.kireibox.ui.common.KireiSliderDefaults
+import com.kireibox.ui.common.KireiTopBarDefaults
+import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.settings.CoverAccountSources
+import com.kireibox.ui.settings.CoverAccountState
+import com.kireibox.ui.settings.KrkrEngineVersions
+import com.kireibox.ui.settings.KrkrMemoryLevels
+import com.kireibox.ui.settings.KrkrRenderThreads
+import com.kireibox.ui.settings.KrkrRenderers
+import com.kireibox.ui.settings.SettingsSegmentedLayoutPolicy
+import com.kireibox.ui.settings.choiceLabel
+import com.kireibox.ui.settings.coverAccountButtons
+import com.kireibox.ui.settings.coverAccountState
+import com.kireibox.ui.settings.coverAccountSummary
+import com.kireibox.ui.settings.coverRowsShown
+import com.kireibox.ui.settings.coverSourceBrandDrawableName
+import com.kireibox.ui.settings.krkrOptionLabel
+import com.kireibox.ui.settings.lastUpdateCheckLabel
+import com.kireibox.ui.settings.resolveSettingsCategoryRowMetrics
+import com.kireibox.ui.settings.settingsPageTitle
+import com.kireibox.ui.settings.withCategoryMetrics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,10 +44,8 @@ class SettingsP3StructureTest {
     private val all: String by lazy { UiSourceFiles.all() }
 
     private val settingsFiles: List<Pair<String, String>> by lazy {
-        val dir = listOf(File("src/main/java/com/kireibox/ui"), File("../app/src/main/java/com/kireibox/ui")).first { it.isDirectory }
-        dir.listFiles { file -> file.isFile && file.name.startsWith("Settings") && file.extension == "kt" }
-            .orEmpty()
-            .sortedBy { it.name }
+        UiSourceFiles.uiFiles()
+            .filter { it.name.startsWith("Settings") }
             .map { it.name to it.readText() }
             .also { assertTrue("settings sources found", it.size >= 10) }
     }
@@ -41,7 +58,7 @@ class SettingsP3StructureTest {
         // so the ten rows share nine hues: no two rows of one group share a hue (检查更新 and 来源账号
         // are INDIGO, in different groups).
         val tiles = Regex("""KireiTileColor\.([A-Z]+)""").findAll(root).map { it.groupValues[1] }.toList()
-        assertEquals("7 rows on the root including check update: $tiles", 7, tiles.size)
+        assertEquals("6 rows on the root including check update: $tiles", 6, tiles.size)
         assertFalse("red stays reserved for warnings", tiles.contains("RED"))
         root.split("KireiListGroup(").drop(1).forEach { group ->
             val groupTiles = Regex("""KireiTileColor\.([A-Z]+)""").findAll(group.substringBefore("\n}\n")).map { it.groupValues[1] }.toList()
@@ -49,10 +66,10 @@ class SettingsP3StructureTest {
         }
         assertFalse("屏幕方向 is no longer a root row", root.contains("OrientationModeRow("))
         // Every category the root restores focus to has a row that opens it.
-        listOf("APPEARANCE", "COVERS", "ENGINES", "PERMISSIONS", "DIAGNOSTICS", "ABOUT").forEach { page ->
+        listOf("APPEARANCE", "COVERS", "ENGINES", "LIBRARY", "ABOUT").forEach { page ->
             assertTrue("root row for $page", Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.$page,""").containsMatchIn(root))
         }
-        assertTrue("the root also offers 检查更新", functionBody(root, "SettingsAboutGroup").contains("viewModel.checkForUpdates(manual = true)"))
+        assertTrue("the root also offers 检查更新", functionBody(root, "SettingsAboutGroup").contains("viewModel.updates.checkForUpdates(manual = true)"))
         // r3 review: an available release always raises the modal update prompt and 稍后 ignores it,
         // so a 「新版本」 badge on this row could never be seen. The row is a plain command instead:
         // ACTION tone, the version on the root, the last check on 关于 (whose header shows the version).
@@ -99,7 +116,7 @@ class SettingsP3StructureTest {
         assertTrue(
             "sub-pages get the back button",
             // r4 S2: the header also names its page (search anchors), so the call continues after onBack.
-            functionBody(pages, "SettingsSubPage").contains("SettingsPageScaffold(SettingsHeaderSpec(settingsPageTitle(page), onBack = viewModel::navigateUpSettings")
+            functionBody(pages, "SettingsSubPage").contains("SettingsPageScaffold(SettingsHeaderSpec(settingsPageTitle(page), onBack = viewModel.navigation::navigateUpSettings")
         )
         assertTrue(functionBody(UiSourceFiles.file("SettingsRootPage.kt"), "SettingsRootPage").contains("SettingsPageScaffold("))
         assertTrue("the KRKR per-game page shares the template", functionBody(UiSourceFiles.file("SettingsKrkrPages.kt"), "KrkrGameSettingsPage").contains("SettingsLargeTitleLayout("))
@@ -122,15 +139,14 @@ class SettingsP3StructureTest {
             "setCoverStrictL2",
             "clearCoverNoMatchStore"
         ).forEach { assertFalse(page.contains(it)) }
-        assertTrue(page.contains("viewModel::setNsfwBlurEnabled"))
-        assertFalse(page.contains("viewModel::setIncludeAdult"))
-        assertTrue(page.contains("viewModel.openSettingsPage(KireiSettingsPage.COVER_ACCOUNTS)"))
+        assertTrue(page.contains("viewModel.coverAccount::setNsfwBlurEnabled"))
+        assertFalse(page.contains("viewModel.coverAccount::setIncludeAdult"))
+        assertTrue(page.contains("viewModel.navigation.openSettingsPage(KireiSettingsPage.COVER_ACCOUNTS)"))
         assertFalse(page.contains("CoverAccountSettings(state, colors, viewModel)"))
         assertTrue(page.contains("CoverSourcePriority.savedOrder"))
         assertEquals(KireiSettingsPage.COVERS, KireiBackPolicy.settingsParent(KireiSettingsPage.COVER_ACCOUNTS))
         val games = functionBody(UiSourceFiles.file("SettingsRootPage.kt"), "SettingsGamesGroup")
         assertFalse(games.contains("KireiSettingsPage.COVER_ACCOUNTS"))
-        assertFalse(games.contains("KireiSettingsPage.LIBRARY_HUB"))
     }
 
     @Test
@@ -166,26 +182,28 @@ class SettingsP3StructureTest {
 
     @Test
     fun permissionPageLeadsWithTheAuthorizationActionWhileAccessIsMissing() {
-        val page = functionBody(UiSourceFiles.file("SettingsLibraryPages.kt"), "PermissionSettings")
-        val button = page.indexOf("KireiButton(")
-        assertTrue("the primary button only shows while KRKR lacks access", page.lastIndexOf("if (!access.nativeGranted) {", button) in 0 until button)
-        assertTrue(page.contains("KireiButtonOptions(style = KireiButtonStyle.PRIMARY)"))
-        assertTrue("the button requests access instead of printing the report", page.indexOf("actions.requestNativeAccess") > button)
-        assertTrue("the report stays reachable as a row", page.contains("KireiListRowSpec(title = \"检查访问权限\", tone = KireiRowTone.ACTION), colors, onClick = actions.checkPermissions"))
-        assertTrue("each root shows its status and repairs on tap", page.contains("AccessChip(granted, colors)") && page.contains("onClick = { actions.repairPermission(root) }"))
-        // r3 review: the button sits in the native-access card, right under the row it acts on.
-        assertTrue("the button shares the native row's group item", page.indexOf("KireiListRow(StorageAccessPolicy.nativeAccessRow(") in 0 until button)
-        assertFalse("the status chip says it once; no second line repeats the scan page's count", page.contains("subtitle = \"已导入"))
-        assertTrue("no roots → an empty-state row, not a caption over a floating footer", page.contains("item(key = \"no-roots\")"))
-        assertFalse("the 扫描目录 and KRKR groups carry no explanatory footers", Regex("""title = "(扫描目录|KRKR 原生引擎)", footer""").containsMatchIn(page))
         val library = UiSourceFiles.file("SettingsLibraryPages.kt")
+        val page = functionBody(library, "LibrarySettings")
+        val native = functionBody(library, "NativeAccessGroup")
+        val roots = functionBody(library, "ScanRootGroup")
+        val button = native.indexOf("KireiButton(")
+        assertTrue("the primary button only shows while KRKR lacks access", native.lastIndexOf("if (!access.nativeGranted) {", button) in 0 until button)
+        assertTrue(native.contains("KireiButtonOptions(style = KireiButtonStyle.PRIMARY)"))
+        assertTrue("the button requests access instead of printing the report", native.indexOf("actions.requestNativeAccess") > button)
+        assertTrue("the report stays reachable as a row", page.contains("KireiListRowSpec(title = \"检查访问权限\", tone = KireiRowTone.ACTION), colors, onClick = actions.checkPermissions"))
+        assertTrue("each root shows its grant status", roots.contains("AccessChip(root in access.grantedRoots, colors)"))
+        assertTrue("a root's sheet repairs or removes it", page.contains("onRepair = { actions.repairPermission(root) }"))
+        // r3 review: the button sits in the native-access card, right under the row it acts on.
+        assertTrue("the button shares the native row's group item", native.indexOf("KireiListRow(StorageAccessPolicy.nativeAccessRow(") in 0 until button)
+        assertTrue("scan roots come first, then KRKR access", page.indexOf("ScanRootGroup(") < page.indexOf("NativeAccessGroup("))
+        assertFalse("the 扫描目录 and KRKR groups carry no explanatory footers", Regex("""title = "(扫描目录|KRKR 原生引擎)", footer""").containsMatchIn(roots + native))
         // The chip agrees with the 检查访问权限 report: a grant only counts when the tree is still readable.
         assertTrue(library.contains("DocumentFile.fromTreeUri(context, Uri.parse(root))?.canRead() == true"))
         assertTrue("the readable check runs off the main thread", library.contains("withContext(Dispatchers.IO) { StorageAccessPolicy.read(context, roots, verifyReadable = true) }"))
         assertTrue("never 「授权存储权限」", library.contains("\"开启所有文件访问\" else \"授予存储权限\""))
         assertFalse("the native row no longer uses a shield (it read as 'protected')", library.contains("Icons.Rounded.Shield"))
         val launcher =
-            listOf(File("src/main/java/com/kireibox/app/launcher/LauncherContent.kt"), File("../app/src/main/java/com/kireibox/app/launcher/LauncherContent.kt"))
+            listOf(File("src/main/java/com/kireibox/launch/LauncherContent.kt"), File("../app/src/main/java/com/kireibox/launch/LauncherContent.kt"))
                 .first { it.isFile }
                 .readText()
         assertTrue("the launcher wires the real request", launcher.contains("requestNativeAccess = this::requestNativeFileAccess,"))
@@ -203,9 +221,9 @@ class SettingsP3StructureTest {
         assertTrue(functionBody(all, "InterfaceSettings").contains("KireiListGroup(colors, SettingsGroupSpacing, title = \"首页\", footer = homeStyleFooter(homeMode))"))
         assertTrue(functionBody(all, "HomeContentSettingsGroup").contains("KireiListGroup(colors, SettingsGroupSpacing, title = \"展示内容\""))
         assertTrue(functionBody(all, "ImmersiveVisualSettingsPanel").contains("val groupSpacing = SettingsGroupSpacing"))
-        // The 扫描目录 page names its list instead of repeating the page title as a caption.
+        // 游戏目录与权限 names its list instead of repeating the page title as a caption.
         val library = UiSourceFiles.file("SettingsLibraryPages.kt")
-        assertTrue(functionBody(library, "ScanRootGroup").contains("title = \"已添加的目录\""))
+        assertTrue(functionBody(library, "ScanRootGroup").contains("title = \"扫描目录\""))
         assertFalse(functionBody(library, "ScanRootGroup").contains("title = \"${settingsPageTitle(KireiSettingsPage.LIBRARY)}\""))
     }
 
@@ -244,8 +262,8 @@ class SettingsP3StructureTest {
         // r5: the cards carry no per-source footer; the chip says the state and the line only what needs doing.
         assertFalse("no account footers", accounts.contains("footer"))
         assertFalse("a signed-out card has no filler line", accounts.contains("登录后自动匹配也会使用这个来源"))
-        assertEquals("disconnect is only reachable through the confirmation", 1, Regex("""viewModel\.disconnectCoverAccount\(""").findAll(accounts).count())
-        assertTrue(accounts.contains("CoverSignOutDialog(source, colors, onConfirm = { viewModel.disconnectCoverAccount(source) })"))
+        assertEquals("disconnect is only reachable through the confirmation", 1, Regex("""viewModel\.coverAccount\.disconnectCoverAccount\(""").findAll(accounts).count())
+        assertTrue(accounts.contains("CoverSignOutDialog(source, colors, onConfirm = { viewModel.coverAccount.disconnectCoverAccount(source) })"))
         val dialog = functionBody(accounts, "CoverSignOutDialog")
         assertTrue(dialog.contains("KireiDialog(") && dialog.contains("KireiButtonStyle.DESTRUCTIVE"))
         assertTrue("one card per account source", CoverAccountSources == listOf(bangumi, nextMoe, CoverSourceMode.HIKARINAGI))
@@ -277,17 +295,16 @@ class SettingsP3StructureTest {
     fun shortOptionSetsAreInlineSegmentsThatFitAPhoneAndLongerOnesUseASheet() {
         // ≤ 4 short options → segmented control; at 360dp each of four segments is ~70dp, room for
         // four CJK characters at 13sp, so every label of a four-option control stays within that.
-        listOf(LibrarySortOptions.map(::choiceLabel), KrkrEngineVersions.map(::choiceLabel), KrkrMemoryLevels.map(::krkrOptionLabel), KrkrRenderers.map(::krkrOptionLabel))
+        listOf(KrkrEngineVersions.map(::choiceLabel), KrkrMemoryLevels.map(::krkrOptionLabel), KrkrRenderers.map(::krkrOptionLabel))
             .forEach { labels ->
                 assertTrue("$labels: at most four options", labels.size <= 4)
                 assertTrue("$labels: short labels", labels.all { it.length <= 6 })
             }
-        assertEquals(listOf("最近游玩", "添加时间", "名称", "自定义"), LibrarySortOptions.map(::choiceLabel))
         assertFalse("removed library settings are not rendered", all.contains("fun LibraryHubSettings("))
         assertTrue("home is part of appearance", functionBody(all, "AppearanceSettings").contains("InterfaceSettings(state, colors, viewModel)"))
         val krkr = UiSourceFiles.file("SettingsKrkrPages.kt")
         assertTrue(functionBody(krkr, "KrkrSettings").contains("SettingsSegmentedRow("))
-        assertTrue(functionBody(krkr, "KrkrSettings").contains("viewModel::setKrEngineVersion"))
+        assertTrue(functionBody(krkr, "KrkrSettings").contains("viewModel.settings::setKrEngineVersion"))
         assertTrue("seven thread counts use the sheet", KrkrRenderThreads.size > 4 && functionBody(krkr, "KrkrGameEditor").contains("SettingsChoiceRow("))
         // A segmented row under an icon row starts at the row text, like the divider below it.
         val segmented = functionBody(all, "SettingsSegmentedRow")
@@ -316,8 +333,8 @@ class SettingsP3StructureTest {
             "valueRange = .25f..2f, steps = 34",
             "KireiTextFieldOptions(label = \"默认字体文件名\"",
             "KireiButton(",
-            "viewModel.saveKrkrSettings(game, settings)",
-            "BackHandler(onBack = viewModel::closeKrkrEditor)"
+            "viewModel.entries.saveKrkrSettings(game, settings)",
+            "BackHandler(onBack = viewModel.entries::closeKrkrEditor)"
         )
             .forEach { assertTrue("KRKR page uses $it", krkr.contains(it)) }
         assertTrue(functionBody(UiSourceFiles.file("SettingsChoiceRows.kt"), "SettingsSliderRow").contains("KireiSlider("))
@@ -407,7 +424,7 @@ class SettingsP3StructureTest {
         val hints = functionBody(all, "ImmersiveGlobalHints")
         assertFalse("the 动态效果已暂停 hint was removed", hints.contains("动态效果已暂停"))
         assertTrue("减少透明度 swapping the backdrop is said up front", hints.contains("title = \"背景已改用氛围色\""))
-        assertTrue(hints.contains("viewModel.openSettingsPage(KireiSettingsPage.APPEARANCE)"))
+        assertTrue(hints.contains("viewModel.navigation.openSettingsPage(KireiSettingsPage.APPEARANCE)"))
         assertTrue(hints.contains("state.settings?.reducedTransparency == true && visual.backdrop in TranslucentBackdrops"))
     }
 
@@ -415,7 +432,7 @@ class SettingsP3StructureTest {
     fun overviewStatTilesShareOneHeightAndBaseline() {
         val card = UiSourceFiles.file("SettingsOverviewCard.kt")
         assertTrue(card.contains("Modifier.fillMaxWidth().height(IntrinsicSize.Min)"))
-        assertEquals("every tile stretches to the row", 3, Regex("""Modifier\.weight\(1f\)\.fillMaxHeight\(\)""").findAll(card).count())
+        assertEquals("every tile stretches to the row", 2, Regex("""Modifier\.weight\(1f\)\.fillMaxHeight\(\)""").findAll(card).count())
         val stat = functionBody(card, "OverviewStat")
         assertTrue("the unit is split off the number", stat.contains("value.substringAfter(' ', missingDelimiterValue = \"\")"))
         assertTrue(stat.contains("Modifier.alignByBaseline()"))

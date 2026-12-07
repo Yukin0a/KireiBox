@@ -1,5 +1,8 @@
 package com.kireibox.update
 
+import com.kireibox.data.GitHubUpdateRepository
+import com.kireibox.data.UpdateCheckResult
+import com.kireibox.data.UpdateRelease
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse

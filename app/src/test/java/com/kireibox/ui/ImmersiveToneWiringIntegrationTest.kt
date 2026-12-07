@@ -1,5 +1,7 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.common.CoverTone
+import com.kireibox.ui.home.computeImmersiveTone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

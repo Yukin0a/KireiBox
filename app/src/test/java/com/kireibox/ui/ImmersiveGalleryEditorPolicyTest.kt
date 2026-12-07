@@ -1,11 +1,13 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.DashboardLayouts
-import com.yuki.yukihub.settings.ImmersiveGalleryAutoSource
-import com.yuki.yukihub.settings.SpotlightSelectionMode
-import com.yuki.yukihub.settings.SpotlightSource
-import com.yuki.yukihub.settings.SpotlightStrategy
+import com.kireibox.data.DashboardLayouts
+import com.kireibox.data.Game
+import com.kireibox.data.ImmersiveGalleryAutoSource
+import com.kireibox.data.SpotlightSelectionMode
+import com.kireibox.data.SpotlightSource
+import com.kireibox.data.SpotlightStrategy
+import com.kireibox.ui.home.ImmersiveGalleryEditorPolicy
+import com.kireibox.ui.home.ImmersiveGalleryEmptyState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,5 +1,6 @@
 package com.yuki.yukihub.launcherbridge
 
+import com.kireibox.data.LauncherKrkrBridge
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,7 +1,8 @@
 package com.yuki.yukihub.scanner
 
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.storage.StorageNodes
+import com.kireibox.data.EngineDetector
+import com.kireibox.data.EngineType
+import com.kireibox.data.StorageNodes
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

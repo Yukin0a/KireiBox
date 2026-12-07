@@ -1,23 +1,24 @@
 package com.kireibox.ui
-import com.kireibox.cover.CoverQueueUiState
-import com.kireibox.external.shortcut.ExternalShortcutDescriptor
-import com.kireibox.external.shortcut.ShortcutServiceStatus
-import com.kireibox.external.winlator.WinlatorGameOverride
-import com.kireibox.krkr.KrkrGameSettings
-import com.kireibox.update.UpdateUiState
-import com.yuki.yukihub.data.PlayTrendPoint
-import com.yuki.yukihub.metadata.match.CoverMatchDecision
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.VnMetadata
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.DashboardLayout
-import com.yuki.yukihub.settings.DashboardLayouts
-import com.yuki.yukihub.settings.DashboardProfile
-import com.yuki.yukihub.settings.ImmersiveGallerySettings
-import com.yuki.yukihub.settings.SpotlightSelectionMode
-import com.yuki.yukihub.settings.SpotlightSource
-import com.yuki.yukihub.settings.SpotlightStrategy
+
+import com.kireibox.data.CoverCandidate
+import com.kireibox.data.CoverQueueUiState
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.EngineType
+import com.kireibox.data.ExternalShortcutDescriptor
+import com.kireibox.data.Game
+import com.kireibox.data.ImmersiveGallerySettings
+import com.kireibox.data.KrkrGameSettings
+import com.kireibox.data.ShortcutServiceStatus
+import com.kireibox.data.SpotlightSelectionMode
+import com.kireibox.data.SpotlightSource
+import com.kireibox.data.SpotlightStrategy
+import com.kireibox.data.UpdateUiState
+import com.kireibox.launch.WinlatorGameOverride
+import com.kireibox.ui.common.NoticeTone
+import com.kireibox.ui.common.NoticeToneTag
+import com.kireibox.ui.library.AddGameUi
+import com.kireibox.ui.library.CoverPickerOrigin
+import com.kireibox.ui.library.WinlatorGuideStage
 
 enum class HomeLoadState { INITIAL_LOADING, LOADED, RELOAD_FAILED }
 
@@ -74,15 +75,11 @@ enum class KireiTab { HOME, GAMES, SETTINGS }
 enum class KireiSettingsPage {
     ROOT,
     APPEARANCE,
-    LIBRARY_HUB,
     LIBRARY,
     COVERS,
 
     /** 来源账号: one card per cover-source account; a row of 封面与元数据 and a shortcut on the root (back returns to where it was opened). */
     COVER_ACCOUNTS,
-
-    /** 同步游玩时长: NextMoe playtime sync — switch, status, and the games waiting for the user. */
-    PLAYTIME_SYNC,
 
     /** 全局引擎设置: the list of the four engines' pages below. */
     ENGINES,
@@ -93,64 +90,14 @@ enum class KireiSettingsPage {
 
     /** PC 游戏（外置 Winlator）的全局默认：容器、图形、语言环境。 */
     WINLATOR,
-    INTERFACE,
-    PERMISSIONS,
-    DIAGNOSTICS,
     ABOUT,
-}
-
-data class CoverCandidateUi(
-    val metadata: VnMetadata,
-    val source: CoverSourceMode,
-    val score: Double,
-    /** Every catalog that contributed to this work (includes [source]); empty for a single-source card. */
-    val sources: List<CoverSourceMode> = emptyList(),
-    /**
-     * Which catalog each cover URL came from. Hybrid cards merge covers across catalogs, so the
-     * chosen variant must be downloaded with the headers of *its* catalog, not the card's primary
-     * one (VNDB images, for example, need the `vndb_img` cookie that Bangumi images do not).
-     */
-    val coverSources: Map<String, CoverSourceMode> = emptyMap(),
-    /** Best (lowest) result rank this work held in its contributing sources; 1 = first, 0 = unknown. */
-    val bestRank: Int = 0,
-    /** True when the merged work was linked by an id/anchor rather than only by title. */
-    val linkedById: Boolean = false,
-    /** Confidence reasons produced by [CoverMatchConfidence.evaluate] for this card. */
-    val matchReasons: List<CoverMatchDecision.Reason> = emptyList(),
-    /** True when this card's best lexical hit came from an alias rather than a primary title. */
-    val aliasHit: Boolean = false,
-) {
-    /**
-     * Stable per-work identity. Deliberately excludes the cover URL: choosing a variant mutates
-     * [VnMetadata.coverUrl] in place and the selection key must not move with it.
-     */
-    val key: String get() = "${source.key}:${metadata.id.ifBlank { metadata.coverUrl }}"
-
-    /** Sources to badge on the card; a plain single-source card badges just its own source. */
-    val sourceBadges: List<CoverSourceMode> get() = sources.ifEmpty { listOf(source) }
-
-    /** True when at least two catalogs contributed this same work. */
-    val crossSource: Boolean get() = sourceBadges.size >= 2
-
-    /** A single source returning exactly one result is a hint only, never an automatic bind. */
-    val isUniqueResult: Boolean get() = sourceBadges.size == 1 && bestRank == 1
-
-    /** Human-readable confidence badges shown on the picker card, in priority order. */
-    val matchBadges: List<String> get() =
-        buildList {
-            val lexical = CoverMatchDecision.Reason.LEXICAL in matchReasons
-            if (crossSource && bestRank == 1) add("跨源一致")
-            if (aliasHit || linkedById || CoverMatchDecision.Reason.ID_LINK in matchReasons) add("别名命中")
-            // A sole result is a hint only; suppress it when a stronger lexical hit already explains it.
-            if (isUniqueResult && !lexical) add("唯一结果")
-        }
 }
 
 data class CoverSearchUi(
     val game: Game? = null,
     val source: CoverSourceMode = CoverSourceMode.NEXTMOE,
     val keyword: String = "",
-    val candidates: List<CoverCandidateUi> = emptyList(),
+    val candidates: List<CoverCandidate> = emptyList(),
     val loading: Boolean = false,
     val saving: Boolean = false,
     val selectedKey: String? = null,
@@ -265,20 +212,20 @@ internal object ExternalShortcutPickerPolicy {
 }
 
 data class KireiUiState(
-    val coverAccounts: Map<CoverSourceMode, com.yuki.yukihub.auth.CoverAccountStatus> = emptyMap(),
-    val playtimeSync: com.yuki.yukihub.sync.PlaytimeSyncStatus = com.yuki.yukihub.sync.PlaytimeSyncStatus(),
+    val coverAccounts: Map<CoverSourceMode, com.kireibox.data.CoverAccountStatus> = emptyMap(),
+    val playtimeSync: com.kireibox.data.PlaytimeSyncStatus = com.kireibox.data.PlaytimeSyncStatus(),
     /** Games whose NextMoe work the user must confirm or pick, and games NextMoe refused (loaded by the sync page). */
     val playRecordsPrivate: Boolean? = null,
-    val cloudPlaytimes: List<com.yuki.yukihub.sync.CloudPlaytimeWork> = emptyList(),
-    val playtimeLibrary: List<com.yuki.yukihub.sync.PlaytimeGame> = emptyList(),
+    val cloudPlaytimes: List<com.kireibox.data.CloudPlaytimeWork> = emptyList(),
+    val playtimeLibrary: List<com.kireibox.data.PlaytimeGame> = emptyList(),
     val playtimeHistory: List<String> = emptyList(),
-    val playtimeAttention: List<com.yuki.yukihub.sync.PlaytimeGame> = emptyList(),
+    val playtimeAttention: List<com.kireibox.data.PlaytimeGame> = emptyList(),
     val accountBusy: Boolean = false,
     val includeAdult: Boolean = false,
     val tab: KireiTab = KireiTab.HOME,
     val settingsPage: KireiSettingsPage = KireiSettingsPage.ROOT,
     val games: List<Game> = emptyList(),
-    val settings: com.yuki.yukihub.settings.YukiSettingsStore.Snapshot? = null,
+    val settings: com.kireibox.data.YukiSettingsStore.Snapshot? = null,
     val selectedGame: Game? = null,
     val removedGames: List<Game> = emptyList(),
     val krkrEditorGame: Game? = null,
@@ -303,9 +250,6 @@ data class KireiUiState(
     /** Tone set where [notice] was raised (see withNotice); ignored once another notice replaces it. */
     val noticeTone: NoticeToneTag? = null,
     val migrationMessage: String? = null,
-    val dashboardCompact: DashboardLayout = DashboardLayouts.default(DashboardProfile.COMPACT),
-    val dashboardWide: DashboardLayout = DashboardLayouts.default(DashboardProfile.WIDE),
-    val playTrend: List<PlayTrendPoint> = emptyList(),
     val gameSearchIndex: Map<Long, String> = emptyMap(),
     val diagnosticLoggingEnabled: Boolean = false,
     val immersiveGalleryMode: SpotlightSelectionMode = SpotlightSelectionMode.AUTOMATIC,
@@ -313,7 +257,7 @@ data class KireiUiState(
     val immersiveGallerySource: SpotlightSource = SpotlightSource.RECENT,
     val immersiveGalleryStrategy: SpotlightStrategy = SpotlightStrategy.FIRST,
     val immersiveGalleryCount: Int = ImmersiveGallerySettings.DEFAULT_COUNT,
-    val coverQueue: CoverQueueUiState = CoverQueueUiState(emptyList(), com.kireibox.cover.CoverQueueStatus.RUNNING),
+    val coverQueue: CoverQueueUiState = CoverQueueUiState(emptyList(), com.kireibox.data.CoverQueueStatus.RUNNING),
     val taskCenterOpen: Boolean = false,
     val coverTaskGameIds: Set<Long> = emptySet(),
     val pendingCoverCount: Int = 0,
@@ -325,8 +269,13 @@ data class KireiUiState(
 
 internal data class ReloadPayload(
     val games: List<Game>,
-    val snapshot: com.yuki.yukihub.settings.YukiSettingsStore.Snapshot,
-    val trend: List<PlayTrendPoint>,
+    val snapshot: com.kireibox.data.YukiSettingsStore.Snapshot,
     val searchIndex: Map<Long, String>,
     val removedGames: List<Game> = emptyList(),
 )
+
+/** Raises [message] with an explicit [tone]. */
+internal fun KireiUiState.withNotice(
+    message: String,
+    tone: NoticeTone,
+): KireiUiState = copy(notice = message, noticeTone = NoticeToneTag(message, tone))

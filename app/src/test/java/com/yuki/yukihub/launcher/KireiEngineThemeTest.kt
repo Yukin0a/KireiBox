@@ -1,9 +1,10 @@
 package com.yuki.yukihub.launcher
 
 import androidx.compose.ui.graphics.toArgb
-import com.kireibox.designsystem.KireiTokens
-import com.yuki.yukihub.settings.AccentChoice
-import com.yuki.yukihub.settings.ThemeMode
+import com.kireibox.data.AccentChoice
+import com.kireibox.data.ThemeMode
+import com.kireibox.launch.KireiEngineTheme
+import com.kireibox.ui.common.KireiTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue

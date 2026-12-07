@@ -1,7 +1,7 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.Game
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

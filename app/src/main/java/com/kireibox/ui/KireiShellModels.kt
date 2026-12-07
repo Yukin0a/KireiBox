@@ -7,7 +7,12 @@ import android.os.Build
 import android.view.View
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Density
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.Game
+import com.kireibox.ui.common.HeaderRectDp
+import com.kireibox.ui.common.KireiLayoutMode
+import com.kireibox.ui.common.ResponsiveWindowClass
+import com.kireibox.ui.home.HomeSizeClass
+import com.kireibox.ui.library.AddGamePick
 
 // Shell-level models, composition locals and window helpers shared by the app root and its pages.
 
@@ -90,8 +95,6 @@ internal fun ResponsiveWindowClass.legacyLayoutMode(): KireiLayoutMode =
         HomeSizeClass.COMPACT -> KireiLayoutMode.PHONE_PORTRAIT
         HomeSizeClass.WIDE -> KireiLayoutMode.WIDE
     }
-
-internal val LocalNsfwBlurEnabled = staticCompositionLocalOf { true }
 
 /**
  * True when system-bar icons must be light (white) for the currently composed page:

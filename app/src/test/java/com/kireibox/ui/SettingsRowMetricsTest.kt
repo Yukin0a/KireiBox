@@ -1,5 +1,8 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.settings.SettingsCategoryRowMetrics
+import com.kireibox.ui.settings.resolveSettingsCategoryRowMetrics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

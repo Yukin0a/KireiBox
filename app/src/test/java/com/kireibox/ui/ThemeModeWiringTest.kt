@@ -2,11 +2,12 @@ package com.kireibox.ui
 
 import android.content.res.Configuration
 import androidx.appcompat.app.AppCompatDelegate
-import com.kireibox.designsystem.AppleColorPalette
-import com.kireibox.designsystem.KireiThemeResolver
-import com.kireibox.designsystem.kireiColorsFromTokens
-import com.yuki.yukihub.settings.AccentChoice
-import com.yuki.yukihub.settings.ThemeMode
+import com.kireibox.data.AccentChoice
+import com.kireibox.data.ThemeMode
+import com.kireibox.kireiColorsOf
+import com.kireibox.ui.common.AppleColorPalette
+import com.kireibox.ui.common.KireiThemeResolver
+import com.kireibox.ui.common.kireiColorsFromTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -73,12 +74,12 @@ class ThemeModeWiringTest {
 
     @Test
     fun launcherWindowResolvesThemeModeAgainstTheDeviceNightState() {
-        val launcher = launcherSource("app/LauncherActivity.kt")
+        val launcher = launcherSource("LauncherActivity.kt")
         assertTrue(launcher.contains("AppearanceSettings.readThemeMode("))
         assertTrue(launcher.contains("ThemeModePolicy.isDark(launcherThemeMode(context), KireiThemeResolver.systemNight())"))
         assertTrue(launcher.contains("syncDefaultNightMode(newBase)"))
         assertTrue(launcher.contains("super.attachBaseContext(wrapLauncherUiMode(newBase) ?: newBase)"))
-        val app = File(launcherSourceRoot(), "../yuki/yukihub/YukiHubApp.kt").readText()
+        val app = File(launcherSourceRoot(), "YukiHubApp.kt").readText()
         assertTrue(app.contains("KireiThemeResolver.appCompatNightMode(LauncherActivity.launcherThemeMode(this))"))
     }
 

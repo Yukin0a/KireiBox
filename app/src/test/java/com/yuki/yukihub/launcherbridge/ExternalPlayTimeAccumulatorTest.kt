@@ -1,5 +1,6 @@
 package com.yuki.yukihub.launcherbridge
 
+import com.kireibox.launch.ExternalPlayTimeAccumulator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

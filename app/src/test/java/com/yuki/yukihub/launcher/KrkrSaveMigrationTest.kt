@@ -1,5 +1,6 @@
 package com.yuki.yukihub.launcher
 
+import com.kireibox.launch.KrkrLauncher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

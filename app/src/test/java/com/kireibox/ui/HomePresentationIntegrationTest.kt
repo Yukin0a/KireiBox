@@ -1,10 +1,11 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.settings.DashboardLayouts
-import com.yuki.yukihub.settings.DashboardProfile
-import com.yuki.yukihub.settings.HomePresentationMode
-import com.yuki.yukihub.settings.MotionMode
-import com.yuki.yukihub.settings.YukiSettingsStore
+import com.kireibox.data.HomePresentationMode
+import com.kireibox.data.MotionMode
+import com.kireibox.data.YukiSettingsStore
+import com.kireibox.ui.home.HomePresentationPolicy
+import com.kireibox.ui.home.HomeRenderKind
+import com.kireibox.ui.home.HomeSizeClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,8 +32,6 @@ class HomePresentationIntegrationTest {
             reducedMotion = false,
             reducedTransparency = false,
             increasedContrast = false,
-            dashboardCompact = DashboardLayouts.default(DashboardProfile.COMPACT),
-            dashboardWide = DashboardLayouts.default(DashboardProfile.WIDE),
             homePresentationMode = mode,
         )
 

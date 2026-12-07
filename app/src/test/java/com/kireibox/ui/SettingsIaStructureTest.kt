@@ -1,37 +1,40 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.settings.HomePresentationMode
-import com.yuki.yukihub.settings.ImmersiveCardSwitch
-import com.yuki.yukihub.settings.ImmersiveFxPreset
-import com.yuki.yukihub.settings.ImmersiveGallerySettings
-import com.yuki.yukihub.settings.ImmersiveVisualSettings
-import com.yuki.yukihub.settings.SpotlightSelectionMode
-import com.yuki.yukihub.settings.SpotlightSource
-import com.yuki.yukihub.settings.SpotlightStrategy
+import com.kireibox.data.HomePresentationMode
+import com.kireibox.data.ImmersiveCardSwitch
+import com.kireibox.data.ImmersiveFxPreset
+import com.kireibox.data.ImmersiveGallerySettings
+import com.kireibox.data.ImmersiveVisualSettings
+import com.kireibox.data.SpotlightSelectionMode
+import com.kireibox.data.SpotlightSource
+import com.kireibox.data.SpotlightStrategy
+import com.kireibox.ui.settings.ImmersivePresetCardsSpec
+import com.kireibox.ui.settings.ImmersivePresetGridPolicy
+import com.kireibox.ui.settings.RecommendedImmersivePreset
+import com.kireibox.ui.settings.homeContentSummary
+import com.kireibox.ui.settings.homeStyleFooter
+import com.kireibox.ui.settings.immersivePresetCardDescription
+import com.kireibox.ui.settings.immersivePresetDescription
+import com.kireibox.ui.settings.immersivePresetDisplayLine
+import com.kireibox.ui.settings.immersivePresetSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * r4 S1 settings IA (user request 「外观和首页与沉浸式功能重复了」): 外观 owns everything about how the
  * whole app looks and behaves (theme, accent, 动画效果, 减少透明度, 增强对比度, 屏幕方向); 首页 owns
  * the home style, the shown games and the immersive effects. No setting is wired from two pages —
- * an effect that depends on a global switch links to 外观 instead. The 快速设置 guide is a shortcut
- * that writes through the very same setters, not a third settings page.
+ * an effect that depends on a global switch links to 外观 instead.
  */
 class SettingsIaStructureTest {
     private val settingsPages: Map<String, String> by lazy {
-        val dir = listOf(File("src/main/java/com/kireibox/ui"), File("../app/src/main/java/com/kireibox/ui")).first { it.isDirectory }
-        dir.listFiles { file -> file.isFile && file.name.startsWith("Settings") && file.extension == "kt" }
-            .orEmpty()
-            .associate { it.name to it.readText() }
+        UiSourceFiles.uiFiles().filter { it.name.startsWith("Settings") }.associate { it.name to it.readText() }
     }
 
-    /** Every settings page source except the guide, which deliberately reuses the pages' setters. */
-    private val pageSources: Map<String, String> by lazy { settingsPages - "SettingsQuickSetup.kt" }
+    private val pageSources: Map<String, String> get() = settingsPages
 
     private val appearancePage: String by lazy { functionBody(UiSourceFiles.file("SettingsAppearancePage.kt"), "AppearanceSettings") }
 
@@ -44,10 +47,10 @@ class SettingsIaStructureTest {
     @Test
     fun everyAppWideSettingIsWiredFromExactlyOnePageAndThatPageIsAppearance() {
         listOf("setThemeMode", "setAccentChoice", "setMotionMode", "setOrientationMode").forEach { setter ->
-            val sites = pageSources.flatMap { (name, text) -> List(occurrences(text, "viewModel::$setter")) { name } }
-            assertEquals("viewModel::$setter is wired from exactly one settings page: $sites", listOf("SettingsAppearancePage.kt"), sites)
-            assertTrue("$setter lives in AppearanceSettings", appearancePage.contains("viewModel::$setter"))
-            assertFalse("首页 does not duplicate $setter", homePage.contains("viewModel::$setter"))
+            val sites = pageSources.flatMap { (name, text) -> List(occurrences(text, "viewModel.settings::$setter")) { name } }
+            assertEquals("viewModel.settings::$setter is wired from exactly one settings page: $sites", listOf("SettingsAppearancePage.kt"), sites)
+            assertTrue("$setter lives in AppearanceSettings", appearancePage.contains("viewModel.settings::$setter"))
+            assertFalse("首页 does not duplicate $setter", homePage.contains("viewModel.settings::$setter"))
         }
     }
 
@@ -63,13 +66,13 @@ class SettingsIaStructureTest {
             "setImmersiveGalleryCount"
         )
             .forEach { setter ->
-                val sites = pageSources.filterValues { it.contains("viewModel::$setter") }.keys
-                assertEquals("viewModel::$setter is wired once, on the 首页 page: $sites", 1, pageSources.values.sumOf { occurrences(it, "viewModel::$setter") })
-                assertTrue("$setter lives on 首页", homePage.contains("viewModel::$setter"))
-                assertFalse("外观 does not duplicate $setter", appearancePage.contains("viewModel::$setter"))
+                val sites = pageSources.filterValues { it.contains("viewModel.settings::$setter") }.keys
+                assertEquals("viewModel.settings::$setter is wired once, on the 首页 page: $sites", 1, pageSources.values.sumOf { occurrences(it, "viewModel.settings::$setter") })
+                assertTrue("$setter lives on 首页", homePage.contains("viewModel.settings::$setter"))
+                assertFalse("外观 does not duplicate $setter", appearancePage.contains("viewModel.settings::$setter"))
             }
         // The effects write one normalized snapshot, from the 首页 effects panel only.
-        val effectWrites = pageSources.filterValues { it.contains("viewModel.setImmersiveVisual(") }.keys
+        val effectWrites = pageSources.filterValues { it.contains("viewModel.settings.setImmersiveVisual(") }.keys
         assertEquals(setOf("SettingsImmersiveVisual.kt"), effectWrites)
     }
 
@@ -81,10 +84,7 @@ class SettingsIaStructureTest {
             listOf("APPEARANCE"),
             Regex("""SettingsCategoryRow\(\s*KireiSettingsPage\.([A-Z_]+),""").findAll(personal).map { it.groupValues[1] }.toList(),
         )
-        assertFalse("no inline setting on the root", Regex("""viewModel::set""").containsMatchIn(root))
-        assertEquals(KireiSettingsPage.ROOT, KireiBackPolicy.settingsParent(KireiSettingsPage.INTERFACE))
-        assertEquals(1, KireiBackPolicy.settingsDepth(KireiSettingsPage.INTERFACE))
-        assertTrue(UiSourceFiles.all().contains("KireiSettingsPage.INTERFACE -> AppearanceSettings(state, colors, viewModel)"))
+        assertFalse("no inline setting on the root", Regex("""viewModel\.\w+::set""").containsMatchIn(root))
         listOf("SettingsGamesGroup(", "SettingsSystemGroup(", "SettingsAboutGroup(").forEach { assertTrue(it, root.contains(it)) }
     }
 
@@ -139,7 +139,7 @@ class SettingsIaStructureTest {
 
     @Test
     fun presetGridShowsThreeAcrossWhenTheyFitAndTwoOtherwise() {
-        assertEquals("quick setup on a 411dp phone", 3, ImmersivePresetGridPolicy.columns(3, 379f, 1f))
+        assertEquals("three presets on a 411dp phone", 3, ImmersivePresetGridPolicy.columns(3, 379f, 1f))
         assertEquals("four presets on a phone page", 2, ImmersivePresetGridPolicy.columns(4, 351f, 1f))
         assertEquals("four presets on a wide column", 4, ImmersivePresetGridPolicy.columns(4, 600f, 1f))
         assertEquals("large text drops to two", 2, ImmersivePresetGridPolicy.columns(3, 328f, 1.3f))
@@ -169,29 +169,7 @@ class SettingsIaStructureTest {
     }
 
     @Test
-    fun quickSetupNamesItselfAnnouncesEachStepAndOffersSkipOnlyWhileUseful() {
-        assertTrue(QuickSetupFlow.canSkip(QuickSetupStep.THEME))
-        assertFalse("跳过 beside 完成 would do the same thing", QuickSetupFlow.canSkip(QuickSetupStep.HOME))
-        assertEquals("the step names the control's own word", "选择首页风格", QuickSetupStep.HOME.title)
-        assertEquals("在首页菜单的「编辑首页」调整布局。", homeStyleFooter(HomePresentationMode.COMPONENTS))
-        assertNull("only components mode says where its layout is edited", homeStyleFooter(HomePresentationMode.IMMERSIVE))
-        val guide = UiSourceFiles.file("SettingsQuickSetup.kt")
-        val header = functionBody(guide, "QuickSetupHeader")
-        assertTrue("TalkBack hears 「快速设置」 when the sheet opens", header.contains("semantics { paneTitle = QUICK_SETUP_TITLE }"))
-        assertTrue("…and each new step title", header.contains("liveRegion = LiveRegionMode.Polite"))
-        assertTrue(header.contains("if (QuickSetupFlow.canSkip(step)) {"))
-        val indicator = functionBody(guide, "QuickSetupStepIndicator")
-        assertTrue("the flow is named beside the progress", indicator.contains("\"\$QUICK_SETUP_TITLE · \${step.ordinal + 1} / \${QuickSetupFlow.steps.size}\""))
-        assertTrue("steps ahead are visible on the sheet", indicator.contains("if (colors.isDark) colors.tertiary else KireiTokens.ControlBorderLight"))
-        assertFalse(indicator.contains("colors.surface3"))
-        // No explanation lines: the steps carry only their heading, and the suggestion only its title and 开始.
-        assertFalse("no 接下来 line under the steps", guide.contains("upNext"))
-        assertFalse("no explanation under the step heading", functionBody(guide, "QuickSetupHeader").contains("step.subtitle"))
-        assertFalse("no body line on the suggestion card", functionBody(guide, "QuickSetupSuggestion").contains("AppleTypography.bodySmall"))
-    }
-
-    @Test
-    fun keyboardFocusIsVisibleOnEveryCardAndSwatchOfTheGuide() {
+    fun keyboardFocusIsVisibleOnEveryCardAndSwatch() {
         // WCAG 2.4.7: the preset cards, theme cards and accent swatches use indication = null, so focus has its own ring.
         val appearance = UiSourceFiles.file("SettingsAppearancePage.kt")
         val presets = UiSourceFiles.file("SettingsImmersivePresets.kt")
@@ -216,96 +194,21 @@ class SettingsIaStructureTest {
             }
             assertEquals("the visible text is unchanged", immersivePresetDescription(preset), line.replace("\u2060", ""))
         }
-        val spec = ImmersivePresetCardsSpec(ImmersiveVisualSettings(), customDescription = QUICK_SETUP_KEEP_CUSTOM)
-        assertEquals(QUICK_SETUP_KEEP_CUSTOM, spec.description(ImmersiveFxPreset.CUSTOM))
+        val spec = ImmersivePresetCardsSpec(ImmersiveVisualSettings())
         assertEquals(immersivePresetDescription(ImmersiveFxPreset.MINIMAL), spec.description(ImmersiveFxPreset.MINIMAL))
-        assertTrue(immersivePresetCardDescription(ImmersiveFxPreset.CUSTOM, QUICK_SETUP_KEEP_CUSTOM).endsWith(QUICK_SETUP_KEEP_CUSTOM))
     }
 
     @Test
-    fun theOverviewMovesItsSyncButtonUnderTheNameWhenTheVersionWouldClip() {
-        assertFalse("a 412dp phone at 1×", overviewStacksAction(348f, 1f))
-        assertFalse("a 360dp phone at 1× stays on the title row", overviewStacksAction(292f, 1f))
-        assertFalse("a 360dp phone at 1.3× stays on the title row", overviewStacksAction(292f, 1.3f))
-        assertFalse("a 320dp phone at 1× stays on the title row", overviewStacksAction(252f, 1f))
-        assertTrue("a genuinely tiny card stacks", overviewStacksAction(220f, 1f))
-        assertTrue("very large text stacks", overviewStacksAction(348f, 1.6f))
-        val card = UiSourceFiles.file("SettingsOverviewCard.kt")
-        assertTrue(card.contains("Text(BuildConfig.VERSION_NAME, color = colors.secondary, style = AppleTypography.numericSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)"))
-    }
-
-    @Test
-    fun quickSetupStepsRunThemeAccentHomeWithPlainNavigation() {
-        assertEquals(listOf(QuickSetupStep.THEME, QuickSetupStep.ACCENT, QuickSetupStep.HOME), QuickSetupFlow.steps)
-        assertNull(QuickSetupFlow.previous(QuickSetupStep.THEME))
-        assertEquals(QuickSetupStep.ACCENT, QuickSetupFlow.next(QuickSetupStep.THEME))
-        assertEquals(QuickSetupStep.ACCENT, QuickSetupFlow.previous(QuickSetupStep.HOME))
-        assertNull(QuickSetupFlow.next(QuickSetupStep.HOME))
-        assertEquals("下一步", QuickSetupFlow.primaryLabel(QuickSetupStep.THEME))
-        assertEquals("完成", QuickSetupFlow.primaryLabel(QuickSetupStep.HOME))
-        assertEquals("第 2 步，共 3 步", QuickSetupFlow.progressLabel(QuickSetupStep.ACCENT))
-        assertEquals(listOf(ImmersiveFxPreset.MINIMAL, ImmersiveFxPreset.STANDARD, ImmersiveFxPreset.RICH), ImmersivePresetSegments)
-    }
-
-    @Test
-    fun quickSetupWritesThroughThePagesOwnSettersAndRecolorsLive() {
-        val guide = UiSourceFiles.file("SettingsQuickSetup.kt")
-        val content = functionBody(guide, "QuickSetupStepContent")
-        assertTrue("step 1 is the 外观 theme picker", content.contains("ThemeModePicker(settings?.themeMode ?: ThemeMode.SYSTEM, accent, colors, viewModel::setThemeMode)"))
-        assertTrue("step 2 is the 外观 accent picker", content.contains("AccentSwatchPicker(accent, colors, viewModel::setAccentChoice)"))
-        assertTrue("step 3 is the home style + presets", content.contains("QuickSetupHomeStep(context)"))
-        val home = functionBody(guide, "QuickSetupHomeStep")
-        assertTrue(home.contains("context.viewModel::setHomePresentationMode"))
-        // A named preset still writes its canonical look (immersivePresetSelection); the 自定义 card, shown only
-        // while the mix is custom, keeps it — the guide never silently overwrites a custom mix (r4 review).
-        assertTrue(home.contains("context.viewModel.setImmersiveVisual(immersivePresetSelection(preset, visual))"))
-        assertTrue(home.contains("if (visual.preset == ImmersiveFxPreset.CUSTOM) ImmersivePresetSegments + ImmersiveFxPreset.CUSTOM else ImmersivePresetSegments"))
-        assertTrue(home.contains("customDescription = QUICK_SETUP_KEEP_CUSTOM"))
-        assertTrue("only immersive shows the presets", home.contains("if (mode == HomePresentationMode.IMMERSIVE) {"))
-        val sheet = functionBody(guide, "QuickSetupSheet")
-        assertTrue("one sheet, opened at full height", sheet.contains("KireiSheet(colors, onDismiss = onClose, spec = KireiSheetSpec(scrollable = false, skipPartiallyExpanded = true))"))
-        assertTrue("跳过 closes the guide", sheet.contains("QuickSetupHeader(step, colors, onSkip = onClose)"))
-        assertTrue("完成 closes it on the last step", sheet.contains("if (QuickSetupFlow.next(step) == null) onClose() else stepIndex += 1"))
-        assertTrue("上一步 goes back", sheet.contains("onBack = { stepIndex -= 1 }"))
-        assertTrue("system back steps back too; only the first step closes the sheet", sheet.contains("BackHandler(enabled = stepIndex > 0) { stepIndex -= 1 }"))
-        assertTrue("the step survives rotation", sheet.contains("var stepIndex by rememberSaveable { mutableIntStateOf(0) }"))
-        // The guide takes the live page context, so a theme or accent choice recolors it immediately.
-        assertTrue(sheet.contains("val colors = context.colors"))
-    }
-
-    @Test
-    fun theRootSuggestsQuickSetupOnceAndTheOverviewButtonSyncs() {
+    fun theOverviewCardOnlyOffersWhatWaitsForTheUser() {
         val root = functionBody(UiSourceFiles.file("SettingsRootPage.kt"), "SettingsRootPage")
-        assertTrue(root.contains("val quickSetupSuggested = state.settings?.quickSetupDone == false"))
-        assertTrue("the banner shows only while suggested", root.contains("if (quickSetupSuggested) {"))
-        assertTrue("closing the banner marks it done", root.contains("onDismiss = { viewModel.setQuickSetupDone(true) }"))
-        // Quick setup is needed once: afterwards it is a search result, and the overview button syncs data.
-        assertTrue(root.contains("onSync = viewModel::syncPlaytimeNow"))
         assertTrue("游戏时长 opens the play-time ranking", root.contains("onOpenPlayTime = context.openPlayTimeOverview"))
-        assertTrue(root.contains("onOpenSync = { viewModel.openSettingsShortcut(KireiSettingsPage.PLAYTIME_SYNC) }"))
-        val close = root.substring(root.indexOf("QuickSetupSheet(context) {"))
-        assertTrue("finishing, skipping or dismissing the guide marks it done", close.contains("viewModel.setQuickSetupDone(true)"))
-        assertTrue(root.indexOf("SettingsOverviewCard(") < root.indexOf("QuickSetupSuggestion("))
-        assertTrue(root.indexOf("QuickSetupSuggestion(") < root.indexOf("SettingsPersonalGroup("))
+        assertTrue("同步 attention opens the 封面 page, where the sync section lives", root.contains("onOpenSync = { openCategory(KireiSettingsPage.COVERS) }"))
         val card = UiSourceFiles.file("SettingsOverviewCard.kt")
-        assertFalse("no permanent quick-setup entry on the card", card.contains("QUICK_SETUP_TITLE"))
-        assertTrue("the sync button shows its state in color", card.contains("PlaytimeSyncButton(sync, state.nextmoeConnected(), colors"))
         assertTrue(card.contains("OverviewStat(\"游戏时长\", LibraryOverviewPolicy.summaryPlayTime(totalPlayTime), colors, Modifier.weight(1f).fillMaxHeight(), actions.onOpenPlayTime)"))
         assertTrue(card.contains("OverviewStat(\"游戏数\", visibleGames.toString(), colors, Modifier.weight(1f).fillMaxHeight())"))
-        assertTrue(card.contains("OverviewStat(\"上次同步\", lastSyncLabel(sync.lastSyncAt, System.currentTimeMillis()), colors, Modifier.weight(1f).fillMaxHeight(), actions.onOpenSync)"))
-        assertTrue("快速设置 stays reachable from search", UiSourceFiles.file("SettingsSearchIndex.kt").contains("快速设置"))
-        assertEquals("快速设置", QUICK_SETUP_TITLE)
-        val banner = functionBody(UiSourceFiles.file("SettingsQuickSetup.kt"), "QuickSetupSuggestion")
-        assertTrue("the close button says what it does", banner.contains("contentDescription = \"不再提示快速设置\""))
-        val controller = UiSourceFiles.file("KireiSettingsController.kt")
-        val setter = controller.substring(controller.indexOf("fun setQuickSetupDone("))
-        assertTrue(setter.contains("core.settings.setQuickSetupDone(done)"))
-        assertTrue("the root updates at once", setter.contains("updateSettingsSnapshot { it.copy(quickSetupDone = done) }"))
-        assertTrue(
-            "an older in-flight reload cannot publish quickSetupDone = false over the optimistic update",
-            setter.substringBefore("\n    }").contains("reloadImmersiveSettingsLatest()"),
-        )
-        assertTrue(UiSourceFiles.all().contains("fun setQuickSetupDone(done: Boolean) = settingsController.setQuickSetupDone(done)"))
+        assertFalse("sync status lives in the sync section, not on the card", card.contains("上次同步"))
+        assertEquals("在首页菜单的「编辑首页」调整布局。", homeStyleFooter(HomePresentationMode.COMPONENTS))
+        assertNull("only components mode says where its layout is edited", homeStyleFooter(HomePresentationMode.IMMERSIVE))
     }
 
     private fun occurrences(

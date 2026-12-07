@@ -5,9 +5,12 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -18,7 +21,6 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -50,12 +52,8 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
     @SuppressLint("StaticFieldLeak") // Dedicated process activity; cleared immediately before process termination.
     public static Context app;
     private FrameLayout mask;
-    private TextView maskMessage;
-    private TextView maskHint;
+    private KrLaunchStageView launchStage;
     private TextView launchLogView;
-    private TextView logAction;
-    private KrLaunchProgressView launchProgress;
-    private boolean expandedLog;
     private boolean rendererLogged;
     private boolean fallbackReveal;
     private boolean dialogWaiting;
@@ -113,91 +111,49 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         if (getIntent().getBooleanExtra("originMode", false)) {
             return;
         }
-        int primaryColor = launcherPrimaryColor();
         int backgroundColor = launchIntent == null
                 ? launcherColor("launcher_bg_color", Color.rgb(244, 245, 245))
                 : launchIntent.getIntExtra(
                         "themeColorBackground",
                         launcherColor("launcher_bg_color", Color.rgb(244, 245, 245)));
-        int textColor = launcherColor("launcher_text_color", Color.rgb(20, 34, 27));
-        int mutedTextColor = launcherColor("launcher_text_muted_color", Color.rgb(130, 144, 138));
+        boolean darkLaunch = launchIntent != null && launchIntent.getBooleanExtra("darkMode", false);
+        KrLaunchStageView stage = new KrLaunchStageView(this);
+        stage.setContent(launchTitle(launchIntent), loadLaunchCover(launchIntent), darkLaunch);
+        stage.setContentDescription("游戏加载进度");
+        if (stage.backdropColor() != 0) backgroundColor = stage.backdropColor();
 
         FrameLayout launchMask = new FrameLayout(this);
         launchMask.setBackgroundColor(backgroundColor);
         configureLandscapeLoadingWindow(backgroundColor);
+        launchMask.addView(stage, new FrameLayout.LayoutParams(-1, -1));
         // Never expose the KRKR shell scene while the selected game is being
         // started. The overlay is removed only after the game's first frames.
         FrameLayout safeContent = new FrameLayout(this);
         launchMask.addView(safeContent, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout loadingPanel = new LinearLayout(this);
-        loadingPanel.setOrientation(LinearLayout.VERTICAL);
-        loadingPanel.setGravity(Gravity.CENTER_HORIZONTAL);
-        loadingPanel.setPadding(dp(22), dp(20), dp(22), dp(16));
-
-        KrLaunchProgressView progress = new KrLaunchProgressView(this);
-        progress.setColors(primaryColor, withAlpha(primaryColor, 48), textColor);
-        progress.setContentDescription("游戏加载进度");
-
-        TextView title = new TextView(this);
-        title.setText("正在启动游戏");
-        title.setTextColor(textColor);
-        title.setTextSize(16.0f);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.topMargin = dp(0);
-        loadingPanel.addView(title, titleParams);
-
-        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(92), dp(92));
-        spinnerParams.gravity = Gravity.CENTER_HORIZONTAL;
-        spinnerParams.topMargin = dp(14);
-        loadingPanel.addView(progress, spinnerParams);
-
-        TextView hint = new TextView(this);
-        hint.setText("请稍候，正在准备游戏内容");
-        hint.setTextColor(mutedTextColor);
-        hint.setTextSize(11.0f);
-        hint.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
-        hintParams.topMargin = dp(10);
-        loadingPanel.addView(hint, hintParams);
-
+        // Logs stay off the launch screen; long-press it to show them, tap them to copy.
         TextView logs = new TextView(this);
-        logs.setTextColor(mutedTextColor);
+        logs.setTextColor(darkLaunch ? Color.argb(190, 255, 255, 255) : Color.argb(170, 22, 20, 30));
         logs.setTextSize(10.0f);
-        logs.setGravity(Gravity.START);
-        logs.setMaxLines(4);
         logs.setLineSpacing(0f, 1.12f);
         logs.setTypeface(Typeface.MONOSPACE);
-        logs.setText(KrLaunchLogger.allText());
-        LinearLayout.LayoutParams logsParams = new LinearLayout.LayoutParams(dp(410), -2);
-        logsParams.topMargin = dp(14);
-        loadingPanel.addView(logs, logsParams);
-
-        TextView action = new TextView(this);
-        action.setText("查看全部  ·  复制日志");
-        action.setTextColor(primaryColor);
-        action.setTextSize(11f);
-        action.setGravity(Gravity.CENTER);
-        action.setPadding(dp(10), dp(10), dp(10), dp(6));
-        action.setOnClickListener(view -> {
-            expandedLog = !expandedLog;
-            if (launchLogView != null) launchLogView.setMaxLines(expandedLog ? 12 : 4);
-            if (expandedLog) {
-                action.setText("收起日志  ·  长按复制");
-            } else {
-                action.setText("查看全部  ·  复制日志");
-                copyLaunchLog();
-            }
-        });
-        action.setOnLongClickListener(view -> {
-            copyLaunchLog();
+        logs.setMaxLines(10);
+        logs.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable logsCard = new GradientDrawable();
+        logsCard.setCornerRadius(dp(12));
+        logsCard.setColor(darkLaunch ? Color.argb(150, 0, 0, 0) : Color.argb(200, 255, 255, 255));
+        logs.setBackground(logsCard);
+        logs.setVisibility(View.GONE);
+        logs.setOnClickListener(view -> copyLaunchLog());
+        FrameLayout.LayoutParams logsParams = new FrameLayout.LayoutParams(dp(440), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        logsParams.bottomMargin = dp(16);
+        safeContent.addView(logs, logsParams);
+        stage.setOnLongClickListener(view -> {
+            boolean show = logs.getVisibility() != View.VISIBLE;
+            logs.setText(lastLines(KrLaunchLogger.allText(), 10));
+            logs.setVisibility(show ? View.VISIBLE : View.GONE);
             return true;
         });
-        loadingPanel.addView(action, new LinearLayout.LayoutParams(-1, -2));
 
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
-        safeContent.addView(loadingPanel, panelParams);
         safeContent.setOnApplyWindowInsetsListener((view, insets) -> {
             // Match PadUi: the background can occupy the whole display, while
             // interactive/readable content stays clear of cutouts and bars.
@@ -211,17 +167,14 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         safeContent.requestApplyInsets();
         launchMask.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
         this.mask = launchMask;
-        this.maskMessage = title;
-        this.maskHint = hint;
-        this.launchProgress = progress;
+        this.launchStage = stage;
         this.launchLogView = logs;
-        this.logAction = action;
         this.launchLogListener = (event, allText) -> {
             pendingLogEvent = event;
             scheduleLogUiFlush();
         };
         KrLaunchLogger.addListener(launchLogListener);
-        progress.setProgressAnimated(KrLaunchLogger.Stage.SELECT_ENGINE.progress);
+        stage.setProgressTarget(KrLaunchLogger.Stage.SELECT_ENGINE.progress);
         this.mFrameLayout.addView(launchMask);
         NativeBridge.setKrkrGameReadyListener(this::onGameReadySignal);
         NativeBridge.setKrkrDialogListener(new NativeBridge.KrkrDialogListener() {
@@ -425,13 +378,24 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         mask.post(() -> {
             if (!destroyed && mask != null) {
                 Log.i(TAG, "hide KRKR launch mask after game-ready signal");
-                mask.animate().alpha(0.0f).setDuration(150L).withEndAction(() -> {
-                    if (mask != null) mask.setVisibility(android.view.View.GONE);
-                    if (launchProgress != null) launchProgress.stopAnimations();
-                    KrLaunchLogger.removeListener(launchLogListener);
-                }).start();
+                fadeOutLaunchMask();
             }
         });
+    }
+
+    /** Ticks fade and the cover disc grows to fill the screen, then the launch screen dissolves into the game. */
+    private void fadeOutLaunchMask() {
+        if (destroyed || mask == null) return;
+        if (launchLogView != null) launchLogView.setVisibility(View.GONE);
+        Runnable dissolve = () -> {
+            if (destroyed || mask == null) return;
+            mask.animate().alpha(0f).setDuration(550L).withEndAction(() -> {
+                if (mask != null) mask.setVisibility(View.GONE);
+                if (launchStage != null) launchStage.stopAnimations();
+                KrLaunchLogger.removeListener(launchLogListener);
+            }).start();
+        };
+        if (launchStage != null) launchStage.playExit(dissolve); else dissolve.run();
     }
 
     private void hideLaunchMask(boolean confirmedReady) {
@@ -445,11 +409,7 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         launchMaskState = confirmedReady ? LaunchMaskState.COMPLETE : LaunchMaskState.GAME_VISIBLE;
         mask.post(() -> {
             if (destroyed || mask == null) return;
-            mask.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
-                if (mask != null) mask.setVisibility(View.GONE);
-                if (launchProgress != null) launchProgress.stopAnimations();
-                KrLaunchLogger.removeListener(launchLogListener);
-            }).start();
+            fadeOutLaunchMask();
         });
     }
 
@@ -470,7 +430,10 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
             mask.animate().cancel();
             mask.setAlpha(1f);
             mask.setVisibility(View.VISIBLE);
-            if (maskHint != null) maskHint.setText("请确认游戏提示，之后将继续启动");
+            if (launchStage != null) {
+                launchStage.cancelExit();
+                launchStage.setHint("请确认游戏提示，之后将继续启动");
+            }
         });
     }
 
@@ -483,7 +446,7 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
             return;
         }
         launchMaskState = LaunchMaskState.LAUNCHING;
-        if (maskHint != null) maskHint.setText("请稍候，正在准备游戏内容");
+        if (launchStage != null) launchStage.setHint(null);
         if (mask != null && launchSucceeded && !maskRevealRequested) {
             long elapsed = launchDispatchedElapsed <= 0L
                     ? 0L
@@ -502,13 +465,12 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         KrLaunchLogger.Event event = pendingLogEvent;
         if (!destroyed && event != null) {
             if (launchLogView != null) {
-                launchLogView.setText(lastLines(KrLaunchLogger.allText(), expandedLog ? 12 : 4));
+                launchLogView.setText(lastLines(KrLaunchLogger.allText(), 10));
             }
-            if (launchProgress != null) {
-                launchProgress.setProgressAnimated(event.stage.progress);
+            if (launchStage != null) {
+                launchStage.setProgressTarget(event.stage.progress);
                 if (event.level == KrLaunchLogger.Level.ERROR) {
-                    launchProgress.setErrorColor(
-                            launcherColor("launcher_danger_color", Color.rgb(255, 69, 58)));
+                    launchStage.setError(launcherColor("launcher_danger_color", Color.rgb(255, 69, 58)), null);
                 }
             }
         }
@@ -520,9 +482,30 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         KrLaunchLogger.error(KrLaunchLogger.Stage.DISPATCH, message);
         runOnUiThread(() -> {
             if (destroyed || isFinishing() || mask == null) return;
-            if (maskMessage != null) maskMessage.setText(message);
-            if (maskHint != null) maskHint.setText("请返回后重试");
+            if (launchStage != null) {
+                launchStage.setError(launcherColor("launcher_danger_color", Color.rgb(255, 69, 58)), message);
+            }
         });
+    }
+
+    private static String launchTitle(Intent intent) {
+        if (intent == null) return "";
+        String title = intent.getStringExtra("launchTitle");
+        if (title != null && !title.trim().isEmpty()) return title.trim();
+        String dir = intent.getStringExtra("gamedir");
+        if (dir == null || dir.isEmpty()) return "";
+        String name = new File(dir).getName();
+        return name == null ? "" : name;
+    }
+
+    private static Bitmap loadLaunchCover(Intent intent) {
+        String path = intent == null ? null : intent.getStringExtra("launchCoverPath");
+        if (path == null || path.isEmpty()) return null;
+        try {
+            return BitmapFactory.decodeFile(path);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private int dp(int value) {
@@ -537,7 +520,7 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
         try {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             clipboard.setPrimaryClip(ClipData.newPlainText("KRKR 启动日志", KrLaunchLogger.allText()));
-            if (maskHint != null) maskHint.setText("日志已复制");
+            Toast.makeText(this, "日志已复制", Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) { }
     }
 
@@ -695,12 +678,9 @@ public abstract class KirikiroidLauncherBaseActivity extends KR2Activity {
                 mask.animate().cancel();
             }
             mask = null;
-            maskMessage = null;
-            maskHint = null;
             launchLogView = null;
-            logAction = null;
-            if (launchProgress != null) launchProgress.stopAnimations();
-            launchProgress = null;
+            if (launchStage != null) launchStage.stopAnimations();
+            launchStage = null;
             KrLaunchLogger.removeListener(launchLogListener);
             launchLogListener = null;
             NativeBridge.setKrkrGameReadyListener(null);

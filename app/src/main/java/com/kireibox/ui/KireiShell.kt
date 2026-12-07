@@ -1,7 +1,6 @@
 package com.kireibox.ui
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,7 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -39,21 +37,23 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.kireibox.designsystem.AppleTypography
-import com.kireibox.designsystem.KireiColors
-import com.kireibox.designsystem.KireiShapes
-import com.kireibox.designsystem.KireiSpacing
-import com.kireibox.designsystem.components.KireiButton
-import com.kireibox.designsystem.components.KireiButtonOptions
-import com.kireibox.designsystem.components.KireiButtonSize
-import com.kireibox.designsystem.components.KireiButtonStyle
-import com.kireibox.designsystem.components.KireiDialogAction
-import com.kireibox.designsystem.components.KireiDialogActions
-import com.kireibox.designsystem.components.KireiDialogBody
-import com.kireibox.designsystem.components.KireiDialogDefaults
-import com.kireibox.designsystem.components.KireiDialogSpec
-import com.kireibox.designsystem.components.KireiProgressBar
-import com.kireibox.update.UpdateUiState
+import com.kireibox.data.UpdateUiState
+import com.kireibox.ui.common.AppleTypography
+import com.kireibox.ui.common.GlassSurface
+import com.kireibox.ui.common.KireiButton
+import com.kireibox.ui.common.KireiButtonOptions
+import com.kireibox.ui.common.KireiButtonSize
+import com.kireibox.ui.common.KireiButtonStyle
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiDialogAction
+import com.kireibox.ui.common.KireiDialogActions
+import com.kireibox.ui.common.KireiDialogBody
+import com.kireibox.ui.common.KireiDialogDefaults
+import com.kireibox.ui.common.KireiDialogSpec
+import com.kireibox.ui.common.KireiGlassRole
+import com.kireibox.ui.common.KireiProgressBar
+import com.kireibox.ui.common.KireiShapes
+import com.kireibox.ui.common.KireiSpacing
 import com.yuki.yukihub.BuildConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
@@ -342,24 +342,6 @@ internal fun formatUpdateBytes(bytes: Long): String =
         bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024f * 1024f))
         bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024f)
         else -> "$bytes B"
-    }
-
-/**
- * Saturation only exists as a RenderEffect on API 31+; older API levels simply keep the
- * full-saturation artwork, matching the plan's "effect enabled on API 31+" rule.
- */
-internal fun Modifier.saturationEffect(saturation: Float): Modifier =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && saturation != 1f) {
-        graphicsLayer {
-            renderEffect =
-                android.graphics.RenderEffect.createColorFilterEffect(
-                    android.graphics.ColorMatrixColorFilter(
-                        android.graphics.ColorMatrix().apply { setSaturation(saturation) }
-                    )
-                ).asComposeRenderEffect()
-        }
-    } else {
-        this
     }
 
 internal fun formatFileSize(bytes: Long): String =

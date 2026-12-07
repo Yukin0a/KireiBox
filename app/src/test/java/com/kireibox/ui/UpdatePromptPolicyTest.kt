@@ -1,8 +1,8 @@
 package com.kireibox.ui
 
-import com.kireibox.update.UpdateManifest
-import com.kireibox.update.UpdateRelease
-import com.kireibox.update.UpdateUiState
+import com.kireibox.data.UpdateManifest
+import com.kireibox.data.UpdateRelease
+import com.kireibox.data.UpdateUiState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

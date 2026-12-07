@@ -2,6 +2,9 @@ package com.kireibox.ui
 
 import android.content.res.Configuration
 import android.view.WindowManager
+import com.kireibox.ui.common.ResponsiveWindowClass
+import com.kireibox.ui.common.SystemBarVisibilityPolicy
+import com.kireibox.ui.home.HomeOrientation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -172,8 +175,8 @@ class SystemBarVisibilityPolicyTest {
     private fun appSource(): String {
         val dir =
             listOf(
-                File("src/main/java/com/kireibox/app"),
-                File("../app/src/main/java/com/kireibox/app"),
+                File("src/main/java/com/kireibox/launch"),
+                File("../app/src/main/java/com/kireibox/launch"),
             ).firstOrNull(File::isDirectory)
                 ?: error("app source dir not found")
         return dir.walkTopDown()

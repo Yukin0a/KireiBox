@@ -6,7 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import com.kireibox.designsystem.KireiColors
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.library.LibraryPage
 import kotlinx.coroutines.delay
 
 /** The real 游戏库 tab (LibraryPage) on the fixture library, with the main dock like the app draws it. */
@@ -57,7 +58,7 @@ internal fun ShowcaseLibraryPage(
     ) { env ->
         ShowcaseLibraryContent(env)
         if (variant == ShowcaseLibraryVariant.TASKS) {
-            LaunchedEffect(Unit) { env.viewModel.openCoverTaskCenter() }
+            LaunchedEffect(Unit) { env.viewModel.coverTasks.openCoverTaskCenter() }
         }
         if (variant == ShowcaseLibraryVariant.EDIT) {
             ShowcaseAutoLongPress(activity, xFraction = .25f, yFraction = .45f)
@@ -65,7 +66,7 @@ internal fun ShowcaseLibraryPage(
     }
 }
 
-private val CoverQueueIdle = com.kireibox.cover.CoverQueueUiState(emptyList(), com.kireibox.cover.CoverQueueStatus.RUNNING)
+private val CoverQueueIdle = com.kireibox.data.CoverQueueUiState(emptyList(), com.kireibox.data.CoverQueueStatus.RUNNING)
 
 /** Presses and holds at a fraction of the window after the page has settled, then lifts the finger. */
 @Composable

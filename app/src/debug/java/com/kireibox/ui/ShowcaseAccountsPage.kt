@@ -8,10 +8,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.kireibox.designsystem.KireiColors
-import com.kireibox.designsystem.KireiSpacing
-import com.yuki.yukihub.auth.CoverAccountStatus
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverAccountStatus
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiSpacing
+import com.kireibox.ui.settings.CoverAccountSettings
 
 /**
  * `accounts`: the real 封面来源账号 cards on fixture account states — Bangumi and NextMoe signed in

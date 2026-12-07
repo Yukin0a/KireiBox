@@ -1,5 +1,10 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.home.GalleryTrackBounds
+import com.kireibox.ui.home.GalleryTrackController
+import com.kireibox.ui.home.GalleryTrackGestureInput
+import com.kireibox.ui.home.GalleryTrackTargetPolicy
+import com.kireibox.ui.home.inside
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows

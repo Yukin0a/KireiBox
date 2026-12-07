@@ -1,9 +1,11 @@
 package com.kireibox.cover
 
-import com.kireibox.external.shortcut.ExternalShortcutIdentity
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverTaskRequest
+import com.kireibox.data.CoverTaskSchedulingPolicy
+import com.kireibox.data.EngineType
+import com.kireibox.data.ExternalShortcutIdentity
+import com.kireibox.data.Game
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,5 +1,6 @@
 package com.kireibox.shortcut
 
+import com.kireibox.launch.DesktopGameShortcutFactory
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

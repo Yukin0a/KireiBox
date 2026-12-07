@@ -1,7 +1,9 @@
 package com.yuki.yukihub.metadata
-import com.yuki.yukihub.metadata.match.CoverWorkEvidence
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.VnMetadata
+
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverWorkEvidence
+import com.kireibox.data.RankedCoverCandidate
+import com.kireibox.data.VnMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

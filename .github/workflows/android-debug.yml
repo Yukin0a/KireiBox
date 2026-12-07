@@ -54,12 +54,11 @@ jobs:
 
       - name: Check file size and static analysis
         run: >-
-          ./gradlew :core-yukihub:verifyFileSize :app:verifyFileSize
-          :core-yukihub:detekt :app:detekt
+          ./gradlew :app:verifyFileSize :app:detekt
           --no-daemon --stacktrace
 
       - name: Check Kotlin formatting
-        run: ./gradlew :core-yukihub:ktlintCheck :app:ktlintCheck --no-daemon --stacktrace
+        run: ./gradlew :app:ktlintCheck --no-daemon --stacktrace
 
       - name: Run Android Lint and build Debug APK
         run: ./gradlew :app:lintDebug :app:assembleDebug --no-daemon --stacktrace

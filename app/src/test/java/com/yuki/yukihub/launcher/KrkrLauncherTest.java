@@ -1,10 +1,10 @@
 package com.yuki.yukihub.launcher;
 
+import com.kireibox.launch.KrkrLauncher;
+import org.junit.Test;
 import static org.junit.Assert.assertEquals;
-
 import java.io.File;
 import java.nio.file.Files;
-import org.junit.Test;
 
 public class KrkrLauncherTest {
     @Test

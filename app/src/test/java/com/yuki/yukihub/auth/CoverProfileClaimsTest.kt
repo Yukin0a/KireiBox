@@ -1,6 +1,9 @@
 package com.yuki.yukihub.auth
 
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverOAuthConfig
+import com.kireibox.data.CoverProfile
+import com.kireibox.data.CoverProfileClaims
+import com.kireibox.data.CoverSourceMode
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

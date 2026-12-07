@@ -43,13 +43,11 @@ class NsfwCoverWiringTest {
         val immersive = UiSourceFiles.group("ImmersiveHome")
 
         val artwork = between(app, "fun GameCoverArtwork(", "fun EngineDefaultCover(")
-        val focus = between(app, "fun FocusCoverArtwork(", "fun HomeInsightRail(")
         // Visibility-agnostic markers: rememberHeroCover and ImmersiveBackdrop stay adjacent and in
         // this order, so the slice is exactly the hero-cover loader.
         val backdrop = between(immersive, "fun rememberHeroCover(", "fun ImmersiveBackdrop(")
 
         assertTrue(artwork.contains("blurred = game.nsfw && LocalNsfwBlurEnabled.current"))
-        assertTrue(focus.contains("blurred = game.nsfw && LocalNsfwBlurEnabled.current"))
         assertTrue(backdrop.contains("val blurred = game.nsfw && LocalNsfwBlurEnabled.current"))
         assertTrue(backdrop.contains("blurred = blurred"))
         // Plan §6.3: the blurred backdrop (BLUR_COVER / AURORA) is a second pixel path. It must be
@@ -80,7 +78,7 @@ class NsfwCoverWiringTest {
     @Test
     fun `global and per game controls are wired while candidate picker stays clear`() {
         val app = UiSourceFiles.all()
-        val viewModel = source("app/src/main/java/com/kireibox/ui/KireiViewModel.kt")
+        val viewModel = source("app/src/main/java/com/kireibox/ui/library/KireiLibraryMutationController.kt")
         // r5 · B split the picker into CoverPickerPages.kt (page, search side, actions) and
         // CoverPickerResults.kt (candidate cards, cover versions): the slice is now every CoverPicker*
         // file instead of the CoverPickerPage function alone, so a card moved into its own
@@ -89,9 +87,9 @@ class NsfwCoverWiringTest {
         val picker = UiSourceFiles.group("CoverPicker")
         assertTrue(picker.contains("fun CoverPickerPage("))
 
-        assertTrue(app.contains("viewModel::setNsfwBlurEnabled"))
-        assertTrue(app.contains("viewModel.toggleNsfwCover(game)"))
-        assertTrue(viewModel.contains("core.settings.markNsfwDetected(game.id)"))
+        assertTrue(app.contains("viewModel.coverAccount::setNsfwBlurEnabled"))
+        assertTrue(app.contains("viewModel.mutations.toggleNsfwCover(game)"))
+        assertTrue(viewModel.contains("settings.markNsfwDetected(game.id)"))
         // Candidates may pass a source key for image-host headers, but must never opt into blur:
         // the picker always shows the true artwork so a choice is informed.
         assertTrue(picker.contains("rememberCover(candidate.metadata.coverUrl"))
@@ -102,14 +100,14 @@ class NsfwCoverWiringTest {
 
     @Test
     fun `desktop shortcut generation does not use nsfw blur pipeline`() {
-        val shortcut = source("app/src/main/java/com/kireibox/shortcut/DesktopGameShortcutFactory.kt")
+        val shortcut = source("app/src/main/java/com/kireibox/launch/DesktopGameShortcutFactory.kt")
         assertFalse(shortcut.contains("CoverBlurRenderer"))
         assertFalse(shortcut.contains("LocalNsfwBlurEnabled"))
     }
 
     @Test
     fun `blur failure does not return an unobscured source`() {
-        val blur = source("app/src/main/java/com/kireibox/ui/CoverBlurRenderer.kt")
+        val blur = source("app/src/main/java/com/kireibox/ui/common/CoverBlurRenderer.kt")
         assertTrue(blur.contains("const val RADIUS = 22f"))
         assertTrue(blur.contains("PIXELATION_DIVISOR = 8"))
         assertTrue(blur.contains("pixelate(mutable)"))

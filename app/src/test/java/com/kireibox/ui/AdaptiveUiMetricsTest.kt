@@ -1,5 +1,9 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.common.AdaptiveUiMetrics
+import com.kireibox.ui.common.resolveAdaptiveUiMetrics
+import com.kireibox.ui.common.resolveDockPresentation
+import com.kireibox.ui.home.HomeOrientation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue

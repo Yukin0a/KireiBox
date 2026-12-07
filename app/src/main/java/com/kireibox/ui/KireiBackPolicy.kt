@@ -32,27 +32,15 @@ object KireiBackPolicy {
             else -> KireiLibraryBackAction.PAGE
         }
 
-    fun canonicalSettingsPage(page: KireiSettingsPage): KireiSettingsPage =
-        when (page) {
-            KireiSettingsPage.INTERFACE -> KireiSettingsPage.APPEARANCE
-            KireiSettingsPage.LIBRARY_HUB -> KireiSettingsPage.PERMISSIONS
-            else -> page
-        }
-
     fun settingsParent(page: KireiSettingsPage): KireiSettingsPage? =
         when (page) {
             KireiSettingsPage.ROOT -> null
             KireiSettingsPage.APPEARANCE,
-            KireiSettingsPage.LIBRARY_HUB,
             KireiSettingsPage.COVERS,
             KireiSettingsPage.ENGINES,
-            KireiSettingsPage.INTERFACE,
-            KireiSettingsPage.PERMISSIONS,
-            KireiSettingsPage.DIAGNOSTICS,
+            KireiSettingsPage.LIBRARY,
             KireiSettingsPage.ABOUT -> KireiSettingsPage.ROOT
-            KireiSettingsPage.LIBRARY -> KireiSettingsPage.PERMISSIONS
             KireiSettingsPage.COVER_ACCOUNTS -> KireiSettingsPage.COVERS
-            KireiSettingsPage.PLAYTIME_SYNC -> KireiSettingsPage.COVER_ACCOUNTS
             KireiSettingsPage.KRKR,
             KireiSettingsPage.ONS,
             KireiSettingsPage.ARTEMIS,
@@ -61,9 +49,8 @@ object KireiBackPolicy {
         }
 
     /**
-     * Where back from a settings page goes. A page opened as a shortcut ([shortcutOrigin]: a search
-     * result, the root's 来源账号 row, the cover picker) returns straight to the root, which still
-     * shows a search's results; otherwise its parent.
+     * Where back from a settings page goes. A page opened as a shortcut ([shortcutOrigin]: the
+     * root's 来源账号 row, the cover picker) returns straight to the root; otherwise its parent.
      */
     fun settingsBackTarget(
         page: KireiSettingsPage,
@@ -73,14 +60,12 @@ object KireiBackPolicy {
     fun settingsDepth(page: KireiSettingsPage): Int =
         when (page) {
             KireiSettingsPage.ROOT -> 0
-            KireiSettingsPage.LIBRARY,
             KireiSettingsPage.COVER_ACCOUNTS,
             KireiSettingsPage.KRKR,
             KireiSettingsPage.ONS,
             KireiSettingsPage.ARTEMIS,
             KireiSettingsPage.TYRANO,
             KireiSettingsPage.WINLATOR -> 2
-            KireiSettingsPage.PLAYTIME_SYNC -> 3
             else -> 1
         }
 

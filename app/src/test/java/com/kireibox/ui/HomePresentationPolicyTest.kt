@@ -1,6 +1,16 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.settings.HomePresentationMode
+import com.kireibox.data.HomePresentationMode
+import com.kireibox.ui.home.HomeCardAssignment
+import com.kireibox.ui.home.HomeCardDepth
+import com.kireibox.ui.home.HomeCardSlot
+import com.kireibox.ui.home.HomeContentDensity
+import com.kireibox.ui.home.HomeGalleryGeometryPolicy
+import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.home.HomePresentationPolicy
+import com.kireibox.ui.home.HomeRect
+import com.kireibox.ui.home.HomeRenderKind
+import com.kireibox.ui.home.HomeSizeClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

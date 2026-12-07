@@ -1,6 +1,8 @@
 package com.kireibox.ui
 
-import com.kireibox.designsystem.components.KireiTopBarDefaults
+import com.kireibox.ui.common.KireiTopBarDefaults
+import com.kireibox.ui.library.LibraryCardLayoutPolicy
+import com.kireibox.ui.library.LibraryHeaderTransitionPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

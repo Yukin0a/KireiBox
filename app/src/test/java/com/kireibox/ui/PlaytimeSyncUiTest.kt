@@ -1,8 +1,12 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.sync.PlaytimeLedgerSummary
-import com.yuki.yukihub.sync.PlaytimeSyncProblem
-import com.yuki.yukihub.sync.PlaytimeSyncStatus
+import com.kireibox.data.PlaytimeLedgerSummary
+import com.kireibox.data.PlaytimeSyncProblem
+import com.kireibox.data.PlaytimeSyncStatus
+import com.kireibox.ui.settings.lastSyncLabel
+import com.kireibox.ui.settings.playtimeAttentionCount
+import com.kireibox.ui.settings.playtimeRejectionReason
+import com.kireibox.ui.settings.playtimeSyncLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -38,22 +42,7 @@ class PlaytimeSyncUiTest {
     }
 
     @Test
-    fun thePageSitsUnderTheAccountsPage() {
-        assertEquals(KireiSettingsPage.COVER_ACCOUNTS, KireiBackPolicy.settingsParent(KireiSettingsPage.PLAYTIME_SYNC))
-        assertEquals("封面", settingsPageTitle(KireiSettingsPage.PLAYTIME_SYNC))
+    fun rejectionReasonsReadAsPlainWords() {
         assertEquals("NextMoe 上找不到这部作品", playtimeRejectionReason("NOT_FOUND"))
-    }
-
-    @Test
-    fun theSyncButtonColorFollowsTheState() {
-        val synced = PlaytimeSyncStatus(lastSyncAt = now, summary = PlaytimeLedgerSummary(synced = 2))
-        assertEquals(SyncButtonTone.SYNCED, syncButtonTone(synced, connected = true))
-        assertEquals(SyncButtonTone.OFF, syncButtonTone(synced, connected = false))
-        assertEquals(SyncButtonTone.OFF, syncButtonTone(synced.copy(enabled = false), connected = true))
-        assertEquals(SyncButtonTone.RUNNING, syncButtonTone(synced.copy(running = true, problem = PlaytimeSyncProblem.NETWORK), true))
-        assertEquals(SyncButtonTone.FAILED, syncButtonTone(synced.copy(problem = PlaytimeSyncProblem.NETWORK), true))
-        assertEquals(SyncButtonTone.ATTENTION, syncButtonTone(synced.copy(summary = PlaytimeLedgerSummary(needsConfirm = 1)), true))
-        assertEquals(SyncButtonTone.IDLE, syncButtonTone(PlaytimeSyncStatus(), true))
-        assertEquals(SyncButtonTone.IDLE, syncButtonTone(synced.copy(summary = PlaytimeLedgerSummary(waiting = 1)), true))
     }
 }

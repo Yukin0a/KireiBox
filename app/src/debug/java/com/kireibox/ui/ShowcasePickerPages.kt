@@ -6,8 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.kireibox.designsystem.KireiColors
-import com.yuki.yukihub.model.EngineType
+import com.kireibox.data.EngineType
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.library.AndroidAppPickerPage
+import com.kireibox.ui.library.BuiltinFileBrowserPage
+import com.kireibox.ui.library.ExternalShortcutPickerPage
+import com.kireibox.ui.library.Xp3PickerPage
 
 internal enum class ShowcasePicker(val id: String) {
     /** 选择游戏目录 (built-in browser). `pickers` is an alias of this one. */

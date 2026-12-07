@@ -1,5 +1,6 @@
 package com.yuki.yukihub.launcherbridge
 
+import com.kireibox.launch.EngineSessionReconcilePolicy
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

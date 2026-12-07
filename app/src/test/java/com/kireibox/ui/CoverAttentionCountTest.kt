@@ -1,11 +1,13 @@
 package com.kireibox.ui
 
-import com.kireibox.cover.CoverQueueStatus
-import com.kireibox.cover.CoverQueueUiState
-import com.kireibox.cover.CoverTaskStatus
-import com.kireibox.cover.CoverTaskUi
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.CoverQueueStatus
+import com.kireibox.data.CoverQueueUiState
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverTaskStatus
+import com.kireibox.data.CoverTaskUi
+import com.kireibox.data.Game
+import com.kireibox.ui.library.coverAttentionCount
+import com.kireibox.ui.library.pendingCoverReviewCount
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

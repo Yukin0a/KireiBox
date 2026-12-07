@@ -1,6 +1,14 @@
 package com.kireibox.ui
 
 import androidx.compose.ui.unit.Density
+import com.kireibox.ui.common.resolveAdaptiveUiMetrics
+import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.home.IMMERSIVE_SUBTITLE_FONT_SIZE_PX
+import com.kireibox.ui.home.IMMERSIVE_SUBTITLE_LINE_HEIGHT_PX
+import com.kireibox.ui.home.IMMERSIVE_SUBTITLE_PLAY_GAP_PX
+import com.kireibox.ui.home.ImmersiveSafeBounds
+import com.kireibox.ui.home.resolveImmersiveLayout
+import com.kireibox.ui.home.toPx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

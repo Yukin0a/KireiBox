@@ -15,14 +15,25 @@ if (releaseSigningConfigured) {
     releaseSigningProperties.load(new FileInputStream(releaseSigningFile))
 }
 
-// Local (uncommitted) configuration, mirroring core-yukihub/build.gradle. Used for the public
-// OAuth client ids and the debug-only update-test override. Environment variables win.
+// Local (uncommitted) configuration. Used for the public OAuth client ids and the debug-only
+// update-test override. Environment variables win.
 def localConfig = new Properties()
 def localConfigFile = rootProject.file('local.properties')
 if (localConfigFile.exists()) localConfigFile.withInputStream { localConfig.load(it) }
 def escapedEnvironmentValue = { String name ->
     def value = providers.environmentVariable(name).orElse(localConfig.getProperty(name, "")).get()
     value.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+// Public OAuth client ids are non-secret identifiers: both providers require a PKCE
+// public client with no client_secret, so shipping the id is safe (RFC 8252).
+// The NextMoe client below is KireiBox's own registered app ("Kireibox"): its
+// user-login flow is enabled with the loopback callback http://127.0.0.1/callback and
+// the openid/profile/catalog:read scopes. Environment variables and local.properties
+// still override these defaults.
+def publicClientId = { String name, String fallback ->
+    def value = escapedEnvironmentValue(name)
+    value.isBlank() ? fallback : value
 }
 
 android {
@@ -44,12 +55,16 @@ android {
         // takes effect when targetSdk <= 29; Android 11+ still enforces scoped
         // storage and keeps using MANAGE_EXTERNAL_STORAGE instead.
         targetSdk 29
-        versionCode 26
-        versionName "0.5.0-alpha.19"
+        versionCode 27
+        versionName "0.5.0-alpha.20"
 
         // Update-test override (see UpdateInstalledVersion): empty here, filled only by the debug build type.
         buildConfigField "String", "DEBUG_OVERRIDE_VERSION_NAME", "\"\""
         buildConfigField "int", "DEBUG_OVERRIDE_VERSION_CODE", "0"
+        buildConfigField "String", "NEXTMOE_CLIENT_ID",
+            "\"${publicClientId("KIREIBOX_NEXTMOE_CLIENT_ID", "580bd6339a2f9006f3b9a9e6b83d2ca8")}\""
+        buildConfigField "String", "HIKARINAGI_CLIENT_ID",
+            "\"${escapedEnvironmentValue("KIREIBOX_HIKARINAGI_CLIENT_ID")}\""
 
         ndk {
             abiFilters 'arm64-v8a'
@@ -80,17 +95,6 @@ android {
             def debugVersionCode = escapedEnvironmentValue("KIREIBOX_DEBUG_INSTALLED_VERSION_CODE")
             buildConfigField "int", "DEBUG_OVERRIDE_VERSION_CODE",
                 "${debugVersionCode.isBlank() ? 0 : debugVersionCode.toInteger()}"
-        }
-        demo {
-            initWith release
-            // Demo packages stay upgrade-compatible with the Huawei-tested debug line.
-            // R8/resource shrinking keeps the distributable small while the normal
-            // debug variant remains untouched for development diagnostics.
-            signingConfig signingConfigs.debug
-            matchingFallbacks = ['release']
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         release {
             signingConfig signingConfigs.release
@@ -125,8 +129,7 @@ android {
     }
 
     androidResources {
-        // AssetManager ignore pattern: the obsolete MIDI SoundFont is intentionally
-        // excluded from this four-engine demo while remaining in source for rollback.
+        // AssetManager ignore pattern; exclude an obsolete MIDI SoundFont if supplied upstream.
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:sf.sf2"
     }
 
@@ -180,92 +183,6 @@ tasks.configureEach { task ->
     }
 }
 
-androidComponents {
-    onVariants(selector().withBuildType("demo")) { variant ->
-        variant.outputs.each { output ->
-            output.versionCode.set(12)
-            output.versionName.set("demo.1")
-        }
-    }
-}
-
-def demoApk = layout.buildDirectory.file("outputs/apk/demo/app-demo.apk")
-def demoDeliverable = rootProject.layout.buildDirectory.file("deliverables/KireiBox-demo.1-arm64-v8a.apk")
-
-tasks.register("verifyDemoApk") {
-    dependsOn("assembleDemo")
-    inputs.file(demoApk)
-    doLast {
-        def apk = demoApk.get().asFile
-        if (!apk.isFile()) throw new GradleException("Missing demo APK: ${apk}")
-        def maxBytes = 60L * 1024L * 1024L
-        if (apk.length() > maxBytes) {
-            throw new GradleException("Demo APK exceeds 60 MiB: ${apk.length()} bytes")
-        }
-
-        def requiredEntries = [
-            "lib/arm64-v8a/libgame.so",
-            "lib/arm64-v8a/libgame134.so",
-            "lib/arm64-v8a/libgame126.so",
-            "lib/arm64-v8a/libffmpeg.so",
-            "lib/arm64-v8a/libkrkr_bridge.so",
-            "lib/arm64-v8a/libartemis.so",
-            "lib/arm64-v8a/libartemis-compatible.so",
-            "lib/arm64-v8a/libartemis-compatible-v2.so",
-            "lib/arm64-v8a/libONSPatch.so",
-            "assets/libs/Yuri_0.7.6/libonsyuri.so",
-            "lib/arm64-v8a/libijkffmpeg.so",
-            "lib/arm64-v8a/libijksdl.so",
-            "lib/arm64-v8a/libijkplayer.so",
-        ] as Set
-        def forbiddenText = [
-            "chatgpt", "openai", "codex", "claude", "gemini",
-            "聊天记录", "聊天内容", "对话记录", "对话内容",
-        ]
-
-        def zip = new java.util.zip.ZipFile(apk)
-        try {
-            def entryNames = zip.entries().collect { it.name } as Set
-            def missing = requiredEntries - entryNames
-            if (!missing.isEmpty()) {
-                throw new GradleException("Demo APK is missing compatibility files: ${missing.join(', ')}")
-            }
-            def unexpectedAbis = entryNames.findAll {
-                it.startsWith("lib/") && !it.startsWith("lib/arm64-v8a/")
-            }
-            if (!unexpectedAbis.isEmpty()) {
-                throw new GradleException("Demo APK contains unexpected ABIs: ${unexpectedAbis.join(', ')}")
-            }
-
-            def privacyMatches = []
-            zip.entries().each { entry ->
-                if (entry.directory) return
-                def inspect = entry.name ==~ /classes.*\.dex/ ||
-                    entry.name == "resources.arsc" || entry.name.startsWith("assets/")
-                if (!inspect || entry.size > 64L * 1024L * 1024L) return
-                def text = new String(zip.getInputStream(entry).bytes, java.nio.charset.StandardCharsets.UTF_8)
-                    .toLowerCase(java.util.Locale.ROOT)
-                forbiddenText.each { term ->
-                    if (text.contains(term)) privacyMatches << "${term}@${entry.name}"
-                }
-            }
-            if (!privacyMatches.isEmpty()) {
-                throw new GradleException("Demo APK contains chat/development text: ${privacyMatches.unique().join(', ')}")
-            }
-        } finally {
-            zip.close()
-        }
-        println("Verified demo APK: ${apk.length()} bytes; arm64-v8a; compatibility files complete; privacy scan clean")
-    }
-}
-
-tasks.register("stageDemoApk", Copy) {
-    dependsOn("verifyDemoApk")
-    from(demoApk)
-    into(rootProject.layout.buildDirectory.dir("deliverables"))
-    rename { demoDeliverable.get().asFile.name }
-}
-
 tasks.register("verifyLegacySqliteSyntax") {
     doLast {
         def modernUpsert = ~/(?is)\bON\s+CONFLICT\s*\([^)]*\)\s+DO\s+UPDATE\b/
@@ -281,19 +198,22 @@ tasks.register("verifyLegacySqliteSyntax") {
     }
 }
 
-// Structural guard (planbook A8): no main-source file may exceed the 800-line hard limit.
-// engine/ is a separate third-party module and is intentionally not covered here.
+// Size prompts a responsibility review, rather than creating forwarding files to meet a limit.
+// Document cohesive files above 800 lines here; third-party engine sources are excluded.
 tasks.register("verifyFileSize") {
     doLast {
-        def limit = 800
-        def offenders = fileTree("src/main") {
+        def reviewedLargeFiles = [:]
+        def sources = fileTree("src/main") {
             include "**/*.kt", "**/*.java"
-        }.files.findAll { it.readLines().size() > limit }
-        if (!offenders.isEmpty()) {
-            throw new GradleException(
-                "Source files over ${limit} lines: " +
-                    offenders.collect { "${it.name}(${it.readLines().size()})" }.join(", ")
-            )
+            exclude "**/._*"
+        }.files
+        sources.each { source ->
+            def lines = source.readLines().size()
+            def path = project.relativePath(source)
+            if (lines > 600) logger.warn("Review source responsibilities: ${path} (${lines} lines)")
+            if (lines > 800 && !reviewedLargeFiles[path]) {
+                throw new GradleException("Explain the cohesive responsibility of ${path} (${lines} lines) in reviewedLargeFiles; do not split solely to meet a line limit")
+            }
         }
     }
 }
@@ -310,7 +230,6 @@ kotlin {
 }
 
 dependencies {
-    implementation project(':core-yukihub')
     implementation project(':engine')
 
     implementation "net.openid:appauth:0.11.1"
@@ -321,6 +240,7 @@ dependencies {
     implementation libs.lifecycle.viewmodel.compose
     implementation libs.documentfile
     implementation libs.okhttp
+    implementation libs.retrofit
     implementation libs.coroutines.android
     implementation libs.kotlin.stdlib
 
@@ -339,10 +259,11 @@ dependencies {
 
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
-    testImplementation libs.retrofit
     testImplementation libs.junit
     testImplementation libs.coroutines.test
     testImplementation 'com.squareup.okhttp3:mockwebserver:5.4.0'
     // JVM unit tests exercise the same org.json parsing used on Android.
     testImplementation 'org.json:json:20240303'
 }
+
+apply from: "$rootDir/gradle/verify-release-apk.gradle"

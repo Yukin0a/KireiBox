@@ -1,7 +1,11 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.data.ScanImportSummary
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.Game
+import com.kireibox.data.ScanImportSummary
+import com.kireibox.ui.common.NoticeA11yPolicy
+import com.kireibox.ui.common.NoticeTone
+import com.kireibox.ui.common.NoticeTonePolicy
+import com.kireibox.ui.library.DirectoryAutoRefreshPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,7 +64,7 @@ class NoticeToneTest {
         )
         assertTrue(source.contains("NoticeTonePolicy.resolve(notice, state.noticeTone)"))
         // The login result already knows success/failure; "授权已取消/已超时" must not infer SUCCESS.
-        val login = source.substring(source.indexOf("fun completeCoverLogin("), source.indexOf("fun setIncludeAdult("))
+        val login = source.substring(source.indexOf("fun completeCoverLogin("), source.indexOf("fun setBangumiApiBase("))
         assertTrue(login.contains("withNotice(message, if (success) NoticeTone.SUCCESS else NoticeTone.WARNING)"))
         assertTrue(source.contains("withNotice(error.message ?: \"账号验证失败\", NoticeTone.ERROR)"))
     }

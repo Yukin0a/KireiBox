@@ -1,7 +1,14 @@
 package com.kireibox.ui
 
 import android.content.res.Configuration
-import com.yuki.yukihub.settings.DashboardProfile
+import com.kireibox.data.DashboardProfile
+import com.kireibox.ui.common.DashboardDensity
+import com.kireibox.ui.common.DashboardPresentation
+import com.kireibox.ui.common.KireiLayoutMode
+import com.kireibox.ui.common.ResponsiveLayoutPolicy
+import com.kireibox.ui.common.ResponsiveSafeFrame
+import com.kireibox.ui.common.ResponsiveWindowClass
+import com.kireibox.ui.home.HomeSizeClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

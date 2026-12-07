@@ -1,8 +1,21 @@
 package com.yuki.yukihub.sync
 
 import android.content.SharedPreferences
-import com.yuki.yukihub.auth.CoverAccountStatus
-import com.yuki.yukihub.metadata.model.VnMetadata
+import com.kireibox.data.CloudPlaytimeWork
+import com.kireibox.data.CoverAccountStatus
+import com.kireibox.data.GameBinding
+import com.kireibox.data.NEXTMOE_MAX_MINUTES
+import com.kireibox.data.NextmoeLimitException
+import com.kireibox.data.NextmoePlaytimeLedger
+import com.kireibox.data.NextmoePlaytimeRemote
+import com.kireibox.data.NextmoePlaytimeStore
+import com.kireibox.data.NextmoePlaytimeSync
+import com.kireibox.data.NextmoeUserApi
+import com.kireibox.data.PlaytimeGame
+import com.kireibox.data.PlaytimeLedgerRow
+import com.kireibox.data.PlaytimeSyncProblem
+import com.kireibox.data.PlaytimeWriteResult
+import com.kireibox.data.VnMetadata
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

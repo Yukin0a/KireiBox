@@ -1,5 +1,6 @@
 package com.kireibox.ons
 
+import com.kireibox.data.OnsGlobalSettings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

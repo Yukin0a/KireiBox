@@ -1,13 +1,14 @@
 package com.kireibox.ui
 
-import android.app.Application
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.DashboardLayouts
-import com.yuki.yukihub.settings.DashboardProfile
-import com.yuki.yukihub.settings.HomePresentationMode
-import com.yuki.yukihub.settings.MotionMode
-import com.yuki.yukihub.settings.YukiSettingsStore
+import com.kireibox.data.Game
+import com.kireibox.data.HomePresentationMode
+import com.kireibox.data.MotionMode
+import com.kireibox.data.YukiSettingsStore
+import com.kireibox.testing.MemoryPreferences
+import com.kireibox.ui.library.KireiLibraryReloadController
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -51,8 +52,6 @@ class HomeLoadStateTest {
             reducedMotion = false,
             reducedTransparency = false,
             increasedContrast = false,
-            dashboardCompact = DashboardLayouts.default(DashboardProfile.COMPACT),
-            dashboardWide = DashboardLayouts.default(DashboardProfile.WIDE),
             homePresentationMode = HomePresentationMode.IMMERSIVE,
         )
 
@@ -60,17 +59,23 @@ class HomeLoadStateTest {
         ReloadPayload(
             games = games,
             snapshot = snapshot(),
-            trend = emptyList(),
             searchIndex = emptyMap(),
         )
 
-    private fun viewModel(loader: suspend () -> ReloadPayload): KireiViewModel =
-        KireiViewModel(
-            Application(),
-            testHomePresentationWriter = {},
-            testReloadAction = {},
-            testPayloadLoader = loader,
-        )
+    /** The library state owner on a real (in-memory) settings store, fed by [loader]. */
+    private class Harness(loader: suspend () -> ReloadPayload) {
+        val state = MutableStateFlow(KireiUiState())
+        val library =
+            KireiLibraryReloadController(
+                state,
+                CoroutineScope(Dispatchers.Main),
+                YukiSettingsStore(MemoryPreferences()),
+                loadPayload = loader,
+                listOrderedGames = { emptyList() },
+            )
+    }
+
+    private fun viewModel(loader: suspend () -> ReloadPayload) = Harness(loader)
 
     @Test
     fun `initial ui state starts in initial loading with no error`() {
@@ -83,7 +88,7 @@ class HomeLoadStateTest {
     fun `successful reload marks loaded and empty success`() =
         runTest {
             val vm = viewModel { payload(emptyList()) }
-            vm.reloadInternal()
+            vm.library.reloadInternal()
             assertEquals(HomeLoadState.LOADED, vm.state.value.homeLoadState)
             assertNull(vm.state.value.homeLoadError)
             assertTrue(vm.state.value.games.isEmpty())
@@ -97,12 +102,12 @@ class HomeLoadStateTest {
                 viewModel {
                     if (fail) throw IllegalStateException("simulated repository failure") else payload(listOf(Game()))
                 }
-            vm.reloadInternal()
+            vm.library.reloadInternal()
             assertEquals(HomeLoadState.LOADED, vm.state.value.homeLoadState)
             assertEquals(1, vm.state.value.games.size)
 
             fail = true
-            vm.reloadInternal()
+            vm.library.reloadInternal()
             assertEquals(HomeLoadState.RELOAD_FAILED, vm.state.value.homeLoadState)
             assertEquals("simulated repository failure", vm.state.value.homeLoadError)
             assertEquals(1, vm.state.value.games.size)

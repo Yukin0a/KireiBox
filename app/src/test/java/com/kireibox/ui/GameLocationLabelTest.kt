@@ -1,9 +1,10 @@
 package com.kireibox.ui
 
-import com.kireibox.external.shortcut.ExternalShortcutDirectLaunch
-import com.kireibox.external.shortcut.ExternalShortcutIdentity
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.EngineType
+import com.kireibox.data.ExternalShortcutDirectLaunch
+import com.kireibox.data.ExternalShortcutIdentity
+import com.kireibox.data.Game
+import com.kireibox.ui.common.GameLocationLabel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

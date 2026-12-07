@@ -1,14 +1,14 @@
 package com.yuki.yukihub.launcher;
 
+import com.kireibox.data.EngineType;
+import com.kireibox.launch.EngineSaveLocations;
+import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-
-import com.yuki.yukihub.model.EngineType;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.Test;
 
 public class EngineSaveLocationsTest {
     @Test

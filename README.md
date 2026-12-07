@@ -20,7 +20,7 @@
   <a href="https://github.com/Yukin0a/KireiBox/releases">
     <img src="https://img.shields.io/badge/Download-Releases-8B5CF6?logo=github&logoColor=white" alt="Download" />
   </a>
-  <img src="https://img.shields.io/badge/Version-0.5.0--alpha.19-F59E0B" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.5.0--alpha.20-F59E0B" alt="Version" />
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
   <a href="./LICENSE">
     <img src="https://img.shields.io/badge/License-GPL--3.0-E11D48" alt="GPL-3.0" />
@@ -53,7 +53,7 @@
 - 支持竖屏、横屏和大屏布局
 - 支持跟随系统、浅色、深色主题，可选强调色，并支持减少动态效果
 - 支持手动添加 Windows PC 游戏，经外置 Winlator（winlator-cn）运行
-- 设置页支持搜索，并提供快速设置向导
+- 设置精简为外观、封面、全局引擎设置、游戏目录与权限、关于五个分组
 - KRKR 可为单个游戏设置渲染、性能与字体大小
 - ONScripter、Artemis、Tyrano 提供全局引擎设置，可设置游戏屏幕方向
 - 封面来源顺序：Bangumi、NextMoe、Hikarinagi、VNDB
@@ -103,23 +103,36 @@ PC 游戏不内置运行环境，需要自行安装含外置启动功能的 [win
 
 ```text
 KireiBox/
-├── app/                  # Compose 界面、应用入口与启动桥接
-├── core-yukihub/         # 游戏库、扫描、元数据、设置与游玩记录
-├── engine/               # KRKR、ONScripter、Tyrano、Artemis 引擎
-├── gradle/               # Gradle Wrapper 与版本配置
-├── build.gradle          # 根项目构建配置
-└── settings.gradle       # 模块声明
+├── app/
+│   └── src/main/java/com/kireibox/
+│       ├── LauncherActivity.kt  # 系统入口
+│       ├── KireiBoxApp.kt       # Compose 根界面
+│       ├── CoverLoginActivity.kt # 来源账号登录入口
+│       ├── YukiHubApp.kt        # Application 初始化
+│       ├── ui/
+│       │   ├── home/           # 首页、画廊、首页几何与状态
+│       │   ├── library/        # 游戏库、导入、详情、封面选择
+│       │   ├── settings/       # 五个设置分组与页面状态
+│       │   └── common/         # 共享控件、主题、颜色、动效
+│       ├── data/               # 模型、数据库、扫描、封面、账号/同步、更新
+│       └── launch/             # 权限、启动、会话、外部应用接入
+├── engine/                     # 四种引擎的 Activity、JNI、原生库与资源
+├── gradle/                     # Wrapper、版本配置、发布 APK 检查
+├── build.gradle
+└── settings.gradle
 ```
 
-KireiBox 使用 Kotlin、Jetpack Compose、Coroutines / Flow 与 MVVM 架构构建应用界面和交互。
+KireiBox 使用 Kotlin、Jetpack Compose、Coroutines / Flow。页面调用具体数据对象，`data` 不依赖 UI，`engine` 不依赖应用页面。来源缓存仍按来源键分区，数据库、偏好文件和账号加密标识保持兼容。
+
+Gradle namespace 保留 `com.yuki.yukihub` 以稳定资源和构建配置访问；引擎类名、AIDL Binder 描述符与桌面入口 alias 保留系统兼容标识，自有源码实现集中在上述三个目录。`verifyFileSize` 对超过 600 行的源码提示职责检查，超过 800 行需说明原因；`./gradlew :app:verifyReleaseApk` 检查正式包的引擎文件与 arm64 ELF/ABI。
 
 ***
 
 ## 构建信息
 
 - Application ID：`com.kireibox.app`
-- 当前版本：`0.5.0-alpha.19`
-- Version Code：`25`
+- 当前版本：`0.5.0-alpha.20`
+- Version Code：`27`
 - Min SDK：`26`
 - Target SDK：`29`
 - Compile SDK：`36`

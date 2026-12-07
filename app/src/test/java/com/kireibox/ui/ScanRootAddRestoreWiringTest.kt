@@ -47,9 +47,9 @@ class ScanRootAddRestoreWiringTest {
     fun `background directory auto-refresh still honours the keep-removed setting`() {
         val refresh =
             between(
-                UiSourceFiles.file("KireiSettingsController.kt"),
-                "fun onAppForeground()",
-                "fun setKrEngineVersion(",
+                UiSourceFiles.file("KireiScanRootController.kt"),
+                "fun refreshOnForeground()",
+                "fun addScanRoot(",
             )
         assertTrue(
             "auto-refresh keeps removed cards hidden per the setting",

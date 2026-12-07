@@ -1,8 +1,8 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.data.GameLibraryOrdering
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.YukiSettingsStore
+import com.kireibox.data.Game
+import com.kireibox.data.GameLibraryOrdering
+import com.kireibox.data.YukiSettingsStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

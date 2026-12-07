@@ -2,6 +2,8 @@ package com.kireibox.designsystem
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.kireibox.ui.common.KireiTileColor
+import com.kireibox.ui.common.KireiTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

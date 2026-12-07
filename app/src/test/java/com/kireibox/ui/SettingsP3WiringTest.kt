@@ -1,5 +1,7 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.settings.coverRowsShown
+import com.kireibox.ui.settings.immersivePresetFooter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -45,7 +47,7 @@ class SettingsP3WiringTest {
         val gate = interfaceSettings.indexOf("visible = homeMode == HomePresentationMode.IMMERSIVE,")
         assertTrue("effects panel gated on immersive mode", gate >= 0)
         assertTrue(interfaceSettings.indexOf("ImmersiveVisualSettingsPanel(state, colors, viewModel)") > gate)
-        assertTrue(UiSourceFiles.file("SettingsImmersiveVisual.kt").contains("viewModel.setImmersiveVisual(it.normalized())"))
+        assertTrue(UiSourceFiles.file("SettingsImmersiveVisual.kt").contains("viewModel.settings.setImmersiveVisual(it.normalized())"))
     }
 
     @Test
@@ -66,10 +68,10 @@ class SettingsP3WiringTest {
         val controller = UiSourceFiles.file("KireiSettingsController.kt")
         val setter = slice(controller, "fun setImmersiveVisual(", "\n    fun ")
         assertTrue(setter.contains("updateSettingsSnapshot { it.copy(immersiveVisual = normalized) }"))
-        assertTrue("an older reload must not publish over the optimistic snapshot", setter.contains("reloadImmersiveSettingsLatest()"))
+        assertTrue("an older reload must not publish over the optimistic snapshot", setter.contains("refreshSettings()"))
         assertTrue("no ungated full reload", !Regex("""\breload\(\)""").containsMatchIn(setter))
         listOf("fun setThemeMode(", "fun setAccentChoice(").forEach { marker ->
-            assertTrue("$marker reloads latest-wins", slice(controller, marker, "\n    fun ").contains("reloadImmersiveSettingsLatest()"))
+            assertTrue("$marker reloads latest-wins", slice(controller, marker, "\n    fun ").contains("refreshSettings()"))
         }
     }
 

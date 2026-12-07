@@ -1,5 +1,7 @@
 package com.kireibox.cover
 
+import com.kireibox.data.CoverDownloadProgress
+import com.kireibox.data.CoverDownloader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

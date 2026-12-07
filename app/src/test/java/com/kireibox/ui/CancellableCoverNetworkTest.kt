@@ -1,5 +1,7 @@
 package com.kireibox.ui
 
+import com.kireibox.data.downloadCoverPreview
+import com.kireibox.ui.common.CoverLoadCoordinator
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin

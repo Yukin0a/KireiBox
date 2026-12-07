@@ -1,6 +1,9 @@
 package com.kireibox.ui
 
-import com.kireibox.external.shortcut.ExternalShortcutDescriptor
+import com.kireibox.data.ExternalShortcutDescriptor
+import com.kireibox.ui.library.PickerContentMaxWidth
+import com.kireibox.ui.library.shortcutRowDetail
+import com.kireibox.ui.library.shortcutRowTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

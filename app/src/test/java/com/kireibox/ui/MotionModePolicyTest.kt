@@ -1,8 +1,8 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.settings.MotionDecisionInputs
-import com.yuki.yukihub.settings.MotionMode
-import com.yuki.yukihub.settings.MotionModePolicy
+import com.kireibox.data.MotionDecisionInputs
+import com.kireibox.data.MotionMode
+import com.kireibox.data.MotionModePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

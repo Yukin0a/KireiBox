@@ -1,6 +1,7 @@
 package com.kireibox.cover
 
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.AutomaticCoverCommitPolicy
+import com.kireibox.data.Game
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

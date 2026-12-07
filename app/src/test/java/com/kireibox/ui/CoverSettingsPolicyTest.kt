@@ -1,6 +1,8 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.Game
+import com.kireibox.ui.library.reviewTaskGameIds
+import com.kireibox.ui.settings.CoverSettingsPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

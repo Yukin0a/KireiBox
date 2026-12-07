@@ -1,9 +1,11 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.metadata.match.CoverSourcePriority
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.MetadataCover
-import com.yuki.yukihub.metadata.model.VnMetadata
+import com.kireibox.data.CoverCandidate
+import com.kireibox.data.CoverCandidateAggregator
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverSourcePriority
+import com.kireibox.data.MetadataCover
+import com.kireibox.data.VnMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,7 +23,7 @@ class CoverCandidateAggregatorTest {
         coverUrl: String = "",
         covers: List<MetadataCover> = emptyList(),
         rank: Int = 0,
-    ) = CoverCandidateUi(
+    ) = CoverCandidate(
         metadata =
             VnMetadata(
                 id = id,
@@ -46,13 +48,13 @@ class CoverCandidateAggregatorTest {
         val merged = CoverCandidateAggregator.aggregate(listOf(nextmoe, vndb), order).single()
         assertEquals(2.0, merged.metadata.coverSexual, 0.0)
         assertEquals("explicit", merged.metadata.covers.first { it.url == url }.sexual)
-        assertTrue(com.yuki.yukihub.metadata.policy.NsfwCoverPolicy.shouldAutoMark(CoverSourceMode.NEXTMOE, merged.metadata))
+        assertTrue(com.kireibox.data.NsfwCoverPolicy.shouldAutoMark(CoverSourceMode.NEXTMOE, merged.metadata))
         val redraw =
             candidate(CoverSourceMode.NEXTMOE, "12", refs = "vndb:v17", chinese = "Same Title", coverUrl = url, covers = listOf(MetadataCover(url, source = "ai_redraw", sexual = "suggestive")))
         val safeVndb = candidate(CoverSourceMode.VNDB, "v17", chinese = "Same Title", coverUrl = url, covers = listOf(MetadataCover(url, source = "vndb", sexual = "safe")))
         val verified = CoverCandidateAggregator.aggregate(listOf(redraw, safeVndb), order).single()
         assertEquals("vndb", verified.metadata.covers.first { it.url == url }.source)
-        assertFalse(com.yuki.yukihub.metadata.policy.NsfwCoverPolicy.shouldAutoMark(CoverSourceMode.NEXTMOE, verified.metadata))
+        assertFalse(com.kireibox.data.NsfwCoverPolicy.shouldAutoMark(CoverSourceMode.NEXTMOE, verified.metadata))
         val differentImage =
             candidate(
                 CoverSourceMode.VNDB,

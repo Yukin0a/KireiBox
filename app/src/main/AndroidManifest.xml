@@ -27,7 +27,7 @@
     </queries>
 
     <application
-        android:name=".YukiHubApp"
+        android:name="com.kireibox.YukiHubApp"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -40,7 +40,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/AppTheme">
 
-        <activity android:name="com.kireibox.auth.CoverLoginActivity"
+        <activity android:name="com.kireibox.CoverLoginActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
 
@@ -63,16 +63,28 @@
         </provider>
 
         <activity
-            android:name="com.kireibox.app.LauncherActivity"
+            android:name="com.kireibox.LauncherActivity"
             android:exported="true"
             android:resizeableActivity="true"
             android:maxAspectRatio="2.4"
             android:theme="@style/Theme.YukiHub.Splash">
+        </activity>
+
+        <!-- Preserve the installed launcher component and existing pinned shortcuts. -->
+        <activity-alias
+            android:name="com.kireibox.app.LauncherActivity"
+            android:targetActivity="com.kireibox.LauncherActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.kireibox.auth.CoverLoginActivity"
+            android:targetActivity="com.kireibox.CoverLoginActivity"
+            android:exported="false" />
 
         <activity
             android:name="org.tvp.kirikiri2.KR2Activity"

@@ -1,5 +1,6 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.home.shouldStartImmersiveSettle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -372,17 +373,6 @@ class ImmersiveHomeWiringTest {
         assertTrue("tilt is read inside the layer block, so sensor events never recompose", layer.contains("translationX = parallax.x * parallaxPx"))
         assertTrue("side cards desaturate through the dedicated cached modifier", UiSourceFiles.file("ImmersiveHomeMetrics.kt").contains("immersiveDesaturate(saturation)"))
         assertTrue(UiSourceFiles.file("ImmersiveHomeFx.kt").contains("ImmersiveAmbientSpec.of(ambient) ?: return"))
-    }
-
-    @Test
-    fun componentsModeKeepsItsOwnSaturationEffect() {
-        // The immersive desaturation fix must not change components mode (plan §6.1).
-        listOf("DashboardPages.kt", "SpotlightCards.kt").forEach { file ->
-            assertTrue("$file keeps KireiShell.saturationEffect", UiSourceFiles.file(file).contains(".saturationEffect("))
-        }
-        val shell = UiSourceFiles.file("KireiShell.kt")
-        val effect = shell.substring(shell.indexOf("internal fun Modifier.saturationEffect("))
-        assertTrue("components mode keeps the API 31+ RenderEffect path", effect.contains("Build.VERSION.SDK_INT"))
     }
 
     @Test

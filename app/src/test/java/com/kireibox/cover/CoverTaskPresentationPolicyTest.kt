@@ -1,7 +1,14 @@
 package com.kireibox.cover
 
-import com.kireibox.ui.KireiLayoutMode
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverQueueStatus
+import com.kireibox.data.CoverQueueUiState
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverTaskContainer
+import com.kireibox.data.CoverTaskRowAction
+import com.kireibox.data.CoverTaskStatus
+import com.kireibox.data.CoverTaskUi
+import com.kireibox.ui.common.KireiLayoutMode
+import com.kireibox.ui.library.CoverTaskPresentationPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

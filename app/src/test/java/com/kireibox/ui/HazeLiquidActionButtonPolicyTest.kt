@@ -1,7 +1,8 @@
 package com.kireibox.ui
 
 import androidx.compose.ui.graphics.Color
-import com.kireibox.designsystem.KireiTokens
+import com.kireibox.ui.common.KireiTokens
+import com.kireibox.ui.library.DockHazePolicy
 import dev.chrisbanes.haze.HazeInputScale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

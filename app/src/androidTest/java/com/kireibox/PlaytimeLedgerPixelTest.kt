@@ -3,11 +3,12 @@ package com.kireibox
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.yuki.yukihub.data.YukiDatabaseHelper
-import com.yuki.yukihub.sync.CloudPlaytimeWork
-import com.yuki.yukihub.sync.NextmoePlaytimeLedger
-import com.yuki.yukihub.sync.PlaytimeLedgerRow
+import com.kireibox.data.CloudPlaytimeWork
+import com.kireibox.data.NextmoePlaytimeLedger
+import com.kireibox.data.PlaytimeLedgerRow
+import com.kireibox.data.YukiDatabaseHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,23 +19,24 @@ class PlaytimeLedgerPixelTest {
 
     @Test fun cloudPageAndManualTimeDialogWorkWithoutAnAccount() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        org.junit.Assume.assumeTrue(com.yuki.yukihub.auth.CoverAccounts.get(context).status.value[com.yuki.yukihub.metadata.model.CoverSourceMode.NEXTMOE]?.connected != true)
-        val repo = com.yuki.yukihub.data.GameRepository(context)
-        val fixture = com.yuki.yukihub.model.Game(title = "Alpha19 时长验收", engine = com.yuki.yukihub.model.EngineType.UNKNOWN, rootUri = "test://alpha19-ui-${System.nanoTime()}")
+        org.junit.Assume.assumeTrue(com.kireibox.data.CoverAccounts.get(context).status.value[com.kireibox.data.CoverSourceMode.NEXTMOE]?.connected != true)
+        val repo = com.kireibox.data.GameRepository(context)
+        val fixture = com.kireibox.data.Game(title = "Alpha19 时长验收", engine = com.kireibox.data.EngineType.UNKNOWN, rootUri = "test://alpha19-ui-${System.nanoTime()}")
         repo.insert(fixture)
         try {
-            androidx.test.core.app.ActivityScenario.launch(com.kireibox.app.LauncherActivity::class.java).use { scenario ->
+            androidx.test.core.app.ActivityScenario.launch(com.kireibox.LauncherActivity::class.java).use { scenario ->
                 var vm: com.kireibox.ui.KireiViewModel? = null
                 scenario.onActivity { vm = androidx.lifecycle.ViewModelProvider(it)[com.kireibox.ui.KireiViewModel::class.java] }
                 val deadline = System.currentTimeMillis() + 15000
                 while (vm!!.state.value.settings == null && System.currentTimeMillis() < deadline) Thread.sleep(100)
-                scenario.onActivity { vm!!.openSettingsPage(com.kireibox.ui.KireiSettingsPage.PLAYTIME_SYNC) }
+                scenario.onActivity { vm!!.navigation.openSettingsPage(com.kireibox.ui.KireiSettingsPage.COVERS) }
                 instrumentation.waitForIdleSync()
                 Thread.sleep(700)
                 screenshot("alpha19-cloud-page.png")
-                assertEquals(com.kireibox.ui.KireiSettingsPage.PLAYTIME_SYNC, vm!!.state.value.settingsPage)
-                assertTrue(nodes(instrumentation.uiAutomation.rootInActiveWindow).any { it.text?.contains("云端时长") == true })
-                scenario.onActivity { vm!!.selectedGame(fixture) }
+                assertEquals(com.kireibox.ui.KireiSettingsPage.COVERS, vm!!.state.value.settingsPage)
+                assertTrue(nodes(instrumentation.uiAutomation.rootInActiveWindow).any { it.text?.contains("自动同步游玩时长") == true })
+                assertFalse(nodes(instrumentation.uiAutomation.rootInActiveWindow).any { it.text?.contains("云端时长") == true })
+                scenario.onActivity { vm!!.navigation.selectedGame(fixture) }
                 instrumentation.waitForIdleSync()
                 Thread.sleep(500)
                 var node = nodes(instrumentation.uiAutomation.rootInActiveWindow).first { it.text?.toString() == "游玩时长" }

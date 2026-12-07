@@ -1,5 +1,6 @@
 package com.kireibox.cover
 
+import com.kireibox.data.CoverTimeoutRetryPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle

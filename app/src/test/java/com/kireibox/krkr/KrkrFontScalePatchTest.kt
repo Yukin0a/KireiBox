@@ -1,5 +1,6 @@
 package com.kireibox.krkr
 
+import com.kireibox.data.KrkrFontScalePatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,7 +1,11 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.scanner.ScanResult
+import com.kireibox.data.EngineType
+import com.kireibox.data.ScanResult
+import com.kireibox.ui.library.AddGamePolicy
+import com.kireibox.ui.library.AddGameStage
+import com.kireibox.ui.library.AddGameUi
+import com.kireibox.ui.library.addGameSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

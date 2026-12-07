@@ -1,5 +1,6 @@
 package com.yuki.yukihub.scanner
 
+import com.kireibox.data.ScanExclusionMatcher
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

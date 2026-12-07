@@ -1,5 +1,10 @@
 package com.kireibox.update
 
+import com.kireibox.data.KIREIBOX_PACKAGE_NAME
+import com.kireibox.data.UpdateManifest
+import com.kireibox.launch.UpdatePackageMetadata
+import com.kireibox.launch.UpdatePackagePolicy
+import com.kireibox.launch.UpdatePackageValidation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

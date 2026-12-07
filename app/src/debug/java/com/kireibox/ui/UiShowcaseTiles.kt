@@ -31,15 +31,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kireibox.designsystem.AppleTypography
-import com.kireibox.designsystem.KireiColors
-import com.kireibox.designsystem.KireiShapes
-import com.kireibox.designsystem.KireiSpacing
-import com.kireibox.designsystem.KireiTileColor
-import com.kireibox.designsystem.components.KireiListGroup
-import com.kireibox.designsystem.components.KireiListRow
-import com.kireibox.designsystem.components.KireiListRowSpec
-import com.kireibox.designsystem.components.KireiRowTrailing
+import com.kireibox.ui.common.AdaptiveLayoutConstants
+import com.kireibox.ui.common.AppleTypography
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiListGroup
+import com.kireibox.ui.common.KireiListRow
+import com.kireibox.ui.common.KireiListRowSpec
+import com.kireibox.ui.common.KireiRowTrailing
+import com.kireibox.ui.common.KireiShapes
+import com.kireibox.ui.common.KireiSpacing
+import com.kireibox.ui.common.KireiTileColor
+import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.settings.resolveSettingsCategoryRowMetrics
+import com.kireibox.ui.settings.withCategoryMetrics
 
 /**
  * Debug-only tile palette comparison (`--es page tiles --es tiles legacy|solid|tonal`): the settings

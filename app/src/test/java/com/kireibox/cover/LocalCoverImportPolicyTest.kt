@@ -1,5 +1,6 @@
 package com.kireibox.cover
 
+import com.kireibox.data.LocalCoverImportPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

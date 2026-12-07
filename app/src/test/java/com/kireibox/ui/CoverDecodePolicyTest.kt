@@ -1,6 +1,10 @@
 package com.kireibox.ui
 
 import androidx.compose.ui.graphics.FilterQuality
+import com.kireibox.ui.common.CoverBitmapCaches
+import com.kireibox.ui.common.CoverDecodePolicy
+import com.kireibox.ui.common.CoverImageRole
+import com.kireibox.ui.common.CoverPixelSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

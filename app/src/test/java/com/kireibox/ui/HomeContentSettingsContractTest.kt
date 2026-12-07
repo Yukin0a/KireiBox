@@ -1,9 +1,11 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.SpotlightSelectionMode
-import com.yuki.yukihub.settings.SpotlightSource
-import com.yuki.yukihub.settings.SpotlightStrategy
+import com.kireibox.data.Game
+import com.kireibox.data.SpotlightSelectionMode
+import com.kireibox.data.SpotlightSource
+import com.kireibox.data.SpotlightStrategy
+import com.kireibox.ui.home.HomeContentSettings
+import com.kireibox.ui.home.HomeContentSettingsPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,7 +15,7 @@ import java.io.File
 class HomeContentSettingsContractTest {
     @Test
     fun panelUsesSettingsGroupsAndSegmentedControlsInsteadOfBespokeChoiceCards() {
-        val source = source("app/src/main/java/com/kireibox/ui/HomeContentSettings.kt")
+        val source = source("app/src/main/java/com/kireibox/ui/home/HomeContentSettings.kt")
 
         // Same vocabulary as the settings pages: captioned KireiListGroup cards, inline KireiSegmented
         // for short choices, radio rows only where every option needs its sentence.
@@ -64,21 +66,8 @@ class HomeContentSettingsContractTest {
     }
 
     @Test
-    fun dashboardSheetWiresSharedPanelThroughDraftOnlySavePath() {
-        val source = UiSourceFiles.all()
-
-        assertTrue(source.contains("HomeContentSettingsPanel("))
-        assertTrue(source.contains("onSettings = { next ->"))
-        assertTrue(source.contains("DashboardLayouts.setSpotlightManual"))
-        assertTrue(source.contains("DashboardLayouts.setSpotlightAutomatic"))
-        assertTrue(source.contains("expanded = true"))
-        assertFalse(source.contains("SpotlightModeOption("))
-        assertFalse(source.contains("SpotlightMaxPagesRow("))
-    }
-
-    @Test
     fun settingsPanelOwnsScrollAndGroupsHeadersWithTheirFirstContent() {
-        val panel = source("app/src/main/java/com/kireibox/ui/HomeContentSettings.kt")
+        val panel = source("app/src/main/java/com/kireibox/ui/home/HomeContentSettings.kt")
         val app = UiSourceFiles.all()
 
         assertTrue(panel.contains("LazyColumn("))
@@ -92,7 +81,7 @@ class HomeContentSettingsContractTest {
 
     @Test
     fun sharedPanelBoundsLongTextAndKeepsCountAboveSystemBottomInset() {
-        val source = source("app/src/main/java/com/kireibox/ui/HomeContentSettings.kt")
+        val source = source("app/src/main/java/com/kireibox/ui/home/HomeContentSettings.kt")
 
         // Formatting-insensitive: the inset chain may legitimately wrap across lines,
         // so assert both semantic tokens inside the bottom-padding computation block.

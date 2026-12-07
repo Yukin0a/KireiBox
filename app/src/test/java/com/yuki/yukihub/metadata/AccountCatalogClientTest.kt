@@ -1,6 +1,6 @@
 package com.yuki.yukihub.metadata
-import com.yuki.yukihub.metadata.client.AccountCatalogClient
-import com.yuki.yukihub.metadata.model.VnMetadata
+import com.kireibox.data.AccountCatalogClient
+import com.kireibox.data.VnMetadata
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,8 +16,8 @@ class AccountCatalogClientTest {
             assertEquals(
                 parsed.chineseTitle,
                 row.getBoolean("shouldBlur"),
-                com.yuki.yukihub.metadata.policy.NsfwCoverPolicy.shouldAutoMark(
-                    com.yuki.yukihub.metadata.model.CoverSourceMode.NEXTMOE,
+                com.kireibox.data.NsfwCoverPolicy.shouldAutoMark(
+                    com.kireibox.data.CoverSourceMode.NEXTMOE,
                     restored
                 )
             )

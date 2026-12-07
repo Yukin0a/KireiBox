@@ -1,6 +1,16 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.settings.ImmersiveBackdropStyle
+import com.kireibox.data.ImmersiveBackdropStyle
+import com.kireibox.ui.home.IMMERSIVE_BACKDROP_AURORA_COVER_ALPHA
+import com.kireibox.ui.home.IMMERSIVE_BACKDROP_BITMAP_ALPHA
+import com.kireibox.ui.home.IMMERSIVE_BACKDROP_BITMAP_VISIBILITY_EPSILON
+import com.kireibox.ui.home.IMMERSIVE_BACKDROP_BLUR_ALPHA
+import com.kireibox.ui.home.IMMERSIVE_BACKDROP_ENDPOINT_EPSILON
+import com.kireibox.ui.home.ImmersiveBackdropCoverSource
+import com.kireibox.ui.home.immersiveBackdropDrawPlan
+import com.kireibox.ui.home.immersiveCardShadowElevationPx
+import com.kireibox.ui.home.normalizeImmersiveBackdropTransition
+import com.kireibox.ui.home.shouldDrawImmersiveBackdropBitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

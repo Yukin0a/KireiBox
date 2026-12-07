@@ -1,16 +1,15 @@
 package com.kireibox.ui
 
 import android.content.Context
-import com.kireibox.cover.CoverQueueStatus
-import com.kireibox.cover.CoverQueueUiState
-import com.kireibox.cover.CoverTaskStatus
-import com.kireibox.cover.CoverTaskUi
-import com.kireibox.external.shortcut.ExternalShortcutDescriptor
-import com.yuki.yukihub.data.GameSearchIndex
-import com.yuki.yukihub.data.PlayTrendPoint
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.CoverQueueStatus
+import com.kireibox.data.CoverQueueUiState
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverTaskStatus
+import com.kireibox.data.CoverTaskUi
+import com.kireibox.data.EngineType
+import com.kireibox.data.ExternalShortcutDescriptor
+import com.kireibox.data.Game
+import com.kireibox.data.GameSearchIndex
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -89,13 +88,6 @@ internal object ShowcaseFixtures {
         }
 
     fun searchIndex(games: List<Game>): Map<Long, String> = games.associate { it.id to GameSearchIndex.build(it, emptyList()) }
-
-    /** Fourteen days of play history for the trend widget. */
-    fun playTrend(now: Long = System.currentTimeMillis()): List<PlayTrendPoint> {
-        val minutes = listOf(35L, 0L, 80L, 120L, 0L, 45L, 150L, 60L, 0L, 95L, 30L, 180L, 70L, 110L)
-        val today = now - now % DAY
-        return minutes.mapIndexed { i, m -> PlayTrendPoint(today - (minutes.size - 1 - i) * DAY, m * MINUTE, if (m > 0) 1 + (i % 3) else 0) }
-    }
 
     /** Cover tasks covering every group of the task center: needs attention, active and finished. */
     fun coverQueue(): CoverQueueUiState {

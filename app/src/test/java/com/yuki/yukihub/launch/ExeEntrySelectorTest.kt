@@ -1,5 +1,6 @@
 package com.yuki.yukihub.launch
 
+import com.kireibox.data.ExeEntrySelector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

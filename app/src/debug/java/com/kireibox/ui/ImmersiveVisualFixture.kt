@@ -2,14 +2,17 @@ package com.kireibox.ui
 
 import android.content.Context
 import android.content.Intent
+import com.kireibox.data.EngineType
+import com.kireibox.data.Game
+import com.kireibox.data.ImmersiveAmbient
+import com.kireibox.data.ImmersiveBackdropStyle
+import com.kireibox.data.ImmersiveCardSwitch
+import com.kireibox.data.ImmersiveFxPreset
+import com.kireibox.data.ImmersiveVisualSettings
+import com.kireibox.ui.home.ImmersiveFxEnvironment
+import com.kireibox.ui.home.ResolvedImmersiveFx
+import com.kireibox.ui.home.resolveImmersiveFx
 import com.yuki.yukihub.BuildConfig
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.ImmersiveAmbient
-import com.yuki.yukihub.settings.ImmersiveBackdropStyle
-import com.yuki.yukihub.settings.ImmersiveCardSwitch
-import com.yuki.yukihub.settings.ImmersiveFxPreset
-import com.yuki.yukihub.settings.ImmersiveVisualSettings
 
 internal object ImmersiveVisualFixture {
     const val EXTRA_IMMERSIVE_FIXTURE = "com.kireibox.debug.IMMERSIVE_FIXTURE"

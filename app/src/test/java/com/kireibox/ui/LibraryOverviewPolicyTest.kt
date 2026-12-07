@@ -1,7 +1,14 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.EngineType
+import com.kireibox.data.Game
+import com.kireibox.ui.common.resolveAdaptiveUiMetrics
+import com.kireibox.ui.common.resolveDockRenderRect
+import com.kireibox.ui.library.LibraryCardLayoutPolicy
+import com.kireibox.ui.library.LibraryOverviewPolicy
+import com.kireibox.ui.library.LibraryOverviewSort
+import com.kireibox.ui.library.libraryCardEngineLabel
+import com.kireibox.ui.library.resolveLibraryGridBottomContentPaddingDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,8 +18,8 @@ import java.io.File
 class LibraryOverviewPolicyTest {
     @Test fun cloudOnlyWorksAreListedWithoutCreatingGamesAndBoundWorksAreNotDuplicated() {
         val game = Game(id = 1, title = "本地作品", totalPlayTime = 60_000L)
-        val rows = listOf(com.yuki.yukihub.sync.PlaytimeGame(1, "本地作品", 1, com.yuki.yukihub.sync.PlaytimeLedgerRow(workId = "100")))
-        val works = listOf(com.yuki.yukihub.sync.CloudPlaytimeWork("100", 120), com.yuki.yukihub.sync.CloudPlaytimeWork("200", 30, com.yuki.yukihub.metadata.model.VnMetadata(chineseTitle = "云端作品")))
+        val rows = listOf(com.kireibox.data.PlaytimeGame(1, "本地作品", 1, com.kireibox.data.PlaytimeLedgerRow(workId = "100")))
+        val works = listOf(com.kireibox.data.CloudPlaytimeWork("100", 120), com.kireibox.data.CloudPlaytimeWork("200", 30, com.kireibox.data.VnMetadata(chineseTitle = "云端作品")))
         val records = LibraryOverviewPolicy.records(listOf(game), rows, works, LibraryOverviewSort.PLAY_TIME)
         assertEquals(2, records.size)
         assertEquals(7_200_000L, records.first().milliseconds)
@@ -25,7 +32,7 @@ class LibraryOverviewPolicyTest {
     @Test fun suggestedOrIgnoredCloudWorksRemainVisibleAndFetchTimeDoesNotInventAPlayDate() {
         val game = Game(id = 1, title = "本地", lastPlayedAt = 2)
         val works =
-            listOf(com.yuki.yukihub.sync.CloudPlaytimeWork("100", 30, gameId = 1, match = "SUGGESTED", fetchedAt = 99999), com.yuki.yukihub.sync.CloudPlaytimeWork("200", 45, match = "IGNORED"))
+            listOf(com.kireibox.data.CloudPlaytimeWork("100", 30, gameId = 1, match = "SUGGESTED", fetchedAt = 99999), com.kireibox.data.CloudPlaytimeWork("200", 45, match = "IGNORED"))
         val records = LibraryOverviewPolicy.records(listOf(game), emptyList(), works, LibraryOverviewSort.RECENT)
         assertEquals(3, records.size)
         assertEquals(game, records.first().game)

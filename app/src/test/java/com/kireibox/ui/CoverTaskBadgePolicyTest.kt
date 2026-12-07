@@ -1,5 +1,6 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.library.CoverTaskBadgePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

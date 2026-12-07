@@ -1,5 +1,16 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.home.GalleryTrackBounds
+import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.home.ImmersiveBackdropRetention
+import com.kireibox.ui.home.ImmersiveGameFrame
+import com.kireibox.ui.home.ImmersiveHomeLayout
+import com.kireibox.ui.home.ImmersiveSafeBounds
+import com.kireibox.ui.home.ImmersiveSlot
+import com.kireibox.ui.home.resolveImmersiveBackdropPrefetch
+import com.kireibox.ui.home.resolveImmersiveBackdropRetention
+import com.kireibox.ui.home.resolveImmersiveFrames
+import com.kireibox.ui.home.resolveImmersiveLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -1,6 +1,18 @@
 package com.kireibox.ui
 
 import androidx.compose.ui.unit.Density
+import com.kireibox.ui.common.AdaptiveLayoutConstants
+import com.kireibox.ui.common.AdaptiveUiMetrics
+import com.kireibox.ui.common.resolveAdaptiveUiMetrics
+import com.kireibox.ui.common.resolveDockRenderRect
+import com.kireibox.ui.home.HomeOrientation
+import com.kireibox.ui.home.HomeRect
+import com.kireibox.ui.home.IMMERSIVE_PAGER_GAP_PX
+import com.kireibox.ui.home.ImmersiveSafeBounds
+import com.kireibox.ui.home.ImmersiveSlot
+import com.kireibox.ui.home.resolveImmersiveLayout
+import com.kireibox.ui.home.toPx
+import com.kireibox.ui.library.resolveLibraryGridBottomContentPaddingDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

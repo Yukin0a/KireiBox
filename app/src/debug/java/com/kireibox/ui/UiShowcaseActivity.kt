@@ -37,19 +37,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
-import com.kireibox.designsystem.AppleDesignTheme
-import com.kireibox.designsystem.AppleTypography
-import com.kireibox.designsystem.KireiColors
-import com.kireibox.designsystem.KireiSpacing
-import com.kireibox.designsystem.LocalAppleColors
-import com.kireibox.designsystem.LocalResolvedMotionMode
-import com.kireibox.designsystem.components.KireiLargeTitle
-import com.kireibox.designsystem.components.KireiLargeTopBar
-import com.kireibox.designsystem.components.KireiTopBarDefaults
-import com.kireibox.designsystem.components.KireiTopBarSlots
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.settings.AccentChoice
-import com.yuki.yukihub.settings.MotionMode
+import com.kireibox.data.AccentChoice
+import com.kireibox.data.EngineType
+import com.kireibox.data.MotionMode
+import com.kireibox.kireiColorsOf
+import com.kireibox.ui.common.AdaptiveLayoutConstants
+import com.kireibox.ui.common.AppleDesignTheme
+import com.kireibox.ui.common.AppleTypography
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiLargeTitle
+import com.kireibox.ui.common.KireiLargeTopBar
+import com.kireibox.ui.common.KireiSpacing
+import com.kireibox.ui.common.KireiTopBarDefaults
+import com.kireibox.ui.common.KireiTopBarSlots
+import com.kireibox.ui.common.LocalAppleColors
+import com.kireibox.ui.common.LocalResolvedMotionMode
+import com.kireibox.ui.settings.KrkrGameSettingsPage
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
@@ -65,7 +68,7 @@ import dev.chrisbanes.haze.hazeSource
  * `--es clip <text>` copies text to the clipboard and finishes (paste it into a field of the real app).
  *
  * Real pages on fixture data (ShowcasePageRouter, ShowcasePages.ids): `--es page library | library-edit |
- * library-empty | task-center | components-home | dashboard-editor | pickers (= picker-dir) | picker-dir |
+ * library-empty | task-center | components-home | pickers (= picker-dir) | picker-dir |
  * picker-xp3 | picker-app | picker-shortcuts | sheet-actions | sheet-rename | sheet-remove |
  * sheet-overview | sheet-add | accounts`; `sheet-actions` also takes `--ei game <fixture index>`.
  *
@@ -143,7 +146,7 @@ private fun ShowcaseKrkrGamePage(
     val haze = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !colors.highContrast) HazeState() else null }
     val state by viewModel.state.collectAsState()
     var opened by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { viewModel.openKrkrEditor(game) }
+    LaunchedEffect(Unit) { viewModel.entries.openKrkrEditor(game) }
     LaunchedEffect(state.krkrEditorGame) {
         if (state.krkrEditorGame != null) {
             opened = true

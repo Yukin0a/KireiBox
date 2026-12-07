@@ -1,6 +1,11 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.ui.common.CoverImageRole
+import com.kireibox.ui.library.Alpha11KireiBoxAppIntegration
+import com.kireibox.ui.library.CoverSourceAccessibilityRole
+import com.kireibox.ui.library.CoverSourcePresentationPolicy
+import com.kireibox.ui.library.CoverTaskBadgePlacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

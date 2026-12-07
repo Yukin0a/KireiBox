@@ -1,5 +1,6 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.common.requiresContentResolverStream
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

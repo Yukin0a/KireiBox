@@ -1,8 +1,9 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.sync.CloudPlaytimeWork
-import com.yuki.yukihub.sync.PlaytimeGame
-import com.yuki.yukihub.sync.PlaytimeLedgerRow
+import com.kireibox.data.CloudPlaytimeWork
+import com.kireibox.data.PlaytimeGame
+import com.kireibox.data.PlaytimeLedgerRow
+import com.kireibox.ui.settings.cloudPlaytimeSubtitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

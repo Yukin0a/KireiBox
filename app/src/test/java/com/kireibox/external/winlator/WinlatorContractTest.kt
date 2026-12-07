@@ -1,5 +1,9 @@
 package com.kireibox.external.winlator
 
+import com.kireibox.launch.WinlatorChoices
+import com.kireibox.launch.WinlatorContract
+import com.kireibox.launch.WinlatorGameOverride
+import com.kireibox.launch.WinlatorSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

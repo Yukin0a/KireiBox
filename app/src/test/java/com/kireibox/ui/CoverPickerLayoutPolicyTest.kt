@@ -1,9 +1,16 @@
 package com.kireibox.ui
 
-import com.kireibox.designsystem.components.KireiStatusTone
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.MetadataCover
-import com.yuki.yukihub.metadata.model.VnMetadata
+import com.kireibox.data.CoverCandidate
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.MetadataCover
+import com.kireibox.data.VnMetadata
+import com.kireibox.ui.common.AdaptiveLayoutConstants
+import com.kireibox.ui.common.KireiStatusTone
+import com.kireibox.ui.library.CoverHybridStatus
+import com.kireibox.ui.library.CoverPickerArrangement
+import com.kireibox.ui.library.CoverPickerLayoutPolicy
+import com.kireibox.ui.library.CoverResultRow
+import com.kireibox.ui.library.CoverVariantCaption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,7 +25,7 @@ class CoverPickerLayoutPolicyTest {
     private fun candidate(
         id: String,
         covers: Int = 1,
-    ) = CoverCandidateUi(
+    ) = CoverCandidate(
         metadata =
             VnMetadata(id = id, chineseTitle = "作品 $id", coverUrl = "https://example.invalid/$id/0.jpg").apply {
                 repeat(covers) { this.covers += MetadataCover("https://example.invalid/$id/$it.jpg", 600, 800, "VNDB", "safe") }
@@ -161,7 +168,7 @@ class CoverPickerLayoutPolicyTest {
         // The keyboard's 搜索 action (and the 搜索 button) search again and close the keyboard.
         assertTrue(page.contains("KireiSearchFieldOptions(placeholder = \"输入游戏名称\", onSearch = runSearch)"))
         val runSearch = page.substring(page.indexOf("val runSearch = {"), page.indexOf("Row(", page.indexOf("val runSearch = {")))
-        listOf("scope.viewModel.retryCoverSearch()", "keyboard?.hide()", "focus.clearFocus()").forEach { assertTrue(it, runSearch.contains(it)) }
+        listOf("scope.viewModel.coverPicker.retryCoverSearch()", "keyboard?.hide()", "focus.clearFocus()").forEach { assertTrue(it, runSearch.contains(it)) }
         // While typing, the actions give their place to the results (both arrangements).
         assertEquals(2, Regex("""if \(!imeVisible\)""").findAll(page).count())
         assertTrue("the search pane scrolls on short windows", page.contains("Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)"))
@@ -184,12 +191,12 @@ class CoverPickerLayoutPolicyTest {
         // A button (48dp touch target, button role), not a caption, shown only while a login is missing.
         val action = status.substring(status.indexOf("if (missing.isNotEmpty()) {"))
         assertTrue(action.contains("CoverHybridStatus.loginActionLabel(missing)"))
-        assertTrue(action.contains("scope.viewModel::openCoverAccountsFromPicker"))
+        assertTrue(action.contains("scope.viewModel.coverPicker::openCoverAccountsFromPicker"))
         assertTrue("it cannot interrupt a save", action.contains("enabled = !search.saving"))
         assertFalse("no breadcrumb sentence any more", page.contains("可以找到更多封面"))
-        // The view model drops the picker (stopping its search, not while saving) and opens 来源账号 as a shortcut.
-        val viewModel = UiSourceFiles.file("KireiViewModel.kt")
-        val open = viewModel.substring(viewModel.indexOf("fun openCoverAccountsFromPicker(")).substringBefore("\n        }\n")
+        // The picker owner drops the picker (stopping its search, not while saving) and opens 来源账号 as a shortcut.
+        val controller = UiSourceFiles.file("KireiCoverPickerController.kt")
+        val open = controller.substring(controller.indexOf("fun openCoverAccountsFromPicker(")).substringBefore("\n    }\n")
         assertTrue(open.contains("if (mutableState.value.coverSearch?.saving == true) return"))
         assertTrue(open.contains("coverSearchJob?.cancel()"))
         assertTrue(open.contains("coverSearch = null, taskCenterOpen = false"))

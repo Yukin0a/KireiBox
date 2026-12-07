@@ -1,5 +1,6 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.home.ImmersivePagerPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

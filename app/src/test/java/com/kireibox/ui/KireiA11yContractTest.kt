@@ -2,13 +2,15 @@ package com.kireibox.ui
 
 import android.app.UiModeManager
 import androidx.compose.ui.unit.dp
-import com.kireibox.designsystem.KireiElevation
-import com.kireibox.designsystem.KireiThemeResolver
-import com.kireibox.designsystem.KireiTokens
-import com.kireibox.designsystem.components.KireiSegmentedDefaults
-import com.kireibox.designsystem.dangerSolid
-import com.kireibox.designsystem.kireiColorsFromTokens
-import com.yuki.yukihub.settings.ThemeMode
+import com.kireibox.data.ThemeMode
+import com.kireibox.ui.common.GlassFillPolicy
+import com.kireibox.ui.common.KireiElevation
+import com.kireibox.ui.common.KireiGlassRole
+import com.kireibox.ui.common.KireiSegmentedDefaults
+import com.kireibox.ui.common.KireiThemeResolver
+import com.kireibox.ui.common.KireiTokens
+import com.kireibox.ui.common.dangerSolid
+import com.kireibox.ui.common.kireiColorsFromTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -113,7 +115,7 @@ class KireiA11yContractTest {
         assertEquals(UiModeManager.MODE_NIGHT_NO, KireiThemeResolver.applicationNightMode(ThemeMode.LIGHT))
         assertEquals(UiModeManager.MODE_NIGHT_YES, KireiThemeResolver.applicationNightMode(ThemeMode.DARK))
         val root = listOf(File("."), File("..")).first { File(it, "app/src/main").isDirectory }
-        val launcher = File(root, "app/src/main/java/com/kireibox/app/launcher")
+        val launcher = File(root, "app/src/main/java/com/kireibox/launch")
         assertTrue(File(launcher, "LauncherContent.kt").readText().contains("syncApplicationNightModeWhenHidden()"))
         val sync = File(launcher, "LauncherNightMode.kt").readText()
         assertTrue("API 31+ only", sync.contains("Build.VERSION.SDK_INT < Build.VERSION_CODES.S"))

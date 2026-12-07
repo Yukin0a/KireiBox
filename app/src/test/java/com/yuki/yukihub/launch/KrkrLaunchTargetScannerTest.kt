@@ -1,6 +1,7 @@
 package com.yuki.yukihub.launch
 
-import com.yuki.yukihub.storage.StorageNodes
+import com.kireibox.data.StorageNodes
+import com.kireibox.launch.KrkrLaunchTargetScanner
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

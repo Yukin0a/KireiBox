@@ -1,6 +1,8 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.ui.settings.CoverAccountState
+import com.kireibox.ui.settings.coverAccountLine
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,6 +1,7 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.ui.library.CoverHybridStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

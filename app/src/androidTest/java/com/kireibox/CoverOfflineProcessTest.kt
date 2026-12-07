@@ -7,16 +7,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kireibox.app.LauncherActivity
-import com.kireibox.cover.KireiCoverStore
+import com.kireibox.data.BangumiClient
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.EngineType
+import com.kireibox.data.Game
+import com.kireibox.data.GameRepository
+import com.kireibox.data.KireiCoverStore
+import com.kireibox.data.MetadataRepository
 import com.kireibox.ui.KireiTab
 import com.kireibox.ui.KireiViewModel
-import com.yuki.yukihub.data.GameRepository
-import com.yuki.yukihub.data.MetadataRepository
-import com.yuki.yukihub.metadata.client.BangumiClient
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -62,7 +61,7 @@ class CoverOfflineProcessTest {
                     assertEquals(record.getString("uri"), repo.findById(id)?.coverUri)
                     assertEquals(record.getString("sha256"), digest(image))
                     assertNotNull(BitmapFactory.decodeFile(image.path))
-                    assertEquals("297264", MetadataRepository(context).getBangumi(id)?.id)
+                    assertEquals("297264", MetadataRepository(context).get(id, com.kireibox.data.CoverSourceMode.BANGUMI)?.id)
                     ActivityScenario.launch(LauncherActivity::class.java).use { scenario ->
                         val noticeDeadline = System.currentTimeMillis() + 5000
                         while (System.currentTimeMillis() < noticeDeadline) {
@@ -74,14 +73,14 @@ class CoverOfflineProcessTest {
                         val deadline = System.currentTimeMillis() + 15000
                         while (vm!!.state.value.games.none { it.id == id } && System.currentTimeMillis() < deadline) Thread.sleep(100)
                         assertTrue(vm!!.state.value.games.any { it.id == id && it.coverUri == record.getString("uri") })
-                        scenario.onActivity { vm!!.selectTab(KireiTab.GAMES) }
+                        scenario.onActivity { vm!!.navigation.selectTab(KireiTab.GAMES) }
                         instrumentation.waitForIdleSync()
                         Thread.sleep(1000)
                         val dir = File(context.getExternalFilesDir(null), "cover-test-evidence").apply { mkdirs() }
                         instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
                             File(dir, "offline-restart-library.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                         }
-                        scenario.onActivity { vm!!.selectedGame(repo.findById(id)!!) }
+                        scenario.onActivity { vm!!.navigation.selectedGame(repo.findById(id)!!) }
                         instrumentation.waitForIdleSync()
                         Thread.sleep(500)
                         var launch = nodes(instrumentation.uiAutomation.rootInActiveWindow).first { it.text?.contains("启动游戏") == true }

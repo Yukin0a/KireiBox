@@ -1,6 +1,8 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.Game
+import com.kireibox.ui.library.ManualOrderSelectionDraft
+import com.kireibox.ui.library.ManualOrderSelectionPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,9 +1,13 @@
 package com.kireibox.cover
 
-import com.yuki.yukihub.metadata.RankedCoverCandidate
-import com.yuki.yukihub.metadata.RankedCoverSearchResult
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.VnMetadata
+import com.kireibox.data.CoverDownloadProgress
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverTaskBackend
+import com.kireibox.data.CoverTaskQueue
+import com.kireibox.data.CoverTaskRequest
+import com.kireibox.data.RankedCoverCandidate
+import com.kireibox.data.RankedCoverSearchResult
+import com.kireibox.data.VnMetadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent

@@ -1,10 +1,10 @@
 package com.yuki.yukihub.metadata
-import com.yuki.yukihub.metadata.match.TitleMatchScorer
-import com.yuki.yukihub.metadata.match.TitleQueryPlanner
-import com.yuki.yukihub.metadata.model.TitleEvidence
-import com.yuki.yukihub.metadata.model.TitleEvidenceSource
-import com.yuki.yukihub.metadata.model.VnMetadata
-import com.yuki.yukihub.metadata.model.VndbSearchHit
+import com.kireibox.data.TitleEvidence
+import com.kireibox.data.TitleEvidenceSource
+import com.kireibox.data.TitleMatchScorer
+import com.kireibox.data.TitleQueryPlanner
+import com.kireibox.data.VnMetadata
+import com.kireibox.data.VndbSearchHit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

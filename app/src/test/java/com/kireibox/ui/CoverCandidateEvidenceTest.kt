@@ -1,7 +1,9 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.VnMetadata
+import com.kireibox.data.CoverCandidate
+import com.kireibox.data.CoverCandidateEvidence
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.VnMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +25,7 @@ class CoverCandidateEvidenceTest {
         chinese: String = "",
         aliases: List<String> = emptyList(),
         linkedById: Boolean = false,
-    ) = CoverCandidateUi(
+    ) = CoverCandidate(
         metadata = VnMetadata(id = id, chineseTitle = chinese).apply { titleAliases.addAll(aliases) },
         source = source,
         score = 50.0,

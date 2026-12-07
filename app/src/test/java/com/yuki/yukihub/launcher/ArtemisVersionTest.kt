@@ -1,5 +1,6 @@
 package com.yuki.yukihub.launcher
 
+import com.kireibox.launch.ArtemisVersion
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

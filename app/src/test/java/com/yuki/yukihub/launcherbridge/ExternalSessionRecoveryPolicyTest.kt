@@ -1,5 +1,6 @@
 package com.yuki.yukihub.launcherbridge
 
+import com.kireibox.launch.ExternalSessionRecoveryPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

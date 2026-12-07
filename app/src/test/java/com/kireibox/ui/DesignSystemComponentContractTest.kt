@@ -4,12 +4,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
-import com.kireibox.designsystem.components.KireiBadgeDefaults
-import com.kireibox.designsystem.components.KireiDialogDefaults
-import com.kireibox.designsystem.components.KireiListRowDefaults
-import com.kireibox.designsystem.components.KireiListRowSpec
-import com.kireibox.designsystem.components.KireiSegmentedDefaults
-import com.kireibox.designsystem.kireiColorsFromTokens
+import com.kireibox.ui.common.DockSelectionCapsulePolicy
+import com.kireibox.ui.common.KireiBadgeDefaults
+import com.kireibox.ui.common.KireiDialogDefaults
+import com.kireibox.ui.common.KireiListRowDefaults
+import com.kireibox.ui.common.KireiListRowSpec
+import com.kireibox.ui.common.KireiSegmentedDefaults
+import com.kireibox.ui.common.NoticeTone
+import com.kireibox.ui.common.NoticeTonePolicy
+import com.kireibox.ui.common.kireiColorsFromTokens
+import com.kireibox.ui.common.resolveDockPresentation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -199,9 +203,10 @@ class DesignSystemComponentContractTest {
     }
 
     @Test
-    fun designSystemNeverDependsOnTheUiPackage() {
+    fun sharedTokensAndComponentsDoNotDependOnPagesOrStateOwners() {
         UiSourceFiles.designSystemSources().forEach { (name, text) ->
-            assertFalse("$name imports from com.kireibox.ui", text.contains("import com.kireibox.ui."))
+            val pageImport = Regex("""(?m)^import com\.kireibox\.ui\.(?:home|library|settings|KireiViewModel)(?:\.|$)""")
+            assertFalse("$name depends on a page or state owner", pageImport.containsMatchIn(text))
         }
         assertTrue(UiSourceFiles.designSystemFile("KireiMotionLocal.kt").contains("val LocalResolvedMotionMode"))
     }

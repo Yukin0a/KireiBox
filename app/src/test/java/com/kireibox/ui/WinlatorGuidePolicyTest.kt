@@ -1,7 +1,8 @@
 package com.kireibox.ui
 
-import com.kireibox.external.winlator.WinlatorAvailability
-import com.yuki.yukihub.model.EngineType
+import com.kireibox.data.EngineType
+import com.kireibox.launch.WinlatorAvailability
+import com.kireibox.ui.library.WinlatorGuidePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

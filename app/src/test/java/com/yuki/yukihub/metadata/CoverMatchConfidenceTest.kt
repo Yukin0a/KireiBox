@@ -1,9 +1,9 @@
 package com.yuki.yukihub.metadata
-import com.yuki.yukihub.metadata.match.CoverMatchConfidence
-import com.yuki.yukihub.metadata.match.CoverMatchDecision
-import com.yuki.yukihub.metadata.match.WorkMatch
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.VnMetadata
+import com.kireibox.data.CoverMatchConfidence
+import com.kireibox.data.CoverMatchDecision
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.VnMetadata
+import com.kireibox.data.WorkMatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

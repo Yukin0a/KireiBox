@@ -1,5 +1,6 @@
 package com.kireibox.ui
 
+import com.kireibox.ui.common.CoverLoadCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart

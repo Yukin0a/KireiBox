@@ -16,7 +16,7 @@ class Alpha15V23ContractTest {
 
     @Test
     fun manualCoverSearchDoesNotPersistReviewOrRetryBeforeUserChoice() {
-        val source = source("java/com/kireibox/ui/KireiViewModel.kt")
+        val source = source("java/com/kireibox/ui/KireiCoverTaskController.kt")
 
         assertTrue(source.contains("resolvePersistedCoverImmediately("))
         assertTrue(source.contains("coverQueue.resolvePersistedCover("))
@@ -25,7 +25,7 @@ class Alpha15V23ContractTest {
     @Test
     fun sortChoiceLivesOnLibraryHubAndNumberedEditorIsWiredInBothLayouts() {
         val source = UiSourceFiles.all()
-        val scan = source.substringAfter("fun LibrarySettings(").substringBefore("fun PermissionSettings(")
+        val scan = source.substringAfter("fun LibrarySettings(").substringBefore("fun ScanRootGroup(")
 
         assertFalse(source.contains("fun LibraryHubSettings("))
         assertFalse(scan.contains("\"游戏库顺序\""))

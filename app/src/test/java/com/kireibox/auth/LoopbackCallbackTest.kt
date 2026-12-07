@@ -1,5 +1,6 @@
 package com.kireibox.auth
 
+import com.kireibox.data.LoopbackCallback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

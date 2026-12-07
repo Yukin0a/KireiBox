@@ -27,8 +27,17 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import com.kireibox.designsystem.KireiColors
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.Game
+import com.kireibox.ui.common.AdaptiveUiMetrics
+import com.kireibox.ui.common.HeaderRectDp
+import com.kireibox.ui.common.KireiColors
+import com.kireibox.ui.common.KireiLayoutMode
+import com.kireibox.ui.common.KireiMainDock
+import com.kireibox.ui.common.MainDockSpec
+import com.kireibox.ui.common.ResponsiveLayoutPolicy
+import com.kireibox.ui.common.ResponsiveWindowClass
+import com.kireibox.ui.common.resolveAdaptiveUiMetrics
+import com.kireibox.ui.library.resolveLibraryGridBottomContentPaddingDp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
@@ -113,7 +122,7 @@ internal fun ShowcasePageHost(
                     androidAppPicker = null,
                     externalShortcutPicker = null,
                     busy = false,
-                    updateState = com.kireibox.update.UpdateUiState.Idle,
+                    updateState = com.kireibox.data.UpdateUiState.Idle,
                 ),
             )
         }
@@ -172,10 +181,10 @@ internal fun ShowcasePageHost(
             }
             if (dockTab != null) {
                 KireiMainDock(
-                    spec = MainDockSpec(dockTab, DockTabBadge.None, adaptiveMetrics, reducedTransparency = false),
+                    spec = MainDockSpec(dockTab, 0, adaptiveMetrics, reducedTransparency = false),
                     colors = colors,
                     haze = haze,
-                    viewModel = viewModel,
+                    onSelectTab = viewModel.navigation::selectTab,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }

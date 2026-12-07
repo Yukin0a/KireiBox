@@ -1,5 +1,9 @@
 package com.kireibox.update
 
+import com.kireibox.data.UpdateCheckResult
+import com.kireibox.data.UpdateManifest
+import com.kireibox.data.UpdateRelease
+import com.kireibox.data.UpdateSelectionPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

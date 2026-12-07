@@ -1,4 +1,5 @@
 package com.kireibox.ui
+
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -19,9 +20,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
-import com.kireibox.designsystem.AppleDesignTheme
-import com.kireibox.designsystem.kireiColorsFromTokens
-import com.yuki.yukihub.settings.SpotlightSource
+import com.kireibox.data.SpotlightSource
+import com.kireibox.ui.common.AppleDesignTheme
+import com.kireibox.ui.common.LocalNsfwBlurEnabled
+import com.kireibox.ui.common.kireiColorsFromTokens
+import com.kireibox.ui.home.HomeRenderKind
+import com.kireibox.ui.home.ImmersiveHome
+import com.kireibox.ui.home.ImmersiveSafeBounds
+import com.kireibox.ui.home.LocalImmersiveFx
+import com.kireibox.ui.home.toPx
 import android.graphics.Color as AndroidColor
 
 class ImmersiveFixtureActivity : ComponentActivity() {

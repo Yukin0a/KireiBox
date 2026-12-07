@@ -3,13 +3,14 @@ package com.kireibox
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kireibox.cover.NsfwCoverBackfill
-import com.yuki.yukihub.data.GameRepository
-import com.yuki.yukihub.metadata.YukiMetadataController
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.VnMetadata
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.YukiSettingsStore
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.Game
+import com.kireibox.data.GameRepository
+import com.kireibox.data.MetadataRepository
+import com.kireibox.data.MetadataSourceSettings
+import com.kireibox.data.NsfwCoverBackfill
+import com.kireibox.data.VnMetadata
+import com.kireibox.data.YukiSettingsStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,7 +23,8 @@ class NsfwRatingPixelTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val repo = GameRepository(context)
         val settings = YukiSettingsStore(context)
-        val metadata = YukiMetadataController(context)
+        val metadata = MetadataRepository(context)
+        val sources = MetadataSourceSettings(context)
         val prefs = context.getSharedPreferences(YukiSettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
         val fixtures = mutableListOf<Game>()
 
@@ -42,14 +44,15 @@ class NsfwRatingPixelTest {
                 )
             repo.insert(game)
             fixtures += game
-            metadata.saveMetadata(
+            sources.setVisibleSource(game.id, CoverSourceMode.NEXTMOE)
+            metadata.save(
                 game.id,
                 CoverSourceMode.NEXTMOE,
                 VnMetadata(
                     coverUrl = "https://example.invalid/cover-${game.id}.jpg",
                     coverSexual = score,
                     externalRefs = "vndb:v17",
-                    covers = mutableListOf(com.yuki.yukihub.metadata.model.MetadataCover("https://example.invalid/cover-${game.id}.jpg", source = imageSource, sexual = score.toString()))
+                    covers = mutableListOf(com.kireibox.data.MetadataCover("https://example.invalid/cover-${game.id}.jpg", source = imageSource, sexual = score.toString()))
                 )
             )
             when (automatic) {

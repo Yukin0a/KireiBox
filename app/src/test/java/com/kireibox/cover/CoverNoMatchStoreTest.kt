@@ -1,6 +1,7 @@
 package com.kireibox.cover
 
 import android.content.SharedPreferences
+import com.kireibox.data.CoverNoMatchStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

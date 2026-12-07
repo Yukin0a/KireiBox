@@ -1,5 +1,5 @@
 package com.yuki.yukihub.metadata
-import com.yuki.yukihub.metadata.match.TitleQueryPlanner
+import com.kireibox.data.TitleQueryPlanner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

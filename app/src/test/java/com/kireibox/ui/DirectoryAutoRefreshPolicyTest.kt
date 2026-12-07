@@ -1,7 +1,9 @@
 package com.kireibox.ui
 
-import com.yuki.yukihub.data.ScanImportSummary
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.Game
+import com.kireibox.data.ScanImportSummary
+import com.kireibox.ui.library.DirectoryAutoRefreshPolicy
+import com.kireibox.ui.library.ForegroundRefreshGate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

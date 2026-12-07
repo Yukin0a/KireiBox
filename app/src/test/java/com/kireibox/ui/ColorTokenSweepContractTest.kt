@@ -1,10 +1,11 @@
 package com.kireibox.ui
 
 import androidx.compose.ui.graphics.Color
-import com.kireibox.designsystem.KireiTokens
-import com.kireibox.designsystem.dangerContainer
-import com.kireibox.designsystem.kireiColorsFromTokens
-import com.kireibox.designsystem.onDanger
+import com.kireibox.ui.common.CoverToneExtractor
+import com.kireibox.ui.common.KireiTokens
+import com.kireibox.ui.common.dangerContainer
+import com.kireibox.ui.common.kireiColorsFromTokens
+import com.kireibox.ui.common.onDanger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -26,9 +27,8 @@ class ColorTokenSweepContractTest {
             "LibraryCard.kt",
             "CoverTaskCenter.kt",
             "CoverPickerPages.kt",
-            // r5 · B: the cover picker's results and the Dock's 快速设置 dot.
+            // r5 · B: the cover picker's results.
             "CoverPickerResults.kt",
-            "DockSettingsBadge.kt",
             "PickerPages.kt",
             // r6: the pickers' shared frame and the app-icon loader.
             "PickerScaffold.kt",
@@ -51,15 +51,10 @@ class ColorTokenSweepContractTest {
             "SettingsAboutPage.kt",
             "SettingsLibraryPages.kt",
             "SettingsPages.kt",
-            // r4 S1: the 首页 page, preset cards and their drawn preview, and the 快速设置 guide.
+            // r4 S1: the 首页 page, preset cards and their drawn preview.
             "SettingsHomePage.kt",
             "SettingsImmersivePresets.kt",
             "ImmersivePresetPreview.kt",
-            "SettingsQuickSetup.kt",
-            // r4 · S2: settings search (capsule, results, row anchors and their highlight).
-            "SettingsSearchPage.kt",
-            "SettingsSearchAnchors.kt",
-            "SettingsSearchState.kt",
             "LibraryGrid.kt",
             "LibraryHeaders.kt",
             "LibraryPages.kt",

@@ -1,6 +1,6 @@
 package com.yuki.yukihub.metadata
-import com.yuki.yukihub.metadata.match.CoverSourcePriority
-import com.yuki.yukihub.metadata.model.CoverSourceMode
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.CoverSourcePriority
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,0 +1,44 @@
+// General release packaging guard, shared by local builds and CI.
+tasks.register("verifyReleaseApk") {
+    dependsOn("assembleRelease")
+    doLast {
+        def apk = file("${buildDir}/outputs/apk/release/app-release.apk")
+        if (!apk.isFile()) throw new GradleException("Release APK is missing: ${apk}")
+        def required = [
+            "lib/arm64-v8a/libkrkr_bridge.so",
+            "lib/arm64-v8a/libgame.so",
+            "lib/arm64-v8a/libgame126.so",
+            "lib/arm64-v8a/libgame134.so",
+            "lib/arm64-v8a/libartemis.so",
+            "lib/arm64-v8a/libartemis-compatible.so",
+            "lib/arm64-v8a/libartemis-compatible-v2.so",
+            "lib/arm64-v8a/libONSPatch.so",
+            "lib/arm64-v8a/libffmpeg.so",
+            "lib/arm64-v8a/libijkplayer.so",
+            "lib/arm64-v8a/libijkffmpeg.so",
+            "lib/arm64-v8a/libijksdl.so",
+            "assets/libs/Yuri_0.7.6/libonsyuri.so",
+            "assets/libs/Yuri_0.7.6/libSDL2.so",
+        ]
+        new java.util.zip.ZipFile(apk).withCloseable { zip ->
+            def entries = zip.entries().toList()
+            def names = entries.collect { it.name }.toSet()
+            def missing = required.findAll { !names.contains(it) }
+            if (missing) throw new GradleException("Missing engine files: ${missing}")
+            def libraries = entries.findAll { it.name.startsWith("lib/") && it.name.endsWith(".so") }
+            def abis = libraries.collect { it.name.split('/')[1] }.toSet()
+            if (abis != ["arm64-v8a"].toSet()) throw new GradleException("Unexpected release ABIs: ${abis}")
+            entries.findAll { it.name.endsWith(".so") }.each { entry ->
+                zip.getInputStream(entry).withCloseable { stream ->
+                    def header = stream.readNBytes(20)
+                    // ELF64, little endian, EM_AARCH64 (183).
+                    if (header.length < 20 || header[0..5] != [127, 69, 76, 70, 2, 1] ||
+                        (header[18] & 0xff) != 183 || header[19] != 0) {
+                        throw new GradleException("Expected arm64 ELF library: ${entry.name}")
+                    }
+                }
+            }
+            logger.lifecycle("Release APK verified: ${libraries.size()} native libraries, ${abis}, ${apk.length()} bytes")
+        }
+    }
+}

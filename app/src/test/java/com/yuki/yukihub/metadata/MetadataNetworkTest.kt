@@ -1,8 +1,8 @@
 package com.yuki.yukihub.metadata
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.net.ApiService
-import com.yuki.yukihub.net.HttpClient
-import com.yuki.yukihub.net.MetadataRequests
+import com.kireibox.data.ApiService
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.HttpClient
+import com.kireibox.data.MetadataRequests
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking

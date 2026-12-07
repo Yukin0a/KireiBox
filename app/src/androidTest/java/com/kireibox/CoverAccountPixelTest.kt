@@ -7,20 +7,19 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kireibox.app.LauncherActivity
-import com.kireibox.cover.KireiCoverStore
+import com.kireibox.data.BangumiClient
+import com.kireibox.data.CoverAccounts
+import com.kireibox.data.CoverSourceMode
+import com.kireibox.data.EngineType
+import com.kireibox.data.Game
+import com.kireibox.data.GameRepository
+import com.kireibox.data.KireiCoverStore
+import com.kireibox.data.MetadataRepository
+import com.kireibox.data.VnMetadata
+import com.kireibox.data.YukiSettingsStore
 import com.kireibox.ui.KireiSettingsPage
 import com.kireibox.ui.KireiTab
 import com.kireibox.ui.KireiViewModel
-import com.yuki.yukihub.auth.CoverAccounts
-import com.yuki.yukihub.data.GameRepository
-import com.yuki.yukihub.data.MetadataRepository
-import com.yuki.yukihub.metadata.client.BangumiClient
-import com.yuki.yukihub.metadata.model.CoverSourceMode
-import com.yuki.yukihub.metadata.model.VnMetadata
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
-import com.yuki.yukihub.settings.YukiSettingsStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -52,8 +51,8 @@ class CoverAccountPixelTest {
                 assertTrue(file.length() > 0)
                 val savedBytes = file.readBytes()
                 val old = VnMetadata(id = "historical", originalTitle = "历史月幕资料")
-                MetadataRepository(context).saveYmgal(fixture.id, old)
-                assertEquals("historical", MetadataRepository(context).getYmgal(fixture.id)?.id)
+                MetadataRepository(context).save(fixture.id, com.kireibox.data.CoverSourceMode.YMGAL, old)
+                assertEquals("historical", MetadataRepository(context).get(fixture.id, com.kireibox.data.CoverSourceMode.YMGAL)?.id)
                 val auto = store.confirm(fixture.id, CoverSourceMode.BANGUMI, candidate, "AUTO", 100.0).getOrThrow()
                 assertEquals(uri, auto)
                 assertEquals("MANUAL", repo.findById(fixture.id)?.vndbBindingMode)
@@ -62,7 +61,7 @@ class CoverAccountPixelTest {
                 assertTrue(store.confirm(fixture.id, CoverSourceMode.BANGUMI, bad).isFailure)
                 assertEquals(uri, repo.findById(fixture.id)?.coverUri)
                 assertArrayEquals(savedBytes, file.readBytes())
-                assertEquals("297264", MetadataRepository(context).getBangumi(fixture.id)?.id)
+                assertEquals("297264", MetadataRepository(context).get(fixture.id, com.kireibox.data.CoverSourceMode.BANGUMI)?.id)
             } finally {
                 repo.delete(fixture.id)
                 File(context.filesDir, "covers/yukihub/game_${fixture.id}").deleteRecursively()
@@ -133,7 +132,7 @@ class CoverAccountPixelTest {
             scenario.onActivity { vm = ViewModelProvider(it)[KireiViewModel::class.java] }
             val deadline = System.currentTimeMillis() + 15000
             while (vm!!.state.value.settings == null && System.currentTimeMillis() < deadline) Thread.sleep(100)
-            scenario.onActivity { vm!!.openSettingsPage(KireiSettingsPage.COVERS) }
+            scenario.onActivity { vm!!.navigation.openSettingsPage(KireiSettingsPage.COVERS) }
             instrumentation.waitForIdleSync()
             Thread.sleep(500)
             assertTrue(instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName)
@@ -149,7 +148,7 @@ class CoverAccountPixelTest {
             assertTrue(nodes(root).none { it.text?.contains("镜像") == true })
             saveScreenshot("source-order.png")
             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            scenario.onActivity { vm!!.selectTab(KireiTab.GAMES) }
+            scenario.onActivity { vm!!.navigation.selectTab(KireiTab.GAMES) }
             instrumentation.waitForIdleSync()
             assertEquals(KireiTab.GAMES, vm!!.state.value.tab)
             saveScreenshot("library-without-login.png")

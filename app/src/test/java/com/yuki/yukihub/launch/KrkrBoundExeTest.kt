@@ -1,9 +1,11 @@
 package com.yuki.yukihub.launch
 
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.scanner.EngineDetector
-import com.yuki.yukihub.storage.StorageNode
-import com.yuki.yukihub.storage.StorageNodes
+import com.kireibox.data.EngineDetector
+import com.kireibox.data.EngineType
+import com.kireibox.data.KrkrBoundExe
+import com.kireibox.data.StorageNode
+import com.kireibox.data.StorageNodes
+import com.kireibox.launch.KrkrLaunchTargetScanner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

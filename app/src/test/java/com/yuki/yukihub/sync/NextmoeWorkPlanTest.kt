@@ -1,5 +1,9 @@
 package com.yuki.yukihub.sync
 
+import com.kireibox.data.GameBinding
+import com.kireibox.data.NextmoeTitleIdentity
+import com.kireibox.data.NextmoeWorkPlan
+import com.kireibox.data.WorkDecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

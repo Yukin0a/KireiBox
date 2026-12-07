@@ -1,7 +1,15 @@
 package com.kireibox.external.shortcut
 
-import com.yuki.yukihub.model.EngineType
-import com.yuki.yukihub.model.Game
+import com.kireibox.data.EngineType
+import com.kireibox.data.ExternalShortcutDescriptor
+import com.kireibox.data.ExternalShortcutDirectLaunch
+import com.kireibox.data.ExternalShortcutIdentity
+import com.kireibox.data.ExternalShortcutLaunchPolicy
+import com.kireibox.data.ExternalShortcutMergePolicy
+import com.kireibox.data.ExternalShortcutPolicy
+import com.kireibox.data.Game
+import com.kireibox.data.ShortcutServiceStatus
+import com.kireibox.data.ShortcutServiceStatusPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -18,17 +18,16 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kireibox.app.LauncherActivity
-import com.kireibox.designsystem.kireiColorsFromTokens
-import com.kireibox.ui.CloudCoverDiskCache
-import com.kireibox.ui.CloudWorkArtwork
-import com.kireibox.ui.CoverDecodePolicy
-import com.kireibox.ui.CoverImageRole
+import com.kireibox.data.CloudCoverDiskCache
+import com.kireibox.data.CloudPlaytimeWork
+import com.kireibox.data.VnMetadata
 import com.kireibox.ui.KireiSettingsPage
 import com.kireibox.ui.KireiViewModel
-import com.kireibox.ui.decodeNetworkCover
-import com.yuki.yukihub.metadata.model.VnMetadata
-import com.yuki.yukihub.sync.CloudPlaytimeWork
+import com.kireibox.ui.common.CoverDecodePolicy
+import com.kireibox.ui.common.CoverImageRole
+import com.kireibox.ui.common.decodeNetworkCover
+import com.kireibox.ui.common.kireiColorsFromTokens
+import com.kireibox.ui.settings.CloudWorkArtwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -51,7 +50,7 @@ class Alpha19CloudCoverPixelTest {
             scenario.onActivity { vm = ViewModelProvider(it)[KireiViewModel::class.java] }
             val deadline = System.currentTimeMillis() + 15000
             while (vm.state.value.settings == null && System.currentTimeMillis() < deadline) Thread.sleep(100)
-            scenario.onActivity { vm.openSettingsPage(KireiSettingsPage.COVERS) }
+            scenario.onActivity { vm.navigation.openSettingsPage(KireiSettingsPage.COVERS) }
             instrumentation.waitForIdleSync()
             Thread.sleep(700)
             awaitLabel("自动同步游玩时长")
@@ -65,7 +64,7 @@ class Alpha19CloudCoverPixelTest {
             awaitLabel("Bangumi")
             assertFalse(nodes().any { it.text?.contains("自动同步游玩时长") == true })
             screenshot("alpha19-cover-accounts.png")
-            scenario.onActivity { vm.navigateUpSettings() }
+            scenario.onActivity { vm.navigation.navigateUpSettings() }
             assertEquals(KireiSettingsPage.COVERS, vm.state.value.settingsPage)
         }
     }

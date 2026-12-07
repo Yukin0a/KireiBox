@@ -1,5 +1,6 @@
 package com.kireibox.app.diagnostics
 
+import com.kireibox.data.KireiDiagnosticLogs
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
