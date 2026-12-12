@@ -1,72 +1,98 @@
 <p align="center">
-  <img src="./ChisaKi.png" width="160" alt="KireiBox Logo" />
+  <img src="./assets/readme/hero-dark.webp" width="100%" alt="KireiBox 运行在平板、折叠屏与翻盖手机上" />
 </p>
 
 <h1 align="center">KireiBox</h1>
 
 <p align="center">
-  一款整合 KRKR、ONScripter、Tyrano、Artemis、SiglusEngine 与 FVP 等多种视觉小说引擎，兼顾美观界面与本地游戏管理的 Android 启动器
+  为 Android 打造的视觉小说启动器。多引擎原生整合，封面自动匹配，横竖屏都好看。
 </p>
 
 <p align="center">
-  统一整理、展示和启动不同引擎的本地游戏，让视觉小说管理更加简单直观
+  <a href="https://github.com/Yukin0a/KireiBox/releases"><img src="https://img.shields.io/badge/下载-GitHub_Releases-1d1d1f?logo=github&logoColor=white" alt="从 GitHub Releases 下载" /></a>
+  <a href="https://gitcode.com/Yukin0a/KireiBox/releases"><img src="https://img.shields.io/badge/国内镜像-GitCode-1d1d1f" alt="从 GitCode 镜像下载" /></a>
 </p>
 
 <p align="center">
-  KireiBox 是基于 YukiHub 的 RinneMobile 分支开发。
-</p>
-
-<p align="center">
-  <a href="https://github.com/Yukin0a/KireiBox/releases">
-    <img src="https://img.shields.io/badge/Download-Releases-8B5CF6?logo=github&logoColor=white" alt="Download" />
-  </a>
-  <img src="https://img.shields.io/badge/Version-0.5.0--alpha.20-F59E0B" alt="Version" />
+  <img src="https://img.shields.io/badge/版本-0.5.0--alpha.20-8B5CF6" alt="版本 0.5.0-alpha.20" />
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
-  <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/License-GPL--3.0-E11D48" alt="GPL-3.0" />
-  </a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-E11D48" alt="GPL-3.0" /></a>
 </p>
 
 <p align="center">
-  好看美观 · 简洁易用 · 本地优先 · 多引擎支持 · 横竖屏适配
+  <sub>KRKR · ONScripter · Tyrano · Artemis · Siglus · FVP · Winlator</sub>
 </p>
 
-***
+<br/>
 
-## 当前状态
+> [!NOTE]
+> KireiBox 目前处于 Alpha 测试阶段，部分功能、界面细节和游戏兼容性仍在完善中。遇到问题欢迎通过 [GitHub Issues](https://github.com/Yukin0a/KireiBox/issues) 反馈。
 
-> KireiBox 目前处于 Alpha 测试阶段。
+<br/>
 
-部分功能、界面细节和游戏兼容性仍在持续完善。不同游戏、Android 系统和设备之间可能存在兼容性差异。
+<p align="center">
+  <img src="./assets/readme/looks-dark.webp" width="100%" alt="首页与外观：沉浸画廊、浅色书架、组件看板与主题强调色设置" />
+</p>
 
-如遇到问题，欢迎通过 GitHub Issues 反馈。
+<p align="center">
+  <img src="./assets/readme/library-dark.webp" width="100%" alt="游戏库与封面：游戏库、启动面板、封面设置与封面来源排序" />
+</p>
 
-***
+<p align="center">
+  <img src="./assets/readme/engines-dark.webp" width="100%" alt="引擎与记录：全局引擎、KRKR 单作设置、游玩记录与设置页" />
+</p>
 
-## 主要功能
+<p align="center"><sub>界面均为 KireiBox 实机截图，演示用《9-nine-》系列封面版权归 PALETTE 所有。</sub></p>
 
-- 扫描、添加和管理本地视觉小说，支持单个添加与批量添加
-- 自动识别游戏引擎及启动入口
-- 沉浸式封面首页与多种展示样式、效果预设
-- 游戏搜索、收藏和资料编辑
-- 游戏启动记录与游玩时长统计
-- 支持竖屏、横屏和大屏布局
-- 支持跟随系统、浅色、深色主题，可选强调色，并支持减少动态效果
-- 支持手动添加 Windows PC 游戏，经外置 Winlator（winlator-cn）运行
-- 设置精简为外观、封面、全局引擎设置、游戏目录与权限、关于五个分组
-- KRKR 可为单个游戏设置渲染、性能与字体大小
-- ONScripter、Artemis、Tyrano 提供全局引擎设置，可设置游戏屏幕方向
-- 封面来源顺序：Bangumi、NextMoe、Hikarinagi、VNDB
-- 混合封面匹配：一次查询全部来源、按跨源一致/别名命中排序并标注徽章；后台自动匹配可按置信度自动绑定（可在设置关闭），可限制仅 Wi-Fi、仅标题一致时自动设置
-- 支持同步 NextMoe 游玩时长
-- 游戏内菜单「攻略」：按角色看进线要选的选项（数据来自 NextMoe）
-- 提供封面下载进度、取消和失败重试
-- 支持通过包名和 Activity 添加 Android 应用
-- 支持应用内检查、下载和验证新版本，自动检查每日最多一次
+<br/>
+
+## 功能一览
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>界面与外观</h4>
+      <ul>
+        <li>沉浸画廊、拟物书架、组件看板三种首页与效果预设</li>
+        <li>跟随系统 / 浅色 / 深色主题，可选强调色</li>
+        <li>竖屏、横屏与大屏布局，支持减少动态效果</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h4>游戏库与封面</h4>
+      <ul>
+        <li>单个或批量扫描添加，自动识别引擎与启动入口</li>
+        <li>搜索、收藏、状态标记与资料编辑</li>
+        <li>四源混合封面匹配，可按置信度自动绑定，可限制仅 Wi‑Fi</li>
+        <li>封面下载进度、取消与失败重试</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>引擎与启动</h4>
+      <ul>
+        <li>内置 KRKR、ONScripter、Tyrano、Artemis、Siglus、FVP</li>
+        <li>KRKR 单作设置渲染、性能与字体大小</li>
+        <li>ONScripter、Artemis、Tyrano 全局设置屏幕方向</li>
+        <li>经外置 Winlator 运行 PC 游戏，也可添加 Android 应用</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h4>记录与同步</h4>
+      <ul>
+        <li>启动记录与游玩时长统计</li>
+        <li>同步 NextMoe 游玩时长</li>
+        <li>游戏内菜单「攻略」：按角色查看进线选项</li>
+        <li>应用内检查、下载并校验新版本，每日最多自动检查一次</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
 除封面搜索、元数据获取和版本检查等主动使用的功能外，KireiBox 主要围绕本地游戏库运行。
 
-***
+<br/>
 
 ## 支持的启动方式
 
@@ -83,30 +109,29 @@
 
 Android 应用目前不参与游戏目录自动扫描，需要通过应用内入口手动添加。
 
-PC 游戏不内置运行环境，需要自行安装含外置启动功能的 [winlator-cn](https://github.com/hostei33/winlator-cn/releases)（v0.4.2.11.2 或更新版本）；启动程序可在游戏详情「启动程序」中切换。
+PC 游戏不内置运行环境，需要自行安装含外置启动功能的 [winlator-cn](https://github.com/hostei33/winlator-cn/releases)（v0.4.2.11.2 或更新版本）。
 
-***
+<br/>
 
 ## 下载与安装
 
-请前往主仓库的 [GitHub Releases](https://github.com/Yukin0a/KireiBox/releases)，或通过国内的 [GitCode 发布镜像](https://gitcode.com/Yukin0a/KireiBox/releases) 下载最新测试版本。
+前往 [GitHub Releases](https://github.com/Yukin0a/KireiBox/releases) 或国内的 [GitCode 发布镜像](https://gitcode.com/Yukin0a/KireiBox/releases) 下载最新测试版本。
 
-应用内「检查更新」会同时查询两个发布源。同一版本的 APK 在两边具有相同的 SHA-256 时，GitHub 下载失败会自动切换到 GitCode。安装前会校验 APK 与当前应用的签名。
-
-发布时只构建和签名一次。将同一份签名 APK 和对应的 `.apk.sha256` 文件上传到两个仓库的同名标签 Release，并核对两个发布源返回的 APK SHA-256 一致。
-
-### 系统要求
+**系统要求**
 
 - Android 8.0（API 26）及以上
 - 当前发布版本主要面向 `arm64-v8a` 设备
 - 扫描游戏目录需要授予相应的文件访问权限
 - KRKR 原生引擎在部分系统上可能需要“所有文件访问权限”
-- 运行 PC 游戏需要另外安装 winlator-cn
+- 运行 PC 游戏需要另外安装 [Winlator-CN（hostei33 的 GitHub 项目）](https://github.com/hostei33/winlator-cn)
 - 不同游戏和设备的兼容情况可能有所差异
 
-***
+<br/>
 
-## 项目结构
+## 开发者
+
+<details>
+<summary><b>项目结构</b></summary>
 
 ```text
 KireiBox/
@@ -141,9 +166,10 @@ KireiBox 使用 Kotlin、Jetpack Compose、Coroutines / Flow。页面调用具�
 
 Gradle namespace 保留 `com.yuki.yukihub` 以稳定资源和构建配置访问；引擎类名、AIDL Binder 描述符与桌面入口 alias 保留系统兼容标识，自有源码实现集中在上述三个目录。`verifyFileSize` 对超过 600 行的源码提示职责检查，超过 800 行需说明原因；`./gradlew :app:verifyReleaseApk` 检查正式包的引擎文件与 arm64 ELF/ABI。
 
-***
+</details>
 
-## 构建信息
+<details>
+<summary><b>构建信息</b></summary>
 
 - Application ID：`com.kireibox.app`
 - 当前版本：`0.5.0-alpha.20`
@@ -169,9 +195,20 @@ Gradle namespace 保留 `com.yuki.yukihub` 以稳定资源和构建配置访问�
 - 图片默认直接访问来源地址；来源被网络或 DNS 阻断时，可重试、切换来源或导入本地图片。已保存的封面与资料可离线使用。
 
 
-***
+</details>
+
+<details>
+<summary><b>发布流程</b></summary>
+
+发布时只构建和签名一次，然后把同一个 APK 原件及已有的 `kireibox-update.json` 和 `.sha256` 附件上传到两个仓库的同名标签 Release，确保两边的 APK 字节一致。
+
+</details>
+
+<br/>
 
 ## 项目来源与致谢
+
+KireiBox 基于 YukiHub 的 RinneMobile 分支开发。
 
 本项目参考、学习或使用了以下开源项目：
 
@@ -189,39 +226,16 @@ Gradle namespace 保留 `com.yuki.yukihub` 以稳定资源和构建配置访问�
 
 第三方源码、组件和原生引擎仍遵循各自的开源协议与版权声明，详细信息请参阅 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
-***
+<br/>
 
 ## 使用前说明
 
-请仅使用本项目管理和启动你有权使用的游戏、应用或资源。
-
-本项目不提供：
-
-- 游戏本体
-- 破解资源
-- 绕过授权的能力
-- 任何违规用途的支持
-
-***
+请仅使用本项目管理和启动你有权使用的游戏、应用或资源。本项目不提供游戏本体、破解资源、绕过授权的能力，也不支持任何违规用途。
 
 ## 反馈与贡献
 
-遇到问题时，建议附上以下信息：
-
-- 设备型号
-- Android 版本
-- KireiBox 版本
-- 游戏引擎类型
-- 问题截图
-- 复现步骤
-- 相关日志
-
-欢迎通过 Issue 或 Pull Request 参与项目改进。
-
-***
+欢迎通过 Issue 或 Pull Request 参与项目改进。反馈问题时，建议附上设备型号、Android 版本、KireiBox 版本、游戏引擎类型、问题截图、复现步骤和相关日志。
 
 ## 开源协议
 
-KireiBox 采用 [GNU General Public License v3.0](./LICENSE) 开源。
-
-项目中包含的第三方组件和内置引擎仍遵循各自的许可证及版权声明。
+KireiBox 采用 [GNU General Public License v3.0](./LICENSE) 开源。项目中包含的第三方组件和内置引擎仍遵循各自的许可证及版权声明。
